@@ -15,6 +15,7 @@ import { parseLedgerSentence, type LocalParseHistoryEntry } from "./localParse";
 import { ModeBPanel } from "./ModeBPanel";
 import { buildLedgerSystemPrompt, buildUserPrompt } from "./prompt";
 import { parseDraftSuggestion, parseDraftSuggestions, type AiDraftSuggestion, type AiSuggestionInput, type NewEntityCarrier } from "./parse";
+import { readPendingCapture, writePendingCapture } from "./pendingCapture";
 import { useSentenceSpeech, type SentenceSpeech } from "./useSentenceSpeech";
 
 // The on-device parser can answer a sentence at once, so a slow provider does
@@ -99,14 +100,17 @@ type Notice = { tone: "error" | "info" | "saved"; text: string; undo?: readonly 
 // Mode A: say or type a whole sentence, check the entries, save them together.
 function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, history, onResolveNewEntities, onSaveRecord, onSaveDraft, onUndoSave, onApplyToForm, onOpenLedger }: AiLedgerPanelProps & Readonly<{ entityPolicy: AiEntityPolicy }>) {
   const { t } = useI18n();
-  const [inputText, setInputText] = useState("");
+  const suggestionFrom = (input: AiSuggestionInput, id?: string) =>
+    parseDraftSuggestion(input, accounts, categories, localToday(), entityPolicy, id);
+
+  const [pending] = useState(readPendingCapture);
+  const [inputText, setInputText] = useState(pending.text);
   const [image, setImage] = useState<SelectedImage | null>(null);
-  const [suggestions, setSuggestions] = useState<AiDraftSuggestion[]>([]);
+  const [suggestions, setSuggestions] = useState<AiDraftSuggestion[]>(() => pending.entries.map((input) => suggestionFrom(input)));
   const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  const suggestionFrom = (input: AiSuggestionInput, id?: string) =>
-    parseDraftSuggestion(input, accounts, categories, localToday(), entityPolicy, id);
+  useEffect(() => writePendingCapture(inputText, suggestions), [inputText, suggestions]);
 
   const receive = (parsed: AiDraftSuggestion[]) => {
     // New sentences add to what is still waiting, so "還有咖啡 80" said after a

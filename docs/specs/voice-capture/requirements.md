@@ -66,6 +66,10 @@ WHEN several entries are waiting
 THE SYSTEM SHALL save all complete entries with one confirmation, stop at the
 first entry that cannot be saved, and keep the rest on screen.
 
+WHEN the user leaves 新增 with unsaved entries or typed text
+THE SYSTEM SHALL keep them on the device, with the dates they were said on, and
+show them again when the user returns.
+
 WHEN entries were just saved
 THE SYSTEM SHALL offer 復原, which voids or removes those records as Settings says
 (ADR 0007) and puts the entries back on screen for correction.

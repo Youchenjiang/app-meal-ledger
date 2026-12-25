@@ -18,6 +18,7 @@ const accounts = [{ name: "Daily wallet", currency: "TWD" }];
 const categories = ["午餐"];
 
 beforeEach(() => {
+  window.localStorage.clear();
   vi.mocked(requestAiJson).mockReset();
 });
 
@@ -458,6 +459,36 @@ describe("AiLedgerPanel without a working AI", () => {
     expect(await screen.findByText("餘額不足")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "編輯 牛肉麵" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "編輯 咖啡" })).toBeInTheDocument();
+  });
+
+  test("keeps unsaved entries and typed text when the page is left and reopened", async () => {
+    vi.mocked(requestAiJson).mockResolvedValue({ ok: false, message: "offline" });
+    const user = userEvent.setup();
+    const panel = <AiLedgerPanel accounts={accounts} categories={categories} defaultAccount="Daily wallet" onSaveRecord={() => null} onSaveDraft={vi.fn()} />;
+
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 6, 25, 12) });
+    try {
+      const first = renderPanel(panel);
+      await user.type(screen.getByLabelText("記帳內容"), "午餐牛肉麵 180{Enter}");
+      await screen.findByRole("button", { name: "存入" });
+      await user.type(screen.getByLabelText("記帳內容"), "還有咖啡");
+      first.unmount();
+
+      // The next day it is still the entry of the day it was said.
+      vi.setSystemTime(new Date(2026, 6, 26, 12));
+      const second = renderPanel(panel);
+      expect(screen.getByRole("button", { name: "編輯 牛肉麵" })).toHaveTextContent("昨天");
+      expect(screen.getByLabelText("記帳內容")).toHaveValue("還有咖啡");
+
+      await user.clear(screen.getByLabelText("記帳內容"));
+      await user.click(screen.getByRole("button", { name: "存入" }));
+      second.unmount();
+
+      renderPanel(panel);
+      expect(screen.queryByRole("button", { name: "編輯 牛肉麵" })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("asks for the price when none was said, and accepts it on the card", async () => {
