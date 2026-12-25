@@ -48,6 +48,9 @@ import { calculateAccountBalances, formatAccountBalance } from "./manualLedger/b
 import { formatAmountString } from "./manualLedger/money";
 import { calculateAccountReports, type AccountReport } from "./manualLedger/reports";
 import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecordBundle, updateOfficialRecord, voidOfficialRecord, type EditableRecordFields, type LocalAuditEvent, type LocalLedgerRecord, type UnresolvedExpenseConversion } from "./manualLedger/records";
+import { isOpeningBalance, kindLabel, recordDisplayName, recordTitle } from "./manualLedger/recordDisplay";
+import { SpendingOverview } from "./overview/SpendingOverview";
+import { localToday } from "./appShell/dates";
 import { createMultiTableExportWithProgress, serializeCleanCsv, serializeCleanJson } from "./manualLedger/export";
 import { validateCsvBytes } from "./importExport/csv";
 import { mapImportHeaders, mapImportRow } from "./importExport/mapping";
@@ -111,15 +114,8 @@ function navItemFor(route: AppRoute): NavItem {
   return navItems.find((item) => item.route === route) ?? navItems[0];
 }
 
-function localDate(): string {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${month}-${day}`;
-}
-
 function localDateTime(): string {
-  return `${localDate()}T12:00`;
+  return `${localToday()}T12:00`;
 }
 
 function countLabel(count: number, label: string): string {
@@ -431,7 +427,7 @@ const incomeCategories = ["零用錢", "薪資", "利息", "禮物", "報銷", "
 
 function createEmptyDraftForm(): DraftForm {
   return {
-    date: localDate(), account: "", kind: "expense", category: "", counterparty: "", counterpartyMissing: false,
+    date: localToday(), account: "", kind: "expense", category: "", counterparty: "", counterpartyMissing: false,
     itemName: "", itemNameMissing: false, transferAccount: "", transferMode: "same-currency", amount: "", currency: "TWD",
     destinationAmount: "", destinationCurrency: "JPY", feeEnabled: false, feeAccount: "", feeAmount: "", feeCurrency: "TWD",
     feeCategory: "", refundReason: "", refundSubtype: "refund", refundLinkedRecordId: "", refundLinkedRecordIds: [], refundExcessHandling: "unclassified",
@@ -444,25 +440,6 @@ function createEmptyDraftForm(): DraftForm {
 // accounts stay in the secondary line the card already renders ("… · 轉到 X").
 function draftDisplayName(draft: TransactionDraft): string {
   return draft.kind === "transfer" ? kindLabel(draft.kind) : draft.counterparty;
-}
-
-// Dialogue titles and aria labels use this, where a name is all the context the
-// user gets: a transfer spells out both accounts, and a record with no
-// counterparty of its own falls back to its translated kind. The kind used to
-// be interpolated raw, so an expense with nothing filled in was titled
-// "unresolved-expense" on screen.
-function recordDisplayName(record: LocalLedgerRecord): string {
-  return record.kind === "transfer" ? t("app.recordTransfer", { account: record.accountName, target: record.transferAccountName || t("common.destination") }) : record.counterparty || record.reason || kindLabel(record.kind);
-}
-
-// The row title leads with the purchased item (品項) when one exists; the
-// merchant/source stays visible as the second line of the name cell. A transfer
-// is titled by its kind, because its accounts are already the meta line below —
-// spelling them out in both places is the duplication the row was meant to lose.
-function recordTitle(record: LocalLedgerRecord): string {
-  if (record.itemName && !record.itemNameMissing) return record.itemName;
-  if (record.kind === "transfer") return kindLabel(record.kind);
-  return recordDisplayName(record);
 }
 
 // The row shows a compact MM/DD in its own narrow cell; the meta line keeps
@@ -508,15 +485,6 @@ function recordMetaLine(record: LocalLedgerRecord): string {
   }
 
   return t("app.metaDefault", { account: record.accountName, category: record.category || record.reason || t("common.needCategory") });
-}
-
-// Opening balances (期初餘額) are the account's starting point, not a
-// transaction: they are excluded from the ledger history and surfaced on the
-// account report card instead. All account-setup flows create them through
-// createInitialFundingDraft without a source, so the counterparty is always
-// the hard-coded "Initial funds" marker.
-function isOpeningBalance(record: LocalLedgerRecord): boolean {
-  return record.kind === "fund-addition" && record.counterparty === "Initial funds";
 }
 
 function syncTargetLabel(target: CloudSyncQueueItem["target"]): string {
@@ -1478,7 +1446,7 @@ function OnboardingPage({ onComplete, onAddAccount, onApplyDefaultTaxonomy, onSa
   const [allowNegativeBalance, setAllowNegativeBalance] = useState(true);
   const [balanceMode, setBalanceMode] = useState<"zero" | "current">("zero");
   const [balance, setBalance] = useState("");
-  const [balanceDate, setBalanceDate] = useState(localDate());
+  const [balanceDate, setBalanceDate] = useState(localToday());
   const [error, setError] = useState("");
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -1780,7 +1748,7 @@ function renderRoute({
 
   switch (route) {
     case "overview":
-      return <OverviewPage onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} accountReports={calculateAccountReports(accounts, records)} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} />;
+      return <OverviewPage records={records} onOpenLedger={() => navigate(navItemFor("ledger"))} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} accountReports={calculateAccountReports(accounts, records)} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} />;
     case "ledger":
       return (
         <LedgerPage
@@ -1960,7 +1928,9 @@ function renderRoute({
   }
 }
 
-function OverviewPage({ onCreateAccount, onCreateRecord, accountReports, syncIssues, onRetrySyncItem }: Readonly<{
+function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, accountReports, syncIssues, onRetrySyncItem }: Readonly<{
+  records: LocalLedgerRecord[];
+  onOpenLedger: () => void;
   onCreateAccount: () => void;
   onCreateRecord: () => void;
   accountReports: AccountReport[];
@@ -1975,17 +1945,26 @@ function OverviewPage({ onCreateAccount, onCreateRecord, accountReports, syncIss
       {accountReports.length === 0 ? (
         <section className="workspace-empty">
           <Banknote size={32} aria-hidden="true" />
-          <h2>{t("settings.onboardingTitle")}</h2>
-          <p>{t("overview.createAccountFirst")}</p>
-          <button className="primary-action" type="button" onClick={onCreateAccount}><Plus size={18} aria-hidden="true" />{t("settings.createAccount")}</button>
+          <h2>{t("overview.startTitle")}</h2>
+          <p>{t("overview.startDetail")}</p>
+          <button className="primary-action" type="button" onClick={onCreateRecord}><Plus size={18} aria-hidden="true" />{t("overview.startRecord")}</button>
+          <button className="quiet-action" type="button" onClick={onCreateAccount}>{t("settings.createAccount")}</button>
         </section>
       ) : (
+        <>
+        <SpendingOverview
+          records={records.filter((record) => !isOpeningBalance(record))}
+          today={localToday()}
+          currency={accountReports[0].currency}
+          onOpenLedger={onOpenLedger}
+        />
         // One surface per account. The balance summary and the per-account
         // report used to be two stacked blocks, so each account name and
         // balance was printed twice on the same screen. They are merged here,
         // and every account renders the same four figures in the same order,
         // so the numbers stay comparable straight down a column.
         <section className="account-overview" aria-label={t("overview.accountReportsAria")}>
+          <h2 className="account-overview-title">{t("overview.accounts")}</h2>
           <div className="account-overview-head" aria-hidden="true">
             <span>{t("overview.accountAndCurrency")}</span>
             <span>{t("overview.balance")}</span>
@@ -2016,6 +1995,7 @@ function OverviewPage({ onCreateAccount, onCreateRecord, accountReports, syncIss
             </p>
           ) : null}
         </section>
+        </>
       )}
       {syncIssues.length > 0 ? (
         <Panel title={t("overview.syncAlerts")} eyebrow={t("overview.needsAction")}>
@@ -4233,7 +4213,7 @@ function CapturePage({
   const [quickAccountType, setQuickAccountType] = useState("cash");
   const [quickAccountAllowNegative, setQuickAccountAllowNegative] = useState(true);
   const [quickAccountBalance, setQuickAccountBalance] = useState("");
-  const [quickAccountBalanceDate, setQuickAccountBalanceDate] = useState(localDate());
+  const [quickAccountBalanceDate, setQuickAccountBalanceDate] = useState(localToday());
   const [quickAccountError, setQuickAccountError] = useState("");
   const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [quickCategoryName, setQuickCategoryName] = useState("");
@@ -4413,7 +4393,7 @@ function CapturePage({
     setQuickAccountType("cash");
     setQuickAccountAllowNegative(true);
     setQuickAccountBalance("");
-    setQuickAccountBalanceDate(localDate());
+    setQuickAccountBalanceDate(localToday());
     setQuickAccountError("");
   };
 
@@ -4600,7 +4580,7 @@ function CapturePage({
     setQuickAccountType("cash");
     setQuickAccountAllowNegative(true);
     setQuickAccountBalance("");
-    setQuickAccountBalanceDate(localDate());
+    setQuickAccountBalanceDate(localToday());
     setQuickAccountError("");
   };
 
@@ -4642,7 +4622,7 @@ function CapturePage({
     onInitialBalanceChange: (value) => { setQuickAccountBalance(value); setQuickAccountError(""); },
     onInitialBalanceDateChange: (value) => { setQuickAccountBalanceDate(value); setQuickAccountError(""); },
     onConfirm: addQuickAccount,
-    onCancel: () => { setQuickAccountField(null); setQuickAccountBalance(""); setQuickAccountBalanceDate(localDate()); setQuickAccountError(""); },
+    onCancel: () => { setQuickAccountField(null); setQuickAccountBalance(""); setQuickAccountBalanceDate(localToday()); setQuickAccountError(""); },
   };
 
   const manualLedgerProps: ManualLedgerFormProps = {
@@ -4766,7 +4746,7 @@ function CapturePage({
           onSaveRecord,
           onSaveDraft,
           onApplyToForm: (suggestion) => {
-            const form = buildPrefillForm(suggestion.input, accounts, aiCategories, localDate());
+            const form = buildPrefillForm(suggestion.input, accounts, aiCategories, localToday());
             setForm(form);
             setCleanForm(form);
             setFormError(null);
@@ -5243,7 +5223,7 @@ function LedgerAccountsPanel({ accounts, records, onAddAccount, onSaveInitialFun
   const [allowNegativeBalance, setAllowNegativeBalance] = useState(false);
   const [balanceMode, setBalanceMode] = useState<"zero" | "current">("zero");
   const [balance, setBalance] = useState("");
-  const [balanceDate, setBalanceDate] = useState(localDate());
+  const [balanceDate, setBalanceDate] = useState(localToday());
   const [accountError, setAccountError] = useState("");
   const handleAccountSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -6152,20 +6132,6 @@ function Panel({ title, eyebrow, id, children }: Readonly<{ title: string; eyebr
       {children}
     </article>
   );
-}
-
-const kindLabelKeys: Record<DraftForm["kind"], string> = {
-  expense: "kind.expense",
-  income: "kind.income",
-  transfer: "kind.transfer",
-  refund: "kind.refund",
-  "fund-addition": "kind.fundAddition",
-  adjustment: "kind.adjustment",
-  "unresolved-expense": "kind.unresolvedExpense",
-};
-
-function kindLabel(kind: DraftForm["kind"]): string {
-  return t(kindLabelKeys[kind]);
 }
 
 function routeTitle(route: AppRoute) {

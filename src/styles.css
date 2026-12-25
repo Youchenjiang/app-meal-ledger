@@ -1474,6 +1474,187 @@ h2 {
   align-self: start;
 }
 
+/* A category's glyph on its own soft tint. The hue comes from the category, the
+   lightness from the theme, so one mark works on both backgrounds. */
+.category-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 12px;
+  color: hsl(var(--tile-hue) 45% 32%);
+  background: hsl(var(--tile-hue) 55% 91%);
+}
+
+[data-theme="dark"] .category-tile {
+  color: hsl(var(--tile-hue) 55% 76%);
+  background: hsl(var(--tile-hue) 26% 23%);
+}
+
+.spending {
+  display: grid;
+  gap: 28px;
+  min-width: 0;
+}
+
+.spending p,
+.spending ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.spending-hero {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--bg-surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.spending-label,
+.spending-count,
+.spending-month span,
+.spending-other,
+.spending-rest {
+  color: var(--text-muted);
+  font-size: 15px;
+}
+
+.spending .spending-today {
+  margin: 2px 0;
+  font-size: clamp(36px, 11vw, 48px);
+  font-weight: 760;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.spending-month {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.spending-month p {
+  display: grid;
+  gap: 2px;
+}
+
+.spending-month strong {
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+
+.spending .spending-other {
+  margin-top: 12px;
+}
+
+.spending-block {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.spending-block header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.spending-block .quiet-action {
+  min-height: 44px;
+  margin: -10px -8px -10px 0;
+}
+
+.spending-categories,
+.spending-recent {
+  display: grid;
+  gap: 14px;
+}
+
+.spending-categories li,
+.spending-recent li {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.spending-categories .category-tile,
+.spending-recent .category-tile {
+  grid-row: 1 / 3;
+}
+
+.spending-category-name,
+.spending-recent-name {
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spending-category-amount,
+.spending-recent-amount {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.spending-recent-amount.money-in {
+  color: var(--brand-text);
+}
+
+.spending-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-surface-3);
+}
+
+.spending-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: hsl(var(--tile-hue) 48% 52%);
+}
+
+.spending-share,
+.spending-recent-meta {
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.spending-share {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.spending-recent-meta {
+  grid-column: 2 / 4;
+}
+
+@media (min-width: 900px) {
+  .spending {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 32px 48px;
+  }
+
+  .spending-hero {
+    grid-column: 1 / -1;
+    padding: 28px;
+  }
+}
+
+.overview-page {
+  gap: 32px;
+}
+
+.account-overview-title {
+  margin-bottom: 10px;
+}
+
 /* One account per row, with the same four figures in the same order, so the
    numbers are comparable straight down a column under the 帳戶／幣別 header. */
 .account-overview {
