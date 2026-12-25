@@ -1,7 +1,7 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactElement } from "react";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { useState, type ReactElement } from "react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { LanguageProvider } from "../i18n/react";
 import { AiLedgerPanel } from "./AiLedgerPanel";
 
@@ -43,15 +43,15 @@ describe("AiLedgerPanel", () => {
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} onSaveRecord={onSaveRecord} onSaveDraft={vi.fn()} onApplyToForm={vi.fn()} />);
 
     await user.type(screen.getByLabelText("記帳內容"), "中午吃牛肉麵 480");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
-    expect(await screen.findByRole("button", { name: "確認寫入" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "存入" })).toBeInTheDocument();
     expect(screen.getByText(/TWD 480/u)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "確認寫入" }));
+    await user.click(screen.getByRole("button", { name: "存入" }));
 
     expect(onSaveRecord).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/已確認/u)).toBeInTheDocument();
+    expect(screen.getByText(/已存入 1 筆/u)).toBeInTheDocument();
   });
 
   test("can move a suggestion into the draft queue instead", async () => {
@@ -65,14 +65,14 @@ describe("AiLedgerPanel", () => {
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} onSaveRecord={vi.fn()} onSaveDraft={onSaveDraft} onApplyToForm={vi.fn()} />);
 
     await user.type(screen.getByLabelText("記帳內容"), "早餐 90");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
-    await user.click(await screen.findByRole("button", { name: "存草稿" }));
+    await user.click(await screen.findByRole("button", { name: "先存草稿" }));
 
     expect(onSaveDraft).toHaveBeenCalledTimes(1);
   });
 
-  test("uses a guidance heading when every suggestion is invalid", async () => {
+  test("does not offer to save when every entry is invalid", async () => {
     vi.mocked(requestAiJson).mockResolvedValue({
       ok: true,
       data: { items: [{ account: "消失的帳戶", amount: 100 }] },
@@ -82,10 +82,10 @@ describe("AiLedgerPanel", () => {
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} onApplyToForm={vi.fn()} />);
 
     await user.type(screen.getByLabelText("記帳內容"), "測試 100");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
-    expect(await screen.findByText(/項目有問題:可用「填入表單」補齊欄位/u)).toBeInTheDocument();
-    expect(screen.queryByText("確認後寫入正式記錄")).not.toBeInTheDocument();
+    expect(await screen.findByText(/消失的帳戶.*不存在/u)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "存入" })).toBeDisabled();
   });
 
   test("does not mislabel an unsupported kind as expense", async () => {
@@ -98,10 +98,10 @@ describe("AiLedgerPanel", () => {
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} onApplyToForm={vi.fn()} />);
 
     await user.type(screen.getByLabelText("記帳內容"), "退款 100");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
-    expect(await screen.findByText(/未知類型 · 無法辨識/u)).toBeInTheDocument();
-    expect(screen.queryByText(/支出 · 無法辨識/u)).not.toBeInTheDocument();
+    expect(await screen.findByText("未知類型")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "支出" })).toHaveAttribute("aria-pressed", "false");
   });
 
   test("shows what the model recognized even when the draft is rejected", async () => {
@@ -114,10 +114,10 @@ describe("AiLedgerPanel", () => {
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} onApplyToForm={vi.fn()} />);
 
     await user.type(screen.getByLabelText("記帳內容"), "7/25 中午和同事吃便當 480");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
-    expect(await screen.findByText(/7\/25 · 同事 · 便當 · 480/u)).toBeInTheDocument();
-    expect(screen.getByText(/欄位不完整/u)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "編輯 便當" })).toHaveTextContent("TWD 480");
+    expect(screen.getByLabelText("對象")).toHaveValue("同事");
     expect(screen.getByText(/帳戶.*不存在/u)).toBeInTheDocument();
   });
 
@@ -131,10 +131,10 @@ describe("AiLedgerPanel", () => {
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} onApplyToForm={vi.fn()} />);
 
     await user.type(screen.getByLabelText("記帳內容"), "測試 100");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
     expect(await screen.findByText(/帳戶.*不存在/u)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "確認寫入" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "存入" })).toBeDisabled();
   });
 
   test("lets the user prefill the ledger form when the account is missing", async () => {
@@ -148,9 +148,9 @@ describe("AiLedgerPanel", () => {
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} onApplyToForm={onApplyToForm} />);
 
     await user.type(screen.getByLabelText("記帳內容"), "7/25 牛肉麵 480");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
-    const button = await screen.findByRole("button", { name: /填入表單/u });
+    const button = await screen.findByRole("button", { name: "用完整表單填" });
     expect(button).toBeInTheDocument();
 
     await user.click(button);
@@ -169,11 +169,11 @@ describe("AiLedgerPanel", () => {
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} onApplyToForm={onApplyToForm} />);
 
     await user.type(screen.getByLabelText("記帳內容"), "牛肉麵 480");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
-    const button = await screen.findByRole("button", { name: "填入表單" });
-    expect(button).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "確認寫入" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "編輯 牛肉麵" }));
+    const button = screen.getByRole("button", { name: "用完整表單填" });
+    expect(screen.getByRole("button", { name: "存入" })).toBeEnabled();
 
     await user.click(button);
 
@@ -190,12 +190,10 @@ describe("AiLedgerPanel", () => {
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} onApplyToForm={vi.fn()} />);
 
     await user.type(screen.getByLabelText("記帳內容"), "7/25 中午吃牛肉麵 480");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
-    expect(await screen.findByRole("button", { name: "確認寫入" })).toBeInTheDocument();
-    const itemBlock = screen.getByText("品項").closest(".field-block");
-    expect(itemBlock).not.toBeNull();
-    expect(itemBlock?.textContent).toContain("牛肉麵");
+    expect(await screen.findByRole("button", { name: "存入" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "編輯 牛肉麵" })).toBeInTheDocument();
     expect(screen.queryByText(/商家不詳/u)).not.toBeInTheDocument();
   });
 
@@ -209,22 +207,16 @@ describe("AiLedgerPanel", () => {
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} onSaveRecord={onSaveRecord} onSaveDraft={vi.fn()} onApplyToForm={vi.fn()} />);
 
     await user.type(screen.getByLabelText("記帳內容"), "7/25 中午吃牛肉麵 480");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
-    await screen.findByRole("button", { name: "確認寫入" });
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
+    await screen.findByRole("button", { name: "存入" });
 
-    const amountBlock = screen.getByText("金額").closest(".field-block");
-    expect(amountBlock).not.toBeNull();
-    if (!(amountBlock instanceof HTMLElement)) return;
-    // The editable block is a real button (keyboard-accessible), so the test
-    // clicks it by its accessible name instead of the wrapping list item.
-    await user.click(screen.getByRole("button", { name: "編輯 金額" }));
-    const amountInput = within(amountBlock).getByRole("textbox");
-    await user.clear(amountInput);
-    await user.type(amountInput, "500");
-    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("button", { name: "編輯 牛肉麵" }));
+    const amount = screen.getByLabelText("金額");
+    await user.clear(amount);
+    await user.type(amount, "500");
 
-    expect(screen.getByText("500")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "確認寫入" }));
+    expect(screen.getByRole("button", { name: "編輯 牛肉麵" })).toHaveTextContent("TWD 500");
+    await user.click(screen.getByRole("button", { name: "存入" }));
 
     expect(onSaveRecord).toHaveBeenCalledTimes(1);
     const draft = onSaveRecord.mock.calls[0][0] as { amount: string };
@@ -244,17 +236,17 @@ describe("AiLedgerPanel", () => {
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} entityPolicy={autoPolicy} onResolveNewEntities={onResolveNewEntities} onSaveRecord={onSaveRecord} onSaveDraft={vi.fn()} onApplyToForm={vi.fn()} />);
 
     await user.type(screen.getByLabelText("記帳內容"), "新錢包 中午吃牛肉麵 480");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
-    expect(await screen.findByRole("button", { name: "確認寫入" })).toBeInTheDocument();
-    expect(screen.getByText("帳戶尚不存在")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "存入" })).toBeInTheDocument();
+    expect(screen.getByText("新帳戶")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "確認寫入" }));
+    await user.click(screen.getByRole("button", { name: "存入" }));
 
     expect(onResolveNewEntities).toHaveBeenCalledTimes(1);
     expect(onResolveNewEntities).toHaveBeenCalledWith(expect.objectContaining({ newAccount: "新錢包" }));
     expect(onSaveRecord).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/已確認/u)).toBeInTheDocument();
+    expect(screen.getByText(/已存入 1 筆/u)).toBeInTheDocument();
   });
 
   test("asks before creating a new entity under the ask policy and writes on approval", async () => {
@@ -270,9 +262,9 @@ describe("AiLedgerPanel", () => {
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} entityPolicy={askPolicy} onResolveNewEntities={onResolveNewEntities} onSaveRecord={onSaveRecord} onSaveDraft={vi.fn()} onApplyToForm={vi.fn()} />);
 
     await user.type(screen.getByLabelText("記帳內容"), "新錢包 中午吃牛肉麵 480");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
-    await user.click(await screen.findByRole("button", { name: "確認寫入" }));
+    await user.click(await screen.findByRole("button", { name: "存入" }));
 
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(/帳戶「新錢包」/u);
@@ -283,7 +275,7 @@ describe("AiLedgerPanel", () => {
     expect(onResolveNewEntities).toHaveBeenCalledTimes(1);
     expect(onSaveRecord).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByText(/已確認/u)).toBeInTheDocument();
+    expect(screen.getByText(/已存入 1 筆/u)).toBeInTheDocument();
   });
 
   test("auto-creates a not-yet-existing transfer destination and writes with it", async () => {
@@ -299,13 +291,13 @@ describe("AiLedgerPanel", () => {
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} entityPolicy={autoPolicy} onResolveNewEntities={onResolveNewEntities} onSaveRecord={onSaveRecord} onSaveDraft={vi.fn()} onApplyToForm={vi.fn()} />);
 
     await user.type(screen.getByLabelText("記帳內容"), "7/25 錢包轉 100 到新儲蓄戶");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
-    const confirm = await screen.findByRole("button", { name: "確認寫入" });
+    const confirm = await screen.findByRole("button", { name: "存入" });
     // The card shows the destination (beyond the input field) and marks it
     // as not existing yet.
-    expect(screen.getAllByText(/新儲蓄戶/u).length).toBeGreaterThan(1);
-    expect(screen.getAllByText("帳戶尚不存在").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "編輯 轉帳" })).toHaveTextContent("Daily wallet → 新儲蓄戶");
+    expect(screen.getAllByText("新帳戶").length).toBeGreaterThan(0);
 
     await user.click(confirm);
 
@@ -313,7 +305,7 @@ describe("AiLedgerPanel", () => {
     expect(onResolveNewEntities).toHaveBeenCalledWith(expect.objectContaining({ newTransferAccount: "新儲蓄戶" }));
     expect(onSaveRecord).toHaveBeenCalledTimes(1);
     expect(onSaveRecord).toHaveBeenCalledWith(expect.objectContaining({ transferAccount: "新儲蓄戶" }), []);
-    expect(screen.getByText(/已確認/u)).toBeInTheDocument();
+    expect(screen.getByText(/已存入 1 筆/u)).toBeInTheDocument();
   });
 
   test("asks before creating a new transfer destination under the ask policy", async () => {
@@ -329,9 +321,9 @@ describe("AiLedgerPanel", () => {
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} entityPolicy={askPolicy} onResolveNewEntities={onResolveNewEntities} onSaveRecord={onSaveRecord} onSaveDraft={vi.fn()} onApplyToForm={vi.fn()} />);
 
     await user.type(screen.getByLabelText("記帳內容"), "7/25 錢包轉 100 到新儲蓄戶");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
-    await user.click(await screen.findByRole("button", { name: "確認寫入" }));
+    await user.click(await screen.findByRole("button", { name: "存入" }));
 
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(/帳戶「新儲蓄戶」/u);
@@ -344,7 +336,7 @@ describe("AiLedgerPanel", () => {
     expect(onSaveRecord).toHaveBeenCalledTimes(1);
     expect(onSaveRecord).toHaveBeenCalledWith(expect.objectContaining({ transferAccount: "新儲蓄戶" }), []);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByText(/已確認/u)).toBeInTheDocument();
+    expect(screen.getByText(/已存入 1 筆/u)).toBeInTheDocument();
   });
 
   test("keeps the suggestion unconfirmed when the ask dialog is cancelled", async () => {
@@ -360,14 +352,14 @@ describe("AiLedgerPanel", () => {
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} entityPolicy={askPolicy} onResolveNewEntities={onResolveNewEntities} onSaveRecord={onSaveRecord} onSaveDraft={vi.fn()} onApplyToForm={vi.fn()} />);
 
     await user.type(screen.getByLabelText("記帳內容"), "新錢包 中午吃牛肉麵 480");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
-    await user.click(await screen.findByRole("button", { name: "確認寫入" }));
+    await user.click(await screen.findByRole("button", { name: "存入" }));
     await user.click(screen.getByRole("button", { name: "取消" }));
 
     expect(onSaveRecord).not.toHaveBeenCalled();
     expect(onResolveNewEntities).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "確認寫入" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "存入" })).toBeInTheDocument();
   });
 
   test("marks inferred fields and leaves explicitly stated ones unmarked", async () => {
@@ -380,22 +372,150 @@ describe("AiLedgerPanel", () => {
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} onApplyToForm={vi.fn()} />);
 
     await user.type(screen.getByLabelText("記帳內容"), "7/25 中午吃牛肉麵 480");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
-    const confirm = await screen.findByRole("button", { name: "確認寫入" });
-    const group = confirm.closest(".field-block-group");
-    expect(group).not.toBeNull();
+    const card = await screen.findByRole("button", { name: "編輯 牛肉麵" });
+    const marked = Array.from(card.querySelectorAll(".inferred-field"), (element) => element.textContent);
+    expect(marked).toEqual(["午餐", "Daily wallet"]);
+    expect(screen.getByText(/有底線的是猜的/u)).toBeInTheDocument();
+  });
 
-    const marked = Array.from(group ? group.querySelectorAll(".inferred-field") : []);
-    // kind, currency, the derived year, account, and category were inferred.
-    expect(marked.some((element) => element.textContent === "支出")).toBe(true);
-    expect(marked.some((element) => element.textContent === "TWD")).toBe(true);
-    expect(marked.some((element) => element.textContent === "2026")).toBe(true);
-    expect(marked.some((element) => element.textContent === "Daily wallet")).toBe(true);
-    expect(marked.some((element) => element.textContent === "午餐")).toBe(true);
-    // The amount the user actually stated stays unmarked.
-    expect(marked.every((element) => element.textContent !== "480")).toBe(true);
-    // The card explains the marking.
-    expect(screen.getByText(/底線欄位是 AI 推論/u)).toBeInTheDocument();
+  test("fills the account and category a sentence leaves out", async () => {
+    vi.mocked(requestAiJson).mockResolvedValue({ ok: true, data: { items: [{ kind: "expense", itemName: "牛肉麵", amount: 180, explicit: ["itemName", "amount"] }] } });
+    const onSaveRecord = vi.fn((_draft: { account: string; category: string }) => null);
+    const user = userEvent.setup();
+    renderPanel(<AiLedgerPanel accounts={accounts} categories={["午餐", "其他"]} defaultAccount="Daily wallet" onSaveRecord={onSaveRecord} onSaveDraft={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("記帳內容"), "牛肉麵 180{Enter}");
+    await user.click(await screen.findByRole("button", { name: "存入" }));
+
+    expect(onSaveRecord.mock.calls[0][0]).toMatchObject({ account: "Daily wallet", category: "其他" });
+  });
+});
+
+describe("AiLedgerPanel without a working AI", () => {
+  const spoken = "午餐牛肉麵 180 咖啡 80";
+
+  test("reads the sentence on the device and says so", async () => {
+    vi.mocked(requestAiJson).mockResolvedValue({ ok: false, message: "現在連不上 AI" });
+    const user = userEvent.setup();
+    renderPanel(<AiLedgerPanel accounts={accounts} categories={["午餐", "飲料"]} defaultAccount="Daily wallet" onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("記帳內容"), `${spoken}{Enter}`);
+
+    expect(await screen.findByRole("button", { name: "編輯 牛肉麵" })).toHaveTextContent("TWD 180");
+    expect(screen.getByRole("button", { name: "編輯 咖啡" })).toHaveTextContent("飲料");
+    expect(screen.getByText(/內建的規則/u)).toBeInTheDocument();
+    expect(screen.queryByText("現在連不上 AI")).not.toBeInTheDocument();
+  });
+
+  test("saves every entry in one tap, each against the state the last one left", async () => {
+    vi.mocked(requestAiJson).mockResolvedValue({ ok: false, message: "offline" });
+    const created: string[] = [];
+    const saved: string[] = [];
+
+    function Harness() {
+      const [known, setKnown] = useState<Array<{ name: string; currency: string }>>([]);
+      return (
+        <AiLedgerPanel
+          accounts={known}
+          categories={["午餐", "飲料"]}
+          defaultAccount="現金"
+          entityPolicy={{ account: "auto", category: "existing" }}
+          onResolveNewEntities={({ newAccount }) => {
+            if (newAccount && !known.some((account) => account.name === newAccount)) {
+              created.push(newAccount);
+              setKnown([...known, { name: newAccount, currency: "TWD" }]);
+            }
+            return [];
+          }}
+          onSaveRecord={(draft) => { saved.push(draft.itemName); return null; }}
+          onSaveDraft={vi.fn()}
+        />
+      );
+    }
+
+    const user = userEvent.setup();
+    renderPanel(<Harness />);
+    await user.type(screen.getByLabelText("記帳內容"), `${spoken}{Enter}`);
+    await user.click(await screen.findByRole("button", { name: "全部存入（2 筆）" }));
+
+    expect(await screen.findByText("已存入 2 筆，共 TWD 260")).toBeInTheDocument();
+    expect(saved).toEqual(["牛肉麵", "咖啡"]);
+    // Both entries name the same new account; it is created once.
+    expect(created).toEqual(["現金"]);
+  });
+
+  test("keeps what is left when one entry cannot be saved", async () => {
+    vi.mocked(requestAiJson).mockResolvedValue({ ok: false, message: "offline" });
+    const onSaveRecord = vi.fn((draft: { itemName: string }) => draft.itemName === "咖啡" ? "餘額不足" : null);
+    const user = userEvent.setup();
+    renderPanel(<AiLedgerPanel accounts={accounts} categories={["午餐", "飲料"]} defaultAccount="Daily wallet" onSaveRecord={onSaveRecord} onSaveDraft={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("記帳內容"), `${spoken}{Enter}`);
+    await user.click(await screen.findByRole("button", { name: "全部存入（2 筆）" }));
+
+    expect(await screen.findByText("餘額不足")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "編輯 牛肉麵" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "編輯 咖啡" })).toBeInTheDocument();
+  });
+
+  test("asks for the price when none was said, and accepts it on the card", async () => {
+    vi.mocked(requestAiJson).mockResolvedValue({ ok: false, message: "offline" });
+    const user = userEvent.setup();
+    renderPanel(<AiLedgerPanel accounts={accounts} categories={["午餐", "其他"]} defaultAccount="Daily wallet" onSaveRecord={vi.fn(() => null)} onSaveDraft={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("記帳內容"), "牛肉麵{Enter}");
+    expect(await screen.findByText("多少錢？")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("金額"), "180");
+
+    expect(screen.getByRole("button", { name: "存入" })).toBeEnabled();
+  });
+});
+
+describe("AiLedgerPanel speech", () => {
+  class FakeRecognition {
+    static last: FakeRecognition;
+    lang = "";
+    interimResults = false;
+    onstart: (() => void) | null = null;
+    onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null = null;
+    onend: (() => void) | null = null;
+    onerror: ((event: { error: string }) => void) | null = null;
+    start = vi.fn(() => { FakeRecognition.last = this; });
+    stop = vi.fn(() => this.onend?.());
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal("webkitSpeechRecognition", FakeRecognition);
+    vi.mocked(requestAiJson).mockResolvedValue({ ok: false, message: "offline" });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  test("shows the words live and sorts them out when the speaker stops", async () => {
+    const user = userEvent.setup();
+    renderPanel(<AiLedgerPanel accounts={accounts} categories={["午餐", "其他"]} defaultAccount="Daily wallet" onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "用說的" }));
+    act(() => FakeRecognition.last.onstart?.());
+    act(() => FakeRecognition.last.onresult?.({ results: [[{ transcript: "午餐牛肉麵" }], [{ transcript: "180" }]] }));
+    expect(screen.getByText("午餐牛肉麵180")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "說完了" }));
+
+    expect(await screen.findByRole("button", { name: "編輯 牛肉麵" })).toHaveTextContent("TWD 180");
+  });
+
+  test("explains a blocked microphone", async () => {
+    const user = userEvent.setup();
+    renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "用說的" }));
+    act(() => {
+      FakeRecognition.last.onerror?.({ error: "not-allowed" });
+      FakeRecognition.last.onend?.();
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("麥克風被擋住了");
   });
 });

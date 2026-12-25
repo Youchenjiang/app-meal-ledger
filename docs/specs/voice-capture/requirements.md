@@ -23,7 +23,7 @@ this spec covers the capture surface and the audio mechanics around them.
 Ledger fields render as blocks in the fixed order
 `日期 → 類型 → 帳戶 → 類別 → 對象 → 品項 → 金額`, each block displaying its
 state: filled (shows the value) or pending (grey, empty). Mode B lights the
-blocks up one at a time; Mode A renders a full block group per parsed draft.
+blocks up one at a time; Mode A renders one entry card per parsed draft.
 
 WHEN a field value is inferred by AI rather than typed verbatim
 THE SYSTEM SHALL mark it visibly as inferred.
@@ -38,12 +38,33 @@ which is user-configurable per entity type and defaults to existing-only.
 WHEN the user is in Mode A and speaks or types a whole entry description
 (browser speech recognition is available for speech)
 THE SYSTEM SHALL parse the description into prefilled ledger drafts (see the
-AI ledger drafts spec) and render each draft as a group of field blocks.
+AI ledger drafts spec) and render each draft as an entry card that reads like
+the ledger row it will become.
 
-WHEN a Mode A draft is rendered as field blocks
-THE SYSTEM SHALL let the user review and adjust each field in place before
-saving (per-field confirmation), and keep the existing save-draft and
-apply-to-form actions available.
+WHEN the user speaks in Mode A
+THE SYSTEM SHALL show the words as they are recognized and parse the sentence
+when the speaker stops, without another tap.
+
+WHEN AI is not configured, fails, or does not answer a sentence within 10
+seconds
+THE SYSTEM SHALL parse the sentence on the device (`src/ai/localParse.ts`) and,
+when AI is configured, say that the on-device rules were used.
+
+WHEN a sentence names no account or no category
+THE SYSTEM SHALL fill the account last used (or the first account) and a
+guessed category, and mark both as inferred.
+
+WHEN the workspace has no account yet
+THE SYSTEM SHALL offer a cash account on the entry, marked as new, and create
+it only as part of the confirmed write.
+
+WHEN the user opens an entry card, or a card misses a required value
+THE SYSTEM SHALL show every field as an editable control in place, and keep the
+save-draft and apply-to-form actions available.
+
+WHEN several entries are waiting
+THE SYSTEM SHALL save all complete entries with one confirmation, stop at the
+first entry that cannot be saved, and keep the rest on screen.
 
 WHEN the user confirms a Mode A draft
 THE SYSTEM SHALL write an official ledger record only through the existing
@@ -126,8 +147,9 @@ is unavailable offline until [offline AI](../offline-ai/requirements.md) (V2+)
 adds a local audio model.
 
 WHEN AI credentials are not configured
-THE SYSTEM SHALL show a setup message and keep manual entry and Mode B's raw
-transcript usable.
+THE SYSTEM SHALL keep Mode A working through the on-device parser, keep manual
+entry and Mode B's raw transcript usable, and explain that reading a photo
+needs AI only when the user adds one.
 
 ## Boundaries
 

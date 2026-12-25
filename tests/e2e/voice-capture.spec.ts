@@ -37,7 +37,7 @@ test("switches the voice capture mode from the page header", async ({ page }) =>
   // user can speak one sentence and let the parser fill every field.
   await expect(page.getByRole("tab", { name: "整段口說" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tab", { name: "逐欄口說" })).toHaveAttribute("aria-selected", "false");
-  await expect(page.getByPlaceholder(/例如:7\/25/u)).toBeVisible();
+  await expect(page.getByPlaceholder("或直接打字")).toBeVisible();
 
   // 逐欄口說 (mode B) swaps in the field-by-field step panel.
   await page.getByRole("tab", { name: "逐欄口說" }).click();
@@ -45,7 +45,7 @@ test("switches the voice capture mode from the page header", async ({ page }) =>
 
   // Back to 整段口說 restores the free-text panel.
   await page.getByRole("tab", { name: "整段口說" }).click();
-  await expect(page.getByPlaceholder(/例如:7\/25/u)).toBeVisible();
+  await expect(page.getByPlaceholder("或直接打字")).toBeVisible();
 
   expect(errors).toEqual([]);
 });

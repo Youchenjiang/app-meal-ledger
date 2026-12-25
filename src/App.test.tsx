@@ -1499,18 +1499,13 @@ describe("App shell draft flow", () => {
     await user.click(screen.getByRole("button", { name: "AI 補帳" }));
 
     await user.type(screen.getByLabelText("記帳內容"), "7/25 牛肉麵 480");
-    await user.click(screen.getByRole("button", { name: /產生記帳草稿/u }));
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
-    await user.click(await screen.findByRole("button", { name: "填入表單" }));
+    await user.click(await screen.findByRole("button", { name: "編輯 牛肉麵" }));
+    await user.click(screen.getByRole("button", { name: "用完整表單填" }));
 
-    // The manual ledger form opens in its account-first state; the unknown
-    // account stays blank for manual selection.
-    expect(screen.getByLabelText("帳戶")).toHaveValue("");
-
-    await user.selectOptions(screen.getByLabelText("帳戶"), "Daily wallet");
-
-    // Once the account is chosen the remaining fields appear prefilled from
-    // the suggestion.
+    // Nobody named an account, so the form opens on the one the user has.
+    expect(screen.getByLabelText("帳戶")).toHaveValue("Daily wallet");
     expect(screen.getByLabelText("金額")).toHaveValue(480);
     expect(screen.getByLabelText("品項名稱")).toHaveValue("牛肉麵");
 
@@ -1873,5 +1868,23 @@ describe("ledger filters and type sections", () => {
     await user.click(editButtonFor("公司"));
     dialog = screen.getByRole("dialog", { name: /編輯/ });
     expect(within(dialog).getByLabelText("原因", { exact: true })).toHaveValue("年中獎金");
+  });
+
+  test("a first-time user saves a spoken sentence without setting anything up", async () => {
+    vi.mocked(requestAiJson).mockResolvedValue({ ok: false, message: "offline" });
+    const user = userEvent.setup();
+
+    renderWorkspace();
+    await openWorkspace(user);
+    await user.click(screen.getByRole("button", { name: "新增" }));
+    await user.type(screen.getByLabelText("記帳內容"), "午餐牛肉麵 180 咖啡 80{Enter}");
+    await user.click(await screen.findByRole("button", { name: "全部存入（2 筆）" }));
+    await user.click(await screen.findByRole("button", { name: "看明細" }));
+
+    expect(screen.getByRole("heading", { name: "明細" })).toBeInTheDocument();
+    const read = (key: string) => JSON.parse(window.localStorage.getItem(key) ?? "[]") as Array<Record<string, string>>;
+    expect(read("mealledger.manual-ledger.accounts").map((account) => account.name)).toEqual(["現金"]);
+    expect(read("mealledger.manual-ledger.records").map((record) => [record.itemName, record.category, record.accountName]))
+      .toEqual([["牛肉麵", "午餐", "現金"], ["咖啡", "飲料", "現金"]]);
   });
 });

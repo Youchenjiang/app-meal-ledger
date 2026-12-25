@@ -186,9 +186,9 @@ describe("ModeBPanel", () => {
 
     await user.click(screen.getByRole("button", { name: "用說的" }));
 
-    expect(screen.getByText("正在啟動麥克風,請稍候…")).toBeInTheDocument();
+    expect(screen.getByText("正在打開麥克風…")).toBeInTheDocument();
     // The button becomes the stop control while starting.
-    expect(screen.getByRole("button", { name: "停止收音" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "說完了" })).toBeInTheDocument();
   });
 
   test("shows a date picker for the date field and keeps the raw value for others", async () => {

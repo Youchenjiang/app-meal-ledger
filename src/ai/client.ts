@@ -6,6 +6,9 @@ export type AiRequest = {
   system: string;
   user: string;
   imageDataUrl?: string;
+  // Gives up earlier than the default when the caller has another way to
+  // answer, such as the on-device parser.
+  timeoutMs?: number;
 };
 
 export type AiResult = { ok: true; data: unknown } | { ok: false; message: string };
@@ -32,9 +35,9 @@ function publicApiKey(): string {
 
 const REQUEST_TIMEOUT_MS = 90_000;
 
-async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit): Promise<Response> {
+async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(input, { ...init, signal: controller.signal });
   } finally {
@@ -58,7 +61,7 @@ async function requestAiViaEdgeFunction(edgeFunctionUrl: string, request: AiRequ
       user: request.user,
       imageDataUrl: request.imageDataUrl ?? undefined,
     }),
-  });
+  }, request.timeoutMs);
   } catch {
     // The request never produced an HTTP response: the proxy is unreachable
     // (local Supabase down, or a misconfigured remote URL), or the gateway
@@ -143,7 +146,7 @@ async function requestOpenAi(baseUrl: string, apiKey: string, model: string, req
       messages,
       response_format: { type: "json_object" },
     }),
-  });
+  }, request.timeoutMs);
   if (!response.ok) {
     throw new Error(t("ai.requestFailed", { status: response.status }));
   }
@@ -172,6 +175,7 @@ async function requestGemini(baseUrl: string, apiKey: string, model: string, req
         generationConfig: { responseMimeType: "application/json" },
       }),
     },
+    request.timeoutMs,
   );
   if (!response.ok) {
     throw new Error(t("ai.requestFailed", { status: response.status }));

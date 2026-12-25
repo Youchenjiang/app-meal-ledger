@@ -1,0 +1,246 @@
+import { useId } from "react";
+import { ChevronDown, X } from "lucide-react";
+import { useI18n } from "../i18n/react";
+import { friendlyDate } from "../appShell/dates";
+import { missingCounterpartyLabel, missingItemNameLabel } from "../appShell/drafts";
+import { formatAmountString } from "../manualLedger/money";
+import { InferredSpan, NewEntityTag } from "./fieldBlocks";
+import type { AiDraftSuggestion, AiSuggestionInput } from "./parse";
+
+const KINDS = ["expense", "income", "transfer"] as const;
+type Kind = (typeof KINDS)[number];
+
+function text(value: unknown): string {
+  return value === undefined || value === null ? "" : String(value).trim();
+}
+
+export function kindOf(suggestion: AiDraftSuggestion): Kind | null {
+  const kind = suggestion.draft?.kind ?? (text(suggestion.input.kind) || "expense");
+  return KINDS.find((candidate) => candidate === kind) ?? null;
+}
+
+// A field is inferred when the parser reported which fields were stated and
+// this one is not among them. Without that report nothing is marked.
+function isInferred(input: AiSuggestionInput, field: string): boolean {
+  return Array.isArray(input.explicit) && !input.explicit.includes(field);
+}
+
+export function hasInferredField(suggestion: AiDraftSuggestion): boolean {
+  return ["account", "category"].some((field) => text(suggestion.input[field as keyof AiSuggestionInput]) !== "" && isInferred(suggestion.input, field));
+}
+
+type EntryValues = {
+  date: string;
+  account: string;
+  transferAccount: string;
+  category: string;
+  counterparty: string;
+  itemName: string;
+  amount: string;
+};
+
+// The draft holds the normalized values; a rejected entry has no draft, so its
+// raw input is shown and stays editable.
+function valuesOf(suggestion: AiDraftSuggestion): EntryValues {
+  const { draft, input } = suggestion;
+  if (!draft) {
+    return {
+      date: text(input.date),
+      account: text(input.account),
+      transferAccount: text(input.transferAccount),
+      category: text(input.category),
+      counterparty: text(input.counterparty),
+      itemName: text(input.itemName),
+      amount: text(input.amount) || text(input.transferAmount),
+    };
+  }
+  return {
+    date: draft.date,
+    account: draft.account,
+    transferAccount: draft.transferAccount,
+    category: draft.category,
+    counterparty: draft.counterparty === missingCounterpartyLabel ? "" : draft.counterparty,
+    itemName: draft.itemName === missingItemNameLabel ? "" : draft.itemName,
+    amount: draft.amount,
+  };
+}
+
+export type EntryCardProps = Readonly<{
+  suggestion: AiDraftSuggestion;
+  today: string;
+  open: boolean;
+  accounts: ReadonlyArray<{ name: string }>;
+  categories: readonly string[];
+  onToggle: () => void;
+  onEdit: (patch: Partial<AiSuggestionInput>) => void;
+  onRemove: () => void;
+  onApplyToForm?: () => void;
+}>;
+
+/**
+ * One entry before it is saved. Closed, it reads like the ledger row it will
+ * become; open, every field is a real control, so fixing a wrong guess is one
+ * tap on the value and never a trip to another page.
+ */
+export function EntryCard({ suggestion, today, open, accounts, categories, onToggle, onEdit, onRemove, onApplyToForm }: EntryCardProps) {
+  const { t } = useI18n();
+  const editorId = useId();
+  const { input } = suggestion;
+  const kind = kindOf(suggestion);
+  const values = valuesOf(suggestion);
+  const kindName = kind ? t(`kind.${kind}`) : t("ai.unknownKind");
+  const title = values.itemName || values.counterparty || (kind === "transfer" ? kindName : values.category) || t("ai.untitledEntry");
+  const currency = suggestion.draft?.currency ?? (text(input.currency) || "TWD");
+  const expanded = open || !suggestion.ok;
+
+  const details: Array<{ key: string; value: string; inferred: boolean; badge?: string }> = [
+    { key: "date", value: friendlyDate(values.date || today, today), inferred: false },
+    ...(kind === "transfer"
+      ? [{
+        key: "account",
+        value: `${values.account || "?"} → ${values.transferAccount || "?"}`,
+        inferred: isInferred(input, "account"),
+        badge: suggestion.newAccount || suggestion.newTransferAccount ? t("ai.accountNotExist") : undefined,
+      }]
+      : [
+        { key: "category", value: values.category, inferred: isInferred(input, "category"), badge: suggestion.newCategory ? t("ai.categoryNotExist") : undefined },
+        { key: "account", value: values.account, inferred: isInferred(input, "account"), badge: suggestion.newAccount ? t("ai.accountNotExist") : undefined },
+      ]),
+    ...(values.itemName && values.counterparty ? [{ key: "counterparty", value: values.counterparty, inferred: false }] : []),
+  ].filter((detail) => detail.value);
+
+  return (
+    <article className={`entry-card ${suggestion.ok ? "" : "needs-input"}`}>
+      <div className="entry-card-top">
+        <button
+          className="entry-card-summary"
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={editorId}
+          aria-label={t("ai.editEntryAria", { name: title })}
+          onClick={onToggle}
+        >
+          <span className="entry-card-title">{title}</span>
+          <span className={`entry-card-amount ${kind === "income" ? "income" : ""}`}>
+            {values.amount ? `${kind === "income" ? "+" : ""}${formatAmountString(values.amount, currency)}` : t("ai.amountNeeded")}
+          </span>
+          <span className="entry-card-meta">
+            {kind === "expense" ? null : <span>{kindName}</span>}
+            {details.map((detail) => (
+              <span key={detail.key}>
+                <InferredSpan inferred={detail.inferred}>{detail.value}</InferredSpan>
+                {detail.badge ? <NewEntityTag label={detail.badge} /> : null}
+              </span>
+            ))}
+          </span>
+          <ChevronDown className="entry-card-chevron" size={18} aria-hidden="true" />
+        </button>
+        <button className="entry-card-remove" type="button" aria-label={t("ai.removeEntryAria", { name: title })} onClick={onRemove}>
+          <X size={18} aria-hidden="true" />
+        </button>
+      </div>
+      {suggestion.issues.length > 0 ? (
+        <ul className="ai-issues">
+          {suggestion.issues.map((issue) => <li key={issue}>{issue}</li>)}
+        </ul>
+      ) : null}
+      {expanded ? (
+        <EntryEditor
+          id={editorId}
+          kind={kind}
+          values={values}
+          accounts={accounts}
+          categories={categories}
+          onEdit={onEdit}
+          onApplyToForm={onApplyToForm}
+        />
+      ) : null}
+    </article>
+  );
+}
+
+function EntryEditor({ id, kind, values, accounts, categories, onEdit, onApplyToForm }: Readonly<{
+  id: string;
+  kind: Kind | null;
+  values: EntryValues;
+  accounts: ReadonlyArray<{ name: string }>;
+  categories: readonly string[];
+  onEdit: (patch: Partial<AiSuggestionInput>) => void;
+  onApplyToForm?: () => void;
+}>) {
+  const { t } = useI18n();
+  const accountNames = accounts.map((account) => account.name);
+  return (
+    <div className="entry-editor" id={id}>
+      <fieldset className="entry-kind">
+        <legend className="visually-hidden">{t("ai.field.kind")}</legend>
+        {KINDS.map((option) => (
+          <button key={option} type="button" aria-pressed={kind === option} onClick={() => onEdit({ kind: option })}>
+            {t(`kind.${option}`)}
+          </button>
+        ))}
+      </fieldset>
+      <EntryField id={`${id}-amount`} label={t("ai.field.amount")}>
+        <input id={`${id}-amount`} inputMode="decimal" autoComplete="off" value={values.amount} onChange={(event) => onEdit({ amount: event.target.value, transferAmount: "" })} />
+      </EntryField>
+      <EntryField id={`${id}-item`} label={t("ai.field.itemName")}>
+        <input id={`${id}-item`} autoComplete="off" value={values.itemName} onChange={(event) => onEdit({ itemName: event.target.value })} />
+      </EntryField>
+      {kind === "transfer" ? null : (
+        <EntrySelect id={`${id}-category`} label={t("ai.field.category")} value={values.category} options={categories} onChange={(category) => onEdit({ category })} />
+      )}
+      <EntrySelect
+        id={`${id}-account`}
+        label={kind === "transfer" ? t("ai.field.sourceAccount") : t("ai.field.account")}
+        value={values.account}
+        options={accountNames}
+        onChange={(account) => onEdit({ account })}
+      />
+      {kind === "transfer" ? (
+        <EntrySelect id={`${id}-destination`} label={t("ai.field.transferAccount")} value={values.transferAccount} options={accountNames} onChange={(transferAccount) => onEdit({ transferAccount })} />
+      ) : null}
+      <EntryField id={`${id}-date`} label={t("ai.field.date")}>
+        <input id={`${id}-date`} type="date" value={values.date} onChange={(event) => onEdit({ date: event.target.value })} />
+      </EntryField>
+      {kind === "transfer" ? null : (
+        <EntryField id={`${id}-party`} label={t("ai.field.counterparty")}>
+          <input id={`${id}-party`} autoComplete="off" value={values.counterparty} onChange={(event) => onEdit({ counterparty: event.target.value })} />
+        </EntryField>
+      )}
+      {onApplyToForm ? (
+        <button className="entry-editor-form text-action" type="button" onClick={onApplyToForm}>{t("ai.applyToForm")}</button>
+      ) : null}
+    </div>
+  );
+}
+
+function EntryField({ id, label, children }: Readonly<{ id: string; label: string; children: React.ReactNode }>) {
+  return (
+    <div className="entry-field">
+      <label htmlFor={id}>{label}</label>
+      {children}
+    </div>
+  );
+}
+
+function EntrySelect({ id, label, value, options, onChange }: Readonly<{
+  id: string;
+  label: string;
+  value: string;
+  options: readonly string[];
+  onChange: (value: string) => void;
+}>) {
+  const { t } = useI18n();
+  // A name that does not exist yet stays selectable, so opening the card never
+  // changes what was said.
+  const known = value === "" || options.includes(value);
+  return (
+    <EntryField id={id} label={label}>
+      <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
+        {value === "" ? <option value="">{t("ai.choose")}</option> : null}
+        {known ? null : <option value={value}>{value}</option>}
+        {options.map((option) => <option key={option} value={option}>{option}</option>)}
+      </select>
+    </EntryField>
+  );
+}

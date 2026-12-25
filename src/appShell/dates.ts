@@ -1,0 +1,31 @@
+import { t } from "../i18n";
+
+const DAY_MS = 86_400_000;
+
+// Local calendar date (YYYY-MM-DD). toISOString would return the UTC date,
+// which trails the local calendar for time zones east of UTC in the early hours.
+export function localToday(now = new Date()): string {
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+const WEEKDAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+
+/**
+ * A date the way people say it: 今天, 昨天, then month/day with the weekday, and
+ * the year only when it is not the current one.
+ */
+export function friendlyDate(date: string, today: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(date);
+  if (!match) return date;
+  const target = new Date(`${match[0]}T00:00:00`);
+  const reference = new Date(`${today}T00:00:00`);
+  const difference = Math.round((reference.getTime() - target.getTime()) / DAY_MS);
+  if (difference === 0) return t("date.today");
+  if (difference === 1) return t("date.yesterday");
+  if (difference === 2) return t("date.dayBefore");
+  const monthDay = `${Number(match[2])}/${Number(match[3])}`;
+  const day = match[1] === today.slice(0, 4) ? monthDay : `${match[1]}/${monthDay}`;
+  return t("date.withWeekday", { day, weekday: t(`date.weekday.${WEEKDAY_KEYS[target.getDay()]}`) });
+}

@@ -66,6 +66,7 @@ import { enqueueRecordSync, retryCloudSyncItem, type CloudSyncQueueItem } from "
 import { enqueueLocalChanges, mergeSyncedItems, mergeSyncedQueue, mergeSyncedScans, syncLocalChanges } from "./cloudPersistence/syncService";
 import { rebindLocalWorkspace } from "./cloudPersistence/workspaceHandoff";
 import { AiLedgerPanel, AiModeSwitch } from "./ai/AiLedgerPanel";
+import { captureHistory, defaultCaptureAccount } from "./ai/captureDefaults";
 import { readAiEntityPolicy, writeAiEntityPolicy, type AiEntityPolicy, type AiEntityPolicyOption } from "./ai/entityPolicy";
 import { buildPrefillForm, type NewEntityCarrier } from "./ai/parse";
 
@@ -410,6 +411,8 @@ const expenseCategories = [
   "早餐",
   "午餐",
   "晚餐",
+  "飲料",
+  "居家",
   "服飾",
   "學習",
   "醫藥",
@@ -419,6 +422,9 @@ const expenseCategories = [
   "禮物",
   "AI",
   "手續費",
+  // The safety net for an entry whose category nobody can tell. Without it a
+  // spoken expense had to be rejected or filed under something wrong.
+  "其他",
 ];
 
 const incomeCategories = ["零用錢", "薪資", "利息", "禮物", "報銷", "獎勵", "其他收入"];
@@ -904,7 +910,6 @@ function WorkspaceHeader({ route, statusItems, headerAction }: Readonly<{
     <section className="page-header" aria-labelledby="page-title">
       <header className="topbar">
         <div className="topbar-title">
-          <p className="eyebrow">{t("nav.brandCaption")}</p>
           <h1 id="page-title">{routeTitle(route)}</h1>
         </div>
         {headerAction ?? <StatusStrip items={statusItems} compact />}
@@ -1856,6 +1861,8 @@ function renderRoute({
       return (
         <VoiceCapturePage
           accounts={accounts}
+          records={records}
+          onOpenLedger={() => navigate(navItemFor("ledger"))}
           entityPolicy={aiEntityPolicy}
           mode={voiceCaptureMode}
           onModeChange={setVoiceCaptureMode}
@@ -4115,6 +4122,8 @@ function resolveNewEntitiesFor(
 
 function VoiceCapturePage({
   accounts,
+  records,
+  onOpenLedger,
   entityPolicy,
   mode,
   onModeChange,
@@ -4125,6 +4134,8 @@ function VoiceCapturePage({
   onSaveDraft,
 }: Readonly<{
   accounts: LocalAccount[];
+  records: LocalLedgerRecord[];
+  onOpenLedger: () => void;
   entityPolicy: AiEntityPolicy;
   mode: "a" | "b";
   onModeChange: (mode: "a" | "b") => void;
@@ -4138,16 +4149,24 @@ function VoiceCapturePage({
     () => [...new Set([...expenseCategories, ...incomeCategories, ...customCategories])],
     [customCategories],
   );
+  const history = useMemo(() => captureHistory(records), [records]);
 
   const resolveNewEntities = (suggestion: NewEntityCarrier): LocalAccount[] | false =>
     resolveNewEntitiesFor(suggestion, accounts, customCategories, setCustomCategories, onAddAccount);
+
+  // Someone who has no account yet can still say a sentence: the first save
+  // creates a cash account, marked as new on the entry before they confirm.
+  const starting = accounts.length === 0;
 
   return (
     <section className="capture-layout">
       <AiLedgerPanel
         accounts={accounts}
         categories={categories}
-        entityPolicy={entityPolicy}
+        defaultAccount={starting ? t("capture.starterAccount") : defaultCaptureAccount(accounts, records)}
+        history={history}
+        onOpenLedger={onOpenLedger}
+        entityPolicy={starting ? { ...entityPolicy, account: "auto" } : entityPolicy}
         mode={mode}
         onModeChange={onModeChange}
         onResolveNewEntities={resolveNewEntities}
@@ -4307,6 +4326,7 @@ function CapturePage({
   const hasSelectedAccount = accounts.some((account) => account.name === form.account);
   const categoryOptions = (form.kind === "income" ? incomeCategories : expenseCategories).concat(customCategories);
   const aiCategories = [...new Set([...expenseCategories, ...incomeCategories, ...customCategories])];
+  const aiHistory = useMemo(() => captureHistory(records), [records]);
 
   // Creates the not-yet-existing accounts/categories an AI suggestion carries,
   // right before the confirmed write (see ADR 0012). New accounts follow the
@@ -4739,6 +4759,8 @@ function CapturePage({
         aiProps={{
           accounts,
           categories: aiCategories,
+          defaultAccount: defaultCaptureAccount(accounts, records),
+          history: aiHistory,
           entityPolicy: aiEntityPolicy,
           onResolveNewEntities: resolveNewEntities,
           onSaveRecord,
