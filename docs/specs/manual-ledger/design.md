@@ -70,13 +70,17 @@ Suggested fields should be shown as light placeholder or suggestion chips. The u
 
 Manual save creates an official record immediately when validation passes.
 
-Offline save creates a local official-intent record queued for sync. It should be visibly local-only until cloud persistence succeeds.
+Offline save creates a local official-intent record queued for sync. It should be visibly local-only until cloud persistence succeeds: one note for the whole ledger while nothing is synced, and a mark on each unsynced record once some are.
 
 Idempotency key is created when the save action enters the queue.
 
 ## Editing Behavior
 
 Editing an official record should preserve audit history.
+
+The date and the account of a record can be edited. A record only moves to an account in its own currency, because the amount is not converted, and a transfer cannot end in the account it starts from. A transfer's fee record moves to the new day with it. A record that covers a period has no single day to edit.
+
+不詳 follows the name it describes: typing a merchant or item name clears it, and emptying the name sets it again.
 
 Editing kind is allowed only when the resulting record satisfies the target kind's required fields. For unresolved expense conversion, preserve the same stable id.
 
