@@ -1,0 +1,155 @@
+import { describe, expect, test } from "vitest";
+import { chineseNumber, parseLedgerSentence, type LocalParseContext } from "./localParse";
+
+const context: LocalParseContext = {
+  accounts: [{ name: "現金" }, { name: "玉山信用卡" }, { name: "郵局" }],
+  categories: ["日用", "電子", "交通", "早餐", "午餐", "晚餐", "飲料", "居家", "服飾", "學習", "醫藥", "娛樂", "禮物", "其他", "薪資", "獎勵", "其他收入"],
+  today: "2026-12-26",
+  hour: 12,
+};
+
+function read(sentence: string, overrides: Partial<LocalParseContext> = {}): string[] {
+  return parseLedgerSentence(sentence, { ...context, ...overrides })
+    .map((item) => [item.itemName || item.counterparty, item.amount, item.category].filter(Boolean).join(" "));
+}
+
+function first(sentence: string, overrides: Partial<LocalParseContext> = {}) {
+  return parseLedgerSentence(sentence, { ...context, ...overrides })[0];
+}
+
+describe("chineseNumber", () => {
+  test.each([
+    ["兩百五", 250], ["兩百五十", 250], ["一百零五", 105], ["一千二", 1200], ["三萬五", 35000],
+    ["五萬二千", 52000], ["三千六百五", 3650], ["十五", 15], ["五十", 50], ["八", 8],
+  ])("reads %s as %d", (spoken, value) => {
+    expect(chineseNumber(spoken)).toBe(value);
+  });
+
+  test("rejects words that are not a number", () => {
+    expect(chineseNumber("百香")).toBeNull();
+    expect(chineseNumber("")).toBeNull();
+  });
+});
+
+describe("splitting a sentence into entries", () => {
+  test.each([
+    ["午餐牛肉麵 180 咖啡 80", ["牛肉麵 180 午餐", "咖啡 80 飲料"]],
+    // Speech recognition returns no spaces between items.
+    ["晚餐150咖啡80停車費30", ["晚餐 150 晚餐", "咖啡 80 飲料", "停車費 30 交通"]],
+    ["早餐80點心50", ["早餐 80 早餐", "點心 50 午餐"]],
+    ["停車30日用品200", ["停車 30 交通", "日用品 200 日用"]],
+    ["今天中午，牛肉麵，180", ["牛肉麵 180 午餐"]],
+    ["180買牛肉麵", ["牛肉麵 180 午餐"]],
+    ["牛肉麵180咖啡80總共260", ["牛肉麵 180 午餐", "咖啡 80 飲料"]],
+    ["計程車一百二，手機三萬五", ["計程車 120 交通", "手機 35000 電子"]],
+    ["花了 1,200 買衣服", ["衣服 1200 服飾"]],
+  ])("%s", (sentence, expected) => {
+    expect(read(sentence)).toEqual(expected);
+  });
+
+  test("keeps an entry with no price so it can be asked for", () => {
+    expect(first("牛肉麵")).toMatchObject({ itemName: "牛肉麵", amount: "" });
+  });
+});
+
+describe("numbers that are not prices", () => {
+  test.each([
+    ["五十嵐珍珠奶茶 60", "60", "珍珠奶茶"],
+    ["7-11 咖啡 45", "45", "咖啡"],
+    ["兩杯咖啡 160", "160", "兩杯咖啡"],
+    ["牛奶 936ml 90", "90", "牛奶 936ml"],
+    ["三明治四十五塊", "45", "三明治"],
+    ["iPhone 15 手機殼 390", "390", "iPhone 15 手機殼"],
+    ["12:30 午餐便當 100", "100", "便當"],
+  ])("%s", (sentence, amount, itemName) => {
+    expect(parseLedgerSentence(sentence, context)).toHaveLength(1);
+    expect(first(sentence)).toMatchObject({ amount, itemName });
+  });
+});
+
+describe("dates", () => {
+  test.each([
+    ["昨天的晚餐200元", "2026-12-25"],
+    ["前天看電影 320", "2026-12-24"],
+    ["上週五看電影 320", "2026-12-18"],
+    ["十二月二十號買書 450", "2026-12-20"],
+    ["25號繳電話費 499", "2026-12-25"],
+    ["30號繳電話費 499", "2026-11-30"],
+    ["咖啡 80", "2026-12-26"],
+  ])("%s", (sentence, date) => {
+    expect(first(sentence).date).toBe(date);
+  });
+
+  test("a month and day far ahead belong to last year", () => {
+    expect(first("12/31 紅包 2000", { today: "2027-01-02" }).date).toBe("2026-12-31");
+  });
+
+  test("a date holds until the next one", () => {
+    expect(parseLedgerSentence("昨天早餐 60 午餐 120，今天咖啡 80", context).map((item) => item.date))
+      .toEqual(["2026-12-25", "2026-12-25", "2026-12-26"]);
+  });
+
+  test("only a stated date counts as stated", () => {
+    expect(first("昨天咖啡 80").explicit).toContain("date");
+    expect(first("咖啡 80").explicit).not.toContain("date");
+  });
+});
+
+describe("accounts, shops, and people", () => {
+  test("reads the shop, the item, and how it was paid", () => {
+    expect(first("在全聯買香蕉 50 用玉山信用卡")).toMatchObject({ counterparty: "全聯", itemName: "香蕉", account: "玉山信用卡", amount: "50" });
+  });
+
+  test("刷卡 and 付現 pick the matching account", () => {
+    expect(first("昨晚唱歌刷卡八百")).toMatchObject({ account: "玉山信用卡", itemName: "唱歌", amount: "800" });
+    expect(first("加油 1000 用現金付")).toMatchObject({ account: "現金", itemName: "加油" });
+  });
+
+  test("leaves the account blank when nobody said one", () => {
+    expect(first("午餐 150").account).toBe("");
+  });
+
+  test("names the companion of a meal", () => {
+    expect(first("7/25 中午和同事吃牛肉麵 480")).toMatchObject({ counterparty: "同事", itemName: "牛肉麵", category: "午餐" });
+  });
+});
+
+describe("income and transfers", () => {
+  test("income words make it income", () => {
+    expect(first("收到薪水五萬二")).toMatchObject({ kind: "income", category: "薪資", amount: "52000" });
+    expect(first("發票中獎 200")).toMatchObject({ kind: "income", category: "獎勵" });
+  });
+
+  test("moves between known accounts are transfers", () => {
+    expect(first("從郵局轉 3000 到現金")).toMatchObject({ kind: "transfer", account: "郵局", transferAccount: "現金", amount: "3000" });
+    expect(first("提款三千")).toMatchObject({ kind: "transfer", transferAccount: "現金", amount: "3000" });
+  });
+
+  test("paying a person is an expense, not a transfer", () => {
+    expect(first("轉給小明 500")).toMatchObject({ kind: "expense", counterparty: "小明", amount: "500" });
+  });
+});
+
+describe("categories", () => {
+  test("uses the time of day for a meal nobody named", () => {
+    expect(first("牛肉麵 180", { hour: 8 }).category).toBe("早餐");
+    expect(first("牛肉麵 180", { hour: 19 }).category).toBe("晚餐");
+    expect(first("晚上吃牛肉麵 180", { hour: 8 }).category).toBe("晚餐");
+  });
+
+  test("remembers what the user chose last time", () => {
+    const history = [{ itemName: "滷肉飯", counterparty: "阿姨", category: "早餐" }];
+    expect(first("滷肉飯 45", { hour: 19, history }).category).toBe("早餐");
+    expect(first("阿姨 90", { history })).toMatchObject({ category: "早餐", counterparty: "阿姨" });
+  });
+
+  test("falls back to 其他 and marks the guess", () => {
+    const entry = first("神秘東西 50");
+    expect(entry.category).toBe("其他");
+    expect(entry.explicit).not.toContain("category");
+  });
+
+  test("a category the user says out loud is stated", () => {
+    expect(first("午餐 150").explicit).toContain("category");
+  });
+});

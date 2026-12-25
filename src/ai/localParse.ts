@@ -1,0 +1,636 @@
+import type { AiSuggestionInput } from "./parse";
+
+// On-device parser for spoken or typed ledger sentences.
+//
+// The cloud model needs a signed-in session, a deployed function, and a working
+// provider. When any of those is missing the primary capture flow used to end
+// in an error message, so 「午餐牛肉麵 180 咖啡 80」 recorded nothing at all. This
+// module turns the sentence into the same suggestion shape the model returns,
+// with plain rules and no network, so the flow always ends in something the
+// user can check and save. It never writes a record: its output goes through
+// the same draft validation and confirmation as a model answer (ADR 0003).
+
+export type LocalParseHistoryEntry = {
+  itemName: string;
+  counterparty: string;
+  category: string;
+};
+
+export type LocalParseContext = {
+  accounts: ReadonlyArray<{ name: string }>;
+  categories: readonly string[];
+  today: string;
+  // Hour of day (0-23), used to tell breakfast from dinner when the sentence
+  // names a food but no meal.
+  hour?: number;
+  // Newest first. A repeated item or shop reuses the category it had last time.
+  history?: readonly LocalParseHistoryEntry[];
+};
+
+// --- Protected names --------------------------------------------------------
+// Shop and product names that contain digits or number words. They are swapped
+// for a single private-use character before amounts are read, so 五十嵐 is a
+// tea shop and not 50.
+
+const PROTECTED_NAMES = [
+  "五十嵐", "八方雲集", "四海遊龍", "三商巧福", "一蘭", "一風堂", "一芳", "一沐日",
+  "二十一世紀", "二一世紀", "七里香", "三明治", "三杯雞", "三杯", "三寶飯", "百香果", "百貨",
+  "千層", "萬巒", "八寶", "五香", "九層塔", "十全", "一中", "三角飯糰", "買一送一", "千元", "百元",
+  "7-ELEVEN", "7-11", "7 11", "711", "85度C", "85度c", "85°C", "1+1", "101大樓", "台北101", "3C",
+];
+
+const PROTECTED_PATTERNS = [/iphone\s*\d{1,2}(?:\s*(?:pro|plus|max|air))*/giu, /\bps\s*[345]\b/giu, /switch\s*2/giu];
+const FIRST_PLACEHOLDER = 0xe000;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+}
+
+function protectNames(text: string, extraNames: readonly string[]): { text: string; restore: (value: string) => string } {
+  const found: string[] = [];
+  const swap = (match: string) => {
+    found.push(match);
+    return String.fromCharCode(FIRST_PLACEHOLDER + found.length - 1);
+  };
+  const names = [...PROTECTED_NAMES, ...extraNames.filter((name) => /[\d一二兩三四五六七八九十百千萬]/u.test(name))]
+    .sort((a, b) => b.length - a.length);
+  let next = text;
+  for (const name of names) {
+    // A name that is only a number ("711") must not swallow part of a longer
+    // number ("7110"), so it needs a non-digit on both sides.
+    const guard = /^\d+$/.test(name) ? [String.raw`(?<!\d)`, String.raw`(?!\d)`] : ["", ""];
+    next = next.replace(new RegExp(`${guard[0]}${escapeRegExp(name)}${guard[1]}`, "giu"), swap);
+  }
+  for (const pattern of PROTECTED_PATTERNS) next = next.replace(pattern, swap);
+  return {
+    text: next,
+    restore: (value) => value.replace(/[\uE000-\uEFFF]/gu, (char) => found[char.charCodeAt(0) - FIRST_PLACEHOLDER] ?? ""),
+  };
+}
+
+// --- Numbers ----------------------------------------------------------------
+
+const CHINESE_DIGITS: Record<string, number> = {
+  零: 0, 〇: 0, 一: 1, 二: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
+};
+const CHINESE_UNITS: Record<string, number> = { 十: 10, 百: 100, 千: 1000 };
+
+/**
+ * Reads a spoken Chinese number. A trailing digit takes the next unit down, the
+ * way people say prices: 兩百五 is 250, 一千二 is 1200, 三萬五 is 35000, while
+ * 一百零五 stays 105.
+ */
+export function chineseNumber(value: string): number | null {
+  if (!/^[零〇一二兩三四五六七八九十百千萬]+$/u.test(value)) return null;
+  const [high, low, ...rest] = value.split("萬");
+  if (rest.length > 0) return null;
+  if (low === undefined) return chineseBelowTenThousand(high);
+  const upper = chineseBelowTenThousand(high);
+  if (upper === null) return null;
+  if (!low) return upper * 10_000;
+  const shorthand = low.length === 1 ? CHINESE_DIGITS[low] : undefined;
+  if (shorthand !== undefined) return upper * 10_000 + shorthand * 1000;
+  const lower = chineseBelowTenThousand(low);
+  return lower === null ? null : upper * 10_000 + lower;
+}
+
+function chineseBelowTenThousand(value: string): number | null {
+  if (!value) return null;
+  const hasUnit = /[十百千]/u.test(value);
+  if (!hasUnit) {
+    const digits = [...value].map((char) => CHINESE_DIGITS[char]);
+    return digits.length === 1 ? digits[0] : Number(digits.join(""));
+  }
+  let total = 0;
+  let digit: number | null = null;
+  let lastUnit = 0;
+  let sawZero = false;
+  for (const char of value) {
+    const unit = CHINESE_UNITS[char];
+    if (unit !== undefined) {
+      if (digit === null && unit !== 10) return null;
+      total += (digit ?? 1) * unit;
+      digit = null;
+      lastUnit = unit;
+      sawZero = false;
+      continue;
+    }
+    if (CHINESE_DIGITS[char] === 0) {
+      sawZero = true;
+      continue;
+    }
+    digit = CHINESE_DIGITS[char];
+  }
+  if (digit !== null) {
+    total += !sawZero && lastUnit >= 100 ? digit * (lastUnit / 10) : digit;
+  }
+  return total;
+}
+
+const CURRENCY_WORD = "元|塊錢|塊|圓|台幣|臺幣|ntd?|twd";
+// Counters that make a number a quantity, a size, or a time. The lookaheads
+// keep words such as 點心, 日用品 or 杯子 from being read as counters when
+// speech runs into the next item without a pause ("早餐80點心50").
+const COUNTER = [
+  "ml", "l(?![a-z])", "cc", "kg", "g(?![a-z])", "gb", "公克", "公斤", "毫升", "公升", "克", "斤", "吋", "%", "％",
+  "杯(?!子|麵)", "個", "份", "張(?!君雅)", "盒(?!餐)", "包(?!子|裹)", "瓶", "罐(?!頭)", "人(?!參|事)", "位", "顆",
+  "片", "支(?!付)", "件", "雙", "號", "月(?!餅|租|票|費)", "日(?!用|本|式|常|月)", "點(?!心|數)", "分(?!期)",
+  "折", "度(?!假)", "樓", "次", "天(?!婦羅)", "週", "年(?!糕|貨|費)", "歲", "小時", "碗", "盤", "串", "本(?!日)", "站", "集",
+].join("|");
+
+const ARABIC_AMOUNT = String.raw`(?:nt\$?|\$)?\s*(\d+(?:\.\d+)?)\s*(?:(萬|千)(\d{1,4})?)?`;
+const CHINESE_AMOUNT = "([一二兩三四五六七八九十][零〇一二兩三四五六七八九十百千萬]*)";
+
+type Amount = { start: number; end: number; value: string };
+
+function decimalText(value: number): string {
+  return Number(value.toFixed(2)).toString();
+}
+
+function arabicValue(digits: string, unit: string | undefined, tail: string | undefined): string {
+  if (!unit) return decimalText(Number(digits));
+  const scale = unit === "萬" ? 10_000 : 1000;
+  // 3萬5 is 35000 and 3萬5000 is 35000 as well.
+  const extra = tail ? Number(tail) * (tail.length === 1 ? scale / 10 : 1) : 0;
+  return decimalText(Number(digits) * scale + extra);
+}
+
+function findAmounts(text: string): Amount[] {
+  const amounts: Amount[] = [];
+  const pattern = new RegExp(`${ARABIC_AMOUNT}(\\s*(?:${CURRENCY_WORD}))?|${CHINESE_AMOUNT}(\\s*(?:${CURRENCY_WORD}))?`, "giu");
+  for (const match of text.matchAll(pattern)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const isArabic = match[1] !== undefined;
+    const currency = isArabic ? match[4] : match[6];
+    if (!currency && new RegExp(`^\\s*(?:${COUNTER})`, "iu").test(text.slice(end))) continue;
+    if (isArabic) {
+      // The number is glued to a Latin word ("B12", "v2"), so it names something.
+      if (/[a-z]\d*(?:\.\d*)?$/iu.test(text.slice(0, start) + match[0].slice(0, match[0].search(/\d/u))) && !/^(?:nt|\$)/iu.test(match[0])) continue;
+      const value = arabicValue(match[1], match[2], match[3]);
+      if (Number(value) > 0) amounts.push({ start, end, value });
+      continue;
+    }
+    // A bare number word is a price only when it carries a unit ("一百二") or a
+    // currency ("八塊"); 一 or 三 alone is part of a name.
+    const words = match[5];
+    if (!currency && !(words.length >= 2 && /[十百千萬]/u.test(words))) continue;
+    const value = chineseNumber(words);
+    if (value !== null && value > 0) amounts.push({ start, end, value: decimalText(value) });
+  }
+  return amounts;
+}
+
+// --- Dates ------------------------------------------------------------------
+
+function toIso(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function shiftDays(today: string, days: number): string {
+  const date = new Date(`${today}T00:00:00`);
+  date.setDate(date.getDate() + days);
+  return toIso(date);
+}
+
+function validDate(year: number, month: number, day: number): Date | null {
+  const date = new Date(year, month - 1, day);
+  return date.getMonth() === month - 1 && date.getDate() === day ? date : null;
+}
+
+const DAY_MS = 86_400_000;
+
+// A spoken date without a year is the closest one people log: usually in the
+// past, at most a month ahead. In January, 12/31 is last year's.
+function monthDayToIso(today: string, month: number, day: number): string | null {
+  const now = new Date(`${today}T00:00:00`);
+  const sameYear = validDate(now.getFullYear(), month, day);
+  if (sameYear && sameYear.getTime() - now.getTime() <= 31 * DAY_MS) return toIso(sameYear);
+  const previousYear = validDate(now.getFullYear() - 1, month, day);
+  return previousYear ? toIso(previousYear) : null;
+}
+
+function dayOfMonthToIso(today: string, day: number): string | null {
+  const now = new Date(`${today}T00:00:00`);
+  const thisMonth = validDate(now.getFullYear(), now.getMonth() + 1, day);
+  if (thisMonth && thisMonth <= now) return toIso(thisMonth);
+  const previous = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const lastMonth = validDate(previous.getFullYear(), previous.getMonth() + 1, day);
+  return lastMonth ? toIso(lastMonth) : null;
+}
+
+const WEEKDAYS: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 };
+
+function weekdayToIso(today: string, prefix: string, weekday: string): string {
+  const now = new Date(`${today}T00:00:00`);
+  const current = now.getDay() === 0 ? 7 : now.getDay();
+  let offset = WEEKDAYS[weekday] - current;
+  if (/^上/u.test(prefix)) offset -= 7;
+  else if (!prefix && offset > 0) offset -= 7;
+  return shiftDays(today, offset);
+}
+
+const DAY_WORDS: ReadonlyArray<[RegExp, number]> = [
+  [/大前天/u, -3],
+  [/前天/u, -2],
+  [/昨天|昨日|昨晚|昨夜/u, -1],
+  [/今天|今日|今早|今晚/u, 0],
+  [/明天/u, 1],
+];
+const NUMBER_WORD = "(?:\\d{1,2}|[一二三四五六七八九十]{1,3})";
+
+function numberWord(value: string): number {
+  return /^\d+$/.test(value) ? Number(value) : chineseNumber(value) ?? 0;
+}
+
+type FoundDate = { start: number; end: number; date: string; matched: string };
+
+function datePatterns(today: string): ReadonlyArray<[RegExp, (match: RegExpExecArray) => string | null]> {
+  return [
+    [/(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})/u, (m) => {
+      const date = validDate(Number(m[1]), Number(m[2]), Number(m[3]));
+      return date ? toIso(date) : null;
+    }],
+    [new RegExp(`(${NUMBER_WORD})\\s*月\\s*(${NUMBER_WORD})\\s*(?:日|號)?`, "u"), (m) => monthDayToIso(today, numberWord(m[1]), numberWord(m[2]))],
+    [/(?<![\d/])(\d{1,2})\/(\d{1,2})(?![\d/])/u, (m) => monthDayToIso(today, Number(m[1]), Number(m[2]))],
+    [/((?:上|這|本)(?:個)?)?(?:週|周|星期|禮拜)([一二三四五六日天])/u, (m) => weekdayToIso(today, m[1] ?? "", m[2])],
+    [new RegExp(`(${NUMBER_WORD})\\s*號(?!出口|線|餐)`, "u"), (m) => dayOfMonthToIso(today, numberWord(m[1]))],
+    ...DAY_WORDS.map(([pattern, days]): [RegExp, () => string] => [pattern, () => shiftDays(today, days)]),
+  ];
+}
+
+/** The leftmost date in the text; a more specific pattern wins a tie. */
+function findDate(text: string, today: string): FoundDate | null {
+  let best: FoundDate | null = null;
+  for (const [pattern, resolve] of datePatterns(today)) {
+    const match = pattern.exec(text);
+    const date = match ? resolve(match) : null;
+    if (!match || !date || (best && best.start <= match.index)) continue;
+    best = { start: match.index, end: match.index + match[0].length, date, matched: match[0] };
+  }
+  return best;
+}
+
+// Dates hold digits (7/25) and number words (二十五號), so each one is swapped
+// for a mark before the amounts are read and looked up again afterwards.
+const FIRST_DATE_MARK = 0xf000;
+
+function markDates(text: string, today: string): { text: string; dates: string[] } {
+  const dates: string[] = [];
+  let rest = text;
+  let output = "";
+  for (let found = findDate(rest, today); found; found = findDate(rest, today)) {
+    // 今早 and 昨晚 carry a time of day as well, which later picks the meal.
+    const timeOfDay = /[晚夜]$/u.test(found.matched) ? "晚上" : /早$/u.test(found.matched) ? "早上" : "";
+    output += `${rest.slice(0, found.start)}${String.fromCharCode(FIRST_DATE_MARK + dates.length)}${timeOfDay}`;
+    dates.push(found.date);
+    rest = rest.slice(found.end);
+  }
+  return { text: output + rest, dates };
+}
+
+// --- Words ------------------------------------------------------------------
+
+type MealSlot = "早餐" | "午餐" | "晚餐";
+
+const MEAL_TIME_WORDS: ReadonlyArray<[RegExp, MealSlot]> = [
+  [/早上|上午|今早|早晨/u, "早餐"],
+  [/中午/u, "午餐"],
+  [/傍晚|晚上|今晚|昨晚|昨夜|半夜|凌晨/u, "晚餐"],
+];
+const TIME_WORDS = /早上|上午|今早|早晨|中午|下午|傍晚|晚上|今晚|昨晚|半夜|凌晨|剛剛|剛才/gu;
+
+const KNOWN_SHOPS = [
+  "全聯福利中心", "全聯", "7-ELEVEN", "7-11", "711", "全家", "萊爾富", "OK超商", "家樂福", "好市多", "Costco", "大潤發", "美廉社",
+  "麥當勞", "肯德基", "摩斯漢堡", "漢堡王", "必勝客", "達美樂", "星巴克", "路易莎", "cama", "五十嵐", "清心", "可不可", "85度C",
+  "八方雲集", "四海遊龍", "三商巧福", "鼎泰豐", "一蘭", "一風堂", "壽司郎", "藏壽司", "爭鮮", "薩莉亞",
+  "蝦皮", "momo", "PChome", "博客來", "誠品", "寶雅", "屈臣氏", "康是美", "IKEA", "無印良品", "Uniqlo", "大創",
+  "Uber Eats", "foodpanda", "中油", "台塑", "台灣高鐵",
+];
+
+const FOOD_WORDS = /麵|飯|餐|鍋|粥|餃|包子|饅頭|便當|壽司|漢堡|薯條|炸雞|雞排|牛排|披薩|pizza|三明治|吐司|蛋餅|燒餅|油條|豆漿|沙拉|滷味|小吃|湯|關東煮|飯糰|熱狗|義大利|咖哩|拉麵|火鍋|燒烤|食|breakfast|lunch|dinner|noodle|rice/iu;
+const DRINK_WORDS = /咖啡|拿鐵|美式|奶茶|紅茶|綠茶|青茶|烏龍|飲料|珍奶|果汁|可樂|啤酒|手搖|茶|coffee|latte|tea/iu;
+const SNACK_WORDS = /點心|蛋糕|麵包|餅乾|甜點|冰淇淋|巧克力|零食|下午茶|豆花|雞蛋糕|snack|cake/iu;
+
+type CategoryRule = { pattern: RegExp; candidates: readonly string[] };
+
+const EXPENSE_RULES: readonly CategoryRule[] = [
+  { pattern: /早午餐/u, candidates: ["早午餐", "早餐", "飲食"] },
+  { pattern: /早餐|早飯|breakfast/iu, candidates: ["早餐", "飲食"] },
+  { pattern: /午餐|午飯|中餐|lunch/iu, candidates: ["午餐", "飲食"] },
+  { pattern: /宵夜|消夜/u, candidates: ["宵夜", "晚餐", "飲食"] },
+  { pattern: /晚餐|晚飯|dinner/iu, candidates: ["晚餐", "飲食"] },
+  { pattern: /手續費/u, candidates: ["手續費"] },
+  { pattern: /捷運|公車|客運|計程車|小黃|uber(?!\s*eats)|高鐵|台鐵|臺鐵|火車|停車|加油|油錢|機票|車票|過路費|etag|共享單車|youbike|機車|租車|taxi|parking|悠遊卡|一卡通|中油|台塑/iu, candidates: ["交通"] },
+  { pattern: /掛號|看醫生|診所|醫院|牙醫|看牙|藥|口罩|ok繃|維他命|健檢/iu, candidates: ["醫藥", "醫療"] },
+  { pattern: /電影|遊戲|ktv|唱歌|netflix|spotify|youtube|演唱會|展覽|門票|桌遊|disney|movie|game/iu, candidates: ["娛樂"] },
+  { pattern: /chatgpt|claude|gemini|copilot|openai/iu, candidates: ["AI", "訂閱"] },
+  { pattern: /登山|山屋|爬山/u, candidates: ["登山", "娛樂"] },
+  { pattern: /禮物|紅包|禮金|花束|白包|gift/iu, candidates: ["禮物"] },
+  { pattern: /手機殼|手機|電腦|筆電|耳機|充電|滑鼠|鍵盤|螢幕|硬碟|iphone|ipad|記憶卡|switch|ps\s?[345]/iu, candidates: ["電子"] },
+  { pattern: /原子筆|鉛筆|筆記本|文具|影印|列印|膠帶/u, candidates: ["文具", "學習"] },
+  { pattern: /書|課程|學費|補習|講義|考試|報名費/u, candidates: ["學習"] },
+  { pattern: /鞋|襪/u, candidates: ["鞋襪", "服飾"] },
+  { pattern: /衣|褲|外套|裙|帽子|內衣|uniqlo/iu, candidates: ["服飾"] },
+  { pattern: /洗衣|清潔|洗碗精|垃圾袋|漂白水|拖把|抹布|洗潔/u, candidates: ["清潔", "日用"] },
+  { pattern: /房租|租金|rent/iu, candidates: ["租賃", "居家", "房租"] },
+  { pattern: /水費|電費|瓦斯|管理費|網路費|電話費|月租/u, candidates: ["居家", "帳單", "日用"] },
+  { pattern: /郵局|寄件|郵資|運費|包裹/u, candidates: ["郵費", "日用"] },
+  { pattern: /水果|香蕉|蘋果|芭樂|西瓜|葡萄|橘子|草莓/u, candidates: ["水果", "飲食", "日用"] },
+  { pattern: /衛生紙|洗髮|沐浴|牙膏|牙刷|日用|生活用品|電池|燈泡|買菜|雜貨|理髮|剪頭髮|剪髮|全聯|家樂福|好市多|costco|大創|寶雅|屈臣氏|康是美|ikea/iu, candidates: ["日用", "居家"] },
+];
+
+const INCOME_RULES: readonly CategoryRule[] = [
+  { pattern: /薪水|薪資|發薪|月薪|salary/iu, candidates: ["薪資"] },
+  { pattern: /利息|股利|配息/u, candidates: ["利息"] },
+  { pattern: /零用/u, candidates: ["零用錢"] },
+  { pattern: /紅包/u, candidates: ["紅包", "禮物"] },
+  { pattern: /報銷|報帳|代墊/u, candidates: ["報銷"] },
+  { pattern: /獎學金/u, candidates: ["獎學金", "獎勵"] },
+  { pattern: /獎金|中獎|年終/u, candidates: ["獎勵"] },
+  { pattern: /補助|津貼/u, candidates: ["補助"] },
+  { pattern: /退款|退費/u, candidates: ["退款收入"] },
+];
+
+const INCOME_WORDS = /薪水|薪資|發薪|月薪|獎金|年終|中獎|利息|股利|配息|零用錢|獎學金|報銷|收入|收到|進帳|入帳|賺了?|salary|income/iu;
+export const FALLBACK_EXPENSE_CATEGORY = "其他";
+export const FALLBACK_INCOME_CATEGORY = "其他收入";
+
+function pickCategory(candidates: readonly string[], categories: readonly string[]): string {
+  for (const candidate of candidates) {
+    const match = categories.find((category) => category.toLocaleLowerCase() === candidate.toLocaleLowerCase());
+    if (match) return match;
+  }
+  return "";
+}
+
+function mealSlotFor(text: string, hour: number): MealSlot {
+  for (const [pattern, slot] of MEAL_TIME_WORDS) if (pattern.test(text)) return slot;
+  if (/下午/u.test(text)) return "午餐";
+  if (hour >= 4 && hour < 11) return "早餐";
+  return hour >= 11 && hour < 16 ? "午餐" : "晚餐";
+}
+
+function historyCategory(context: LocalParseContext, itemName: string, counterparty: string): string {
+  const same = (left: string, right: string) => Boolean(left) && left.toLocaleLowerCase() === right.toLocaleLowerCase();
+  const history = context.history ?? [];
+  const entry = history.find((candidate) => same(itemName, candidate.itemName))
+    ?? (itemName ? undefined : history.find((candidate) => same(counterparty, candidate.counterparty)));
+  return entry ? pickCategory([entry.category], context.categories) : "";
+}
+
+/** Guesses a category; `stated` means the user said the category itself. */
+function categorize(text: string, isIncome: boolean, itemName: string, counterparty: string, context: LocalParseContext): { category: string; stated: boolean } {
+  const { categories } = context;
+  const named = [...categories]
+    .filter((category) => category.length >= 2 && text.toLocaleLowerCase().includes(category.toLocaleLowerCase()) && !/^[a-z]+$/iu.test(category))
+    .sort((a, b) => b.length - a.length)[0];
+  if (named) return { category: named, stated: true };
+  if (isIncome) {
+    const rule = INCOME_RULES.find(({ pattern }) => pattern.test(text));
+    return { category: pickCategory([...(rule?.candidates ?? []), FALLBACK_INCOME_CATEGORY], categories), stated: false };
+  }
+  const remembered = historyCategory(context, itemName, counterparty);
+  if (remembered) return { category: remembered, stated: false };
+  const rule = EXPENSE_RULES.find(({ pattern }) => pattern.test(text));
+  const fromRule = rule ? pickCategory(rule.candidates, categories) : "";
+  if (fromRule) return { category: fromRule, stated: false };
+  const slot = mealSlotFor(text, context.hour ?? 12);
+  const eating = /[吃喝]/u.test(text);
+  let candidates: string[] = [];
+  if (SNACK_WORDS.test(text)) candidates = ["點心", "飲食", slot];
+  else if (DRINK_WORDS.test(text)) candidates = ["飲料", "飲食", slot];
+  else if (FOOD_WORDS.test(text) || eating) candidates = [slot, "飲食"];
+  return { category: pickCategory([...candidates, FALLBACK_EXPENSE_CATEGORY], categories), stated: false };
+}
+
+// --- Accounts ---------------------------------------------------------------
+
+type AccountMention = { name: string; index: number; length: number; destination: boolean };
+
+const PAYMENT_NAME = /卡|現金|錢包|pay|銀行|帳戶|街口/iu;
+
+function accountMentions(text: string, accounts: LocalParseContext["accounts"], transfer: boolean): AccountMention[] {
+  const mentions: AccountMention[] = [];
+  const names = accounts.map((account) => account.name).filter((name) => name.trim().length >= 2).sort((a, b) => b.length - a.length);
+  const lower = text.toLocaleLowerCase();
+  for (const name of names) {
+    const index = lower.indexOf(name.toLocaleLowerCase());
+    if (index === -1 || mentions.some((other) => index < other.index + other.length && other.index < index + name.length)) continue;
+    const before = text.slice(0, index);
+    const after = text.slice(index + name.length);
+    const marked = /(?:用|刷|從|以|拿)\s*$/u.test(before) || /^\s*(?:付|支付|刷|結帳)/u.test(after);
+    if (!transfer && !marked && !PAYMENT_NAME.test(name)) continue;
+    mentions.push({ name, index, length: name.length, destination: /(?:到|給|入|進|至)\s*$/u.test(before) });
+  }
+  return mentions.sort((a, b) => a.index - b.index);
+}
+
+// "刷卡" and "付現" name a kind of account rather than an account.
+function impliedAccount(text: string, accounts: LocalParseContext["accounts"]): { name: string; phrase: RegExp } | null {
+  const kinds: ReadonlyArray<[RegExp, RegExp]> = [
+    [/刷(?:信用)?卡|用?信用卡(?:付)?/u, /信用卡|卡/u],
+    [/付現金?|用現金(?:付)?|現金付/u, /現金|錢包|cash|wallet/iu],
+  ];
+  for (const [phrase, accountPattern] of kinds) {
+    if (!phrase.test(text)) continue;
+    const account = accounts.find(({ name }) => accountPattern.test(name));
+    if (account) return { name: account.name, phrase };
+  }
+  return null;
+}
+
+function removeAccount(text: string, mention: AccountMention): string {
+  const before = text.slice(0, mention.index).replace(/(?:用|刷|從|以|拿|到|給|入|進|至)\s*$/u, " ");
+  const after = text.slice(mention.index + mention.length).replace(/^\s*(?:支付|付款|付|刷|結帳)(?:的|了)?/u, " ");
+  return `${before} ${after}`;
+}
+
+// --- Description ------------------------------------------------------------
+
+const LEADING_FILLER = /^(?:我|然後|還有|另外|再來|接著|又|剛剛|剛才|去(?=吃|喝|買|看|逛|搭|繳)|花了|付了|繳了?|買(?!一送一)了?|吃(?!到飽)了?|喝了?|點了|叫了|搭了?|坐了|總共|一共|大概|大約|了|的|是|\s|[,、。．.:：;；-])+/u;
+const TRAILING_FILLER = /(?:花了|付了|花|總共|一共|共|大概|大約|用了|要|是|的|了|價格|\s|[,、。．.:：;；$-])+$/u;
+
+function cleanDescription(text: string): string {
+  const collapsed = text.replace(/\s+/gu, " ").trim();
+  const withoutTail = collapsed.replace(TRAILING_FILLER, "");
+  const withoutHead = withoutTail.replace(LEADING_FILLER, "");
+  // 買菜 and 吃飯 lose their meaning without the verb.
+  return withoutHead.length >= 2 || withoutTail.length < 2 ? withoutHead.trim() : withoutTail.trim();
+}
+
+function splitPartyAndItem(description: string, shops: readonly string[]): { counterparty: string; itemName: string } {
+  const companion = /^(?:和|跟|與)(.{1,8}?)(?:一起)?(?:去)?(?:吃|喝|買|看|唱|搭)了?(.+)$/u.exec(description);
+  if (companion) return { counterparty: cleanDescription(companion[1]), itemName: cleanDescription(companion[2]) };
+  const place = /^在(.{1,12}?)(?:買|吃|喝|加|看|繳|付|用)了?(.+)$/u.exec(description);
+  if (place) return { counterparty: cleanDescription(place[1]), itemName: cleanDescription(place[2]) };
+  const text = description.replace(/^在/u, "");
+  const lower = text.toLocaleLowerCase();
+  const shop = [...shops].sort((a, b) => b.length - a.length).find((name) => lower.startsWith(name.toLocaleLowerCase()));
+  if (shop) return { counterparty: text.slice(0, shop.length), itemName: cleanDescription(text.slice(shop.length)) };
+  return { counterparty: "", itemName: text };
+}
+
+// "午餐牛肉麵" is lunch, and the thing bought is the noodles.
+function dropMealPrefix(itemName: string): string {
+  const rest = cleanDescription(itemName.replace(/^(?:早午餐|早餐|午餐|晚餐|宵夜|消夜|早飯|午飯|晚飯|中餐)/u, ""));
+  return rest.length >= 2 ? rest : itemName;
+}
+
+// --- Entries ----------------------------------------------------------------
+
+type Entry = { text: string; amount: string };
+
+const CLAUSE_BREAK = /[,，、。;；\n]+|然後|還有|另外|再來是?/u;
+const TOTAL_ONLY = /^(?:總共|一共|共|合計|總計|加起來)+$/u;
+
+function hasWords(text: string): boolean {
+  return cleanDescription(text).length > 0;
+}
+
+// Reads one clause. Most people say the thing first ("咖啡80停車30"); some say
+// the price first ("180買牛肉麵"), which shows as a first amount with nothing
+// before it.
+function clauseEntries(clause: string): Entry[] {
+  const amounts = findAmounts(clause);
+  if (amounts.length === 0) return hasWords(clause) ? [{ text: clause, amount: "" }] : [];
+  if (amounts.length === 1) {
+    const [only] = amounts;
+    return [{ text: `${clause.slice(0, only.start)} ${clause.slice(only.end)}`, amount: only.value }];
+  }
+  const amountFirst = !hasWords(clause.slice(0, amounts[0].start));
+  return amounts.map((amount, index) => {
+    const previousEnd = index === 0 ? 0 : amounts[index - 1].end;
+    const nextStart = amounts[index + 1]?.start ?? clause.length;
+    const tail = index === amounts.length - 1 ? ` ${clause.slice(amount.end)}` : "";
+    const text = amountFirst
+      ? clause.slice(amount.end, nextStart)
+      : `${clause.slice(previousEnd, amount.start)}${tail}`;
+    return { text, amount: amount.value };
+  });
+}
+
+function dropSpokenTotal(entries: Entry[]): Entry[] {
+  const last = entries[entries.length - 1];
+  if (entries.length < 3 || !last || !TOTAL_ONLY.test(last.text.replace(/[\s,是]/gu, ""))) return entries;
+  const sum = entries.slice(0, -1).reduce((total, entry) => total + Number(entry.amount), 0);
+  return Math.abs(sum - Number(last.amount)) < 0.005 ? entries.slice(0, -1) : entries;
+}
+
+/** Joins "今天中午，牛肉麵，180" back into one entry before it is interpreted. */
+function joinDangling(entries: Entry[]): Entry[] {
+  const joined: Entry[] = [];
+  let pending = "";
+  for (const entry of entries) {
+    if (!entry.amount) {
+      pending = `${pending} ${entry.text}`;
+      continue;
+    }
+    joined.push({ text: `${pending} ${entry.text}`, amount: entry.amount });
+    pending = "";
+  }
+  if (!hasWords(pending)) return joined;
+  const last = joined[joined.length - 1];
+  if (last) last.text = `${last.text} ${pending}`;
+  else joined.push({ text: pending, amount: "" });
+  return joined;
+}
+
+const TRANSFER_WORDS = /轉帳|轉到|轉給|轉入|轉出|轉去|轉存|存到|存入|存進|提款|領錢|提領|儲值到|加值到|(?:從|由).+轉/u;
+
+function transferInput(text: string, amount: string, base: AiSuggestionInput, explicit: string[], context: LocalParseContext): AiSuggestionInput | null {
+  if (!TRANSFER_WORDS.test(text)) return null;
+  const mentions = accountMentions(text, context.accounts, true);
+  if (/提款|領錢|提領/u.test(text)) {
+    const cash = context.accounts.find(({ name }) => /現金|錢包|cash|wallet/iu.test(name));
+    const source = mentions.find((mention) => mention.name !== cash?.name);
+    if (!cash) return null;
+    return { ...base, kind: "transfer", account: source?.name ?? "", transferAccount: cash.name, amount, explicit: ["kind", ...explicit, ...(source ? ["account"] : [])] };
+  }
+  const destination = mentions.find((mention) => mention.destination) ?? (mentions.length > 1 ? mentions[1] : undefined);
+  // Without a known destination this is a payment to somebody, not a move
+  // between the user's own accounts.
+  if (!destination) return null;
+  const source = mentions.find((mention) => mention !== destination);
+  return {
+    ...base,
+    kind: "transfer",
+    account: source?.name ?? "",
+    transferAccount: destination.name,
+    amount,
+    explicit: ["kind", "transferAccount", ...explicit, ...(source ? ["account"] : [])],
+  };
+}
+
+function entryInput(entry: Entry, inheritedDate: string | null, dates: readonly string[], context: LocalParseContext, shops: readonly string[], restore: (value: string) => string): { input: AiSuggestionInput; date: string | null } {
+  const mark = /[\uF000-\uF8FF]/u.exec(entry.text);
+  const date = mark ? dates[mark[0].charCodeAt(0) - FIRST_DATE_MARK] : inheritedDate;
+  const explicit: string[] = [];
+  if (date) explicit.push("date");
+  if (entry.amount) explicit.push("amount");
+  const base: AiSuggestionInput = { date: date ?? context.today, amount: entry.amount };
+  const spoken = restore(entry.text.replace(/[\uF000-\uF8FF]/gu, " "));
+
+  const transfer = transferInput(spoken, entry.amount, base, explicit, context);
+  if (transfer) return { input: transfer, date };
+
+  const isIncome = INCOME_WORDS.test(spoken);
+  let remaining = spoken;
+  let account = "";
+  const [mention] = accountMentions(remaining, context.accounts, false);
+  const implied = mention ? null : impliedAccount(remaining, context.accounts);
+  if (mention) {
+    account = mention.name;
+    remaining = removeAccount(remaining, mention);
+  } else if (implied) {
+    account = implied.name;
+    remaining = remaining.replace(implied.phrase, " ");
+  }
+  if (account) explicit.push("account");
+
+  const payee = /(?:轉帳|轉)?(?:給|轉給)(.{1,8})$/u.exec(cleanDescription(remaining));
+  const description = cleanDescription(remaining.replace(TIME_WORDS, " ").replace(/收到|進帳|入帳|賺了?/gu, " "));
+  const party = payee && !isIncome
+    ? { counterparty: cleanDescription(payee[1]), itemName: cleanDescription(description.slice(0, Math.max(0, description.length - payee[0].length))) }
+    : splitPartyAndItem(description, shops);
+  // The guess reads the whole phrase, because the time of day and the meal
+  // name are gone from the trimmed description.
+  const itemName = dropMealPrefix(party.itemName);
+  const { category, stated } = categorize(spoken, isIncome, itemName, party.counterparty, context);
+  if (stated) explicit.push("category");
+  if (isIncome) explicit.push("kind");
+  if (party.counterparty) explicit.push("counterparty");
+  if (itemName) explicit.push("itemName");
+  return {
+    input: { ...base, kind: isIncome ? "income" : "expense", account, category, counterparty: party.counterparty, itemName, explicit },
+    date,
+  };
+}
+
+/**
+ * Parses a sentence into suggestion inputs. A clause without a price is kept
+ * with an empty amount so the caller can ask for it instead of losing it.
+ */
+export function parseLedgerSentence(sentence: string, context: LocalParseContext): AiSuggestionInput[] {
+  const normalized = sentence.normalize("NFKC").replace(/臺/gu, "台").replace(/(\d),(?=\d{3}(?!\d))/gu, "$1");
+  const historyShops = (context.history ?? []).map((entry) => entry.counterparty).filter((name) => name.length >= 2);
+  const shops = [...new Set([...KNOWN_SHOPS, ...historyShops])];
+  const names = [
+    ...context.accounts.map((account) => account.name),
+    ...historyShops,
+    ...(context.history ?? []).map((entry) => entry.itemName).filter((name) => name.length >= 2 && !/^\d+$/.test(name)),
+  ];
+
+  const { text: safe, restore } = protectNames(normalized, names);
+  const { text, dates } = markDates(safe.replace(/\d{1,2}[:：]\d{2}/gu, " "), context.today);
+  const entries = text.split(CLAUSE_BREAK).flatMap(clauseEntries);
+  let inheritedDate: string | null = null;
+  return dropSpokenTotal(joinDangling(entries)).map((entry) => {
+    const { input, date } = entryInput(entry, inheritedDate, dates, context, shops, restore);
+    // A date holds for everything said after it, until the next one.
+    inheritedDate = date;
+    return input;
+  });
+}
