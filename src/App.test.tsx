@@ -181,13 +181,15 @@ describe("App shell draft flow", () => {
 
     expect(screen.getByRole("heading", { name: "明細" })).toBeInTheDocument();
     const recordList = screen.getByLabelText("已確認的明細記錄");
-    expect(within(recordList).getByRole("heading", { name: "明細歷史" })).toBeInTheDocument();
+    expect(within(recordList).getByRole("heading", { name: "今天" })).toBeInTheDocument();
     expect(within(recordList).getByText("全聯")).toBeInTheDocument();
     expect(within(recordList).getByText("TWD 417")).toBeInTheDocument();
     expect(screen.queryByText("No confirmed ledger records yet.")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "概覽" }));
     expect(screen.getAllByText("Daily wallet").length).toBeGreaterThan(0);
+    // A code comment left between two elements once printed itself here.
+    expect(document.body.textContent).not.toContain("//");
     expect(screen.getAllByText("TWD -417").length).toBeGreaterThan(0);
   });
 
@@ -723,7 +725,7 @@ describe("App shell draft flow", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "開啟明細" }));
-    expect(screen.getByLabelText("已確認的明細記錄")).toHaveTextContent("僅本機");
+    expect(screen.getByLabelText("已確認的明細記錄")).toHaveTextContent("這些記錄只存在這台裝置");
   });
 
   test("rejects malformed CSV without touching the local ledger", async () => {
@@ -1163,6 +1165,7 @@ describe("App shell draft flow", () => {
     await user.click(screen.getByRole("button", { name: "儲存變更" }));
     expect(screen.getByText("TWD 500")).toBeInTheDocument();
 
+    await user.click(screen.getByRole("button", { name: "編輯" }));
     await user.click(screen.getByRole("button", { name: "作廢" }));
     await user.click(screen.getByRole("button", { name: "確認" }));
     expect(screen.getByText("已作廢")).toBeInTheDocument();
@@ -1187,6 +1190,7 @@ describe("App shell draft flow", () => {
     expect(window.localStorage.getItem("mealledger.settings.delete-action")).toBe("hard-delete");
 
     await user.click(screen.getByRole("button", { name: "明細" }));
+    await user.click(screen.getByRole("button", { name: "編輯" }));
     await user.click(screen.getByRole("button", { name: "刪除" }));
     await user.click(screen.getByRole("button", { name: "確認" }));
     expect(screen.queryByText(/TWD \d+/)).not.toBeInTheDocument();
@@ -1523,7 +1527,7 @@ describe("App shell draft flow", () => {
   });
 });
 
-describe("ledger filters and type sections", () => {
+describe("ledger days and filters", () => {
   beforeEach(() => {
     let nextId = 0;
     vi.stubGlobal("scrollTo", vi.fn());
@@ -1594,64 +1598,109 @@ describe("ledger filters and type sections", () => {
     await openWorkspace(user);
   }
 
-  function expenseSection(): HTMLElement {
-    const heading = screen.getByRole("heading", { name: "支出" });
-    return heading.closest(".ledger-kind-section") as HTMLElement;
+  // The days on the page, top to bottom, as "heading: titles of its rows".
+  function days(): string[] {
+    return [...document.querySelectorAll(".ledger-day-section")].map((section) => {
+      const titles = [...section.querySelectorAll(".record-item")].map((item) => item.textContent);
+      return `${section.querySelector("h3")?.textContent ?? "-"}: ${titles.join(", ")}`;
+    });
   }
 
-  test("groups confirmed records into type sections with subtotals", async () => {
+  function amounts(): string[] {
+    return [...document.querySelectorAll(".record-amount")].map((element) => element.textContent ?? "");
+  }
+
+  // Totals glue the currency code to its number with a non-breaking space;
+  // these tests are about the number, not about wrap control.
+  function summaryOf(heading: string): string {
+    const element = screen.getByRole("heading", { name: heading }).parentElement?.querySelector("span");
+    return (element?.textContent ?? "").replace(/\u00A0/g, " ");
+  }
+
+  test("lists records day by day, newest first, with what each day came to", async () => {
     const user = userEvent.setup();
-    await seedLedger(user, mixedLedger());
+    await seedLedger(user, mixedLedger().map((record) => ({ ...record, localDate: record.localDate.replace("2026", "2025") })));
 
-    expect(screen.getByRole("heading", { name: "支出" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "收入" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "轉帳" })).toBeInTheDocument();
-
-    const expense = expenseSection();
-    // The row title leads with the purchased item; the merchant stays visible
-    // as the second line of the name cell.
-    expect(within(expense).getByText("香蕉")).toBeInTheDocument();
-    expect(within(expense).getByText("咖啡")).toBeInTheDocument();
-    expect(within(expense).getByText("全聯")).toBeInTheDocument();
-    expect(within(expense).getByText("7-11")).toBeInTheDocument();
-    // Default sort is date newest-first: 8/17 (80) before 8/10 (417).
-    expect(within(expense).getAllByText(/^TWD/).map((el) => el.textContent)).toEqual(["TWD 80", "TWD 417"]);
-    // The section subtotal sums the 支出 family.
-    expect(screen.getByText(/小計 TWD 497/)).toBeInTheDocument();
+    expect(days()).toEqual(["2025/8/17（日）: 咖啡, 公司, 轉帳", "2025/8/10（日）: 香蕉"]);
+    expect(screen.getByText("7-11")).toBeInTheDocument();
+    // Income shows a plus sign; a transfer is neither spending nor income.
+    expect(amounts()).toContain("+TWD 5,000");
+    expect(summaryOf("2025/8/17（日）")).toBe("支出 TWD 80　收入 TWD 5,000");
   });
 
-  test("writes a row amount and its section subtotal the same way", async () => {
+  test("totals each month once the ledger spans more than one", async () => {
     const user = userEvent.setup();
     await seedLedger(user, [
-      seedRecord({ id: "big", kind: "expense", amount: "1234567", counterparty: "旅行社", itemName: "機票" }),
+      seedRecord({ id: "aug", localDate: "2025-08-17", amount: "80" }),
+      seedRecord({ id: "aug-refund", kind: "refund", localDate: "2025-08-18", amount: "30" }),
+      seedRecord({ id: "aug-void", localDate: "2025-08-18", amount: "999", recordState: "voided" }),
+      seedRecord({ id: "jul", localDate: "2025-07-02", amount: "20" }),
     ]);
 
-    const expense = expenseSection();
-    const rowAmount = expense.querySelector(".record-amount strong")?.textContent?.trim() ?? "";
-    // The summary guards its currency code with a non-breaking space so the code
-    // cannot be orphaned from its number. Normalise that away so this guard is
-    // about the number's written form, not about wrap control.
-    const summary = (expense.querySelector(".ledger-section-heading > span")?.textContent ?? "").replace(/\u00A0/g, " ");
-
-    // A one-record section's subtotal *is* that record's amount, so the row text
-    // has to appear verbatim inside it. Grouping, decimals or spacing that drift
-    // apart between the two surfaces break this without either being read by hand.
-    expect(rowAmount).toBe("TWD 1,234,567");
-    expect(summary).toContain(rowAmount);
+    expect(summaryOf("2025 年 8 月")).toBe("支出 TWD 50");
+    expect(summaryOf("2025 年 7 月")).toBe("支出 TWD 20");
   });
 
-  test("filters by account chip, category, merchant, and free-text search", async () => {
+  test("moves a record to another day and account from the editor", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([
+      { id: "acc-wallet", name: "錢包", currency: "TWD" },
+      { id: "acc-bank", name: "銀行", currency: "TWD" },
+      { id: "acc-yen", name: "日圓", currency: "JPY" },
+    ].map((account) => ({ ...account, type: "editable", allowNegativeBalance: true, status: "active", createdAt: "2026-08-01T00:00:00.000Z", updatedAt: "2026-08-01T00:00:00.000Z" }))));
+    await seedLedger(user, [
+      seedRecord({ id: "r1", localDate: "2025-08-17", itemName: "", itemNameMissing: true }),
+      seedRecord({ id: "fee", localDate: "2025-08-17", itemName: "手續費", linkedRecordId: "r1" }),
+    ]);
+
+    await user.click(within(screen.getByText("全聯", { selector: ".record-item" }).closest("article") as HTMLElement).getByRole("button", { name: "編輯" }));
+    const dialog = within(screen.getByRole("dialog", { name: /編輯/ }));
+    // The amount is in TWD, so an account in another currency is not offered.
+    expect(within(dialog.getByLabelText("帳戶")).getAllByRole("option").map((option) => option.textContent)).toEqual(["錢包", "銀行"]);
+    await user.selectOptions(dialog.getByLabelText("帳戶"), "銀行");
+    fireEvent.change(dialog.getByLabelText("日期"), { target: { value: "2025-08-15" } });
+    await user.type(dialog.getByLabelText("品項名稱"), "牛奶");
+    await user.click(dialog.getByRole("button", { name: "儲存變更" }));
+
+    // Its fee record follows it to the new day, and the name typed in shows.
+    expect(days()).toEqual(["2025/8/15（五）: 牛奶, 手續費"]);
+    const stored = JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as LocalLedgerRecord[];
+    expect(stored[0]).toMatchObject({ localDate: "2025-08-15", accountId: "acc-bank", accountName: "銀行", itemNameMissing: false, version: 2 });
+  });
+
+  test("marks unsynced rows only when others are synced", async () => {
+    const user = userEvent.setup();
+    await seedLedger(user, [seedRecord({ id: "r1" }), seedRecord({ id: "r2", status: "synced", itemName: "蘋果" })]);
+
+    expect(screen.getAllByText("僅本機")).toHaveLength(1);
+    expect(screen.queryByText(/這些記錄只存在這台裝置/)).not.toBeInTheDocument();
+  });
+
+  test("writes a row amount and its day total the same way", async () => {
+    const user = userEvent.setup();
+    await seedLedger(user, [
+      seedRecord({ id: "big", kind: "expense", localDate: "2025-08-17", amount: "1234567", counterparty: "旅行社", itemName: "機票" }),
+    ]);
+
+    // A one-record day's total *is* that record's amount, so the row text has
+    // to appear verbatim inside it. Grouping, decimals or spacing that drift
+    // apart between the two surfaces break this without being read by hand.
+    expect(amounts()).toEqual(["TWD 1,234,567"]);
+    expect(summaryOf("2025/8/17（日）")).toContain(amounts()[0]);
+  });
+
+  test("filters by account, category, merchant, and free-text search", async () => {
     const user = userEvent.setup();
     await seedLedger(user, mixedLedger());
 
-    // Account chips are the fast lane: one tap focuses a single account.
-    await user.click(screen.getByRole("button", { name: "銀行" }));
-    expect(screen.getByRole("heading", { name: "收入" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "支出" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "帳戶" }));
+    await user.click(screen.getByRole("option", { name: /銀行/ }));
+    expect(screen.getByText("公司")).toBeInTheDocument();
     expect(screen.queryByText("全聯")).not.toBeInTheDocument();
 
-    // Tapping the active chip again clears the account filter.
-    await user.click(screen.getByRole("button", { name: "銀行" }));
+    // 全部 takes the account filter off again.
+    await user.click(screen.getByRole("button", { name: "帳戶: 銀行" }));
+    await user.click(screen.getByRole("option", { name: "全部" }));
     expect(screen.getByText("全聯")).toBeInTheDocument();
 
     // Category dropdown narrows to 日用.
@@ -1659,12 +1708,10 @@ describe("ledger filters and type sections", () => {
     await user.click(screen.getByRole("option", { name: /日用/ }));
     expect(screen.getByText("全聯")).toBeInTheDocument();
     expect(screen.queryByText("公司")).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "收入" })).not.toBeInTheDocument();
 
     // Merchant/source dropdown narrows further to the 全聯 expense.
     await user.click(screen.getByRole("button", { name: /商家/ }));
     await user.click(screen.getByRole("option", { name: /全聯/ }));
-    expect(within(expenseSection()).getByText("全聯")).toBeInTheDocument();
     expect(screen.queryByText("7-11")).not.toBeInTheDocument();
 
     // Free-text search matches item names too.
@@ -1674,13 +1721,17 @@ describe("ledger filters and type sections", () => {
     expect(screen.queryByText("全聯")).not.toBeInTheDocument();
   });
 
-  test("sorts records within a section by amount", async () => {
+  test("lists every record by amount, with its own date, when sorted by amount", async () => {
     const user = userEvent.setup();
     await seedLedger(user, mixedLedger());
 
     await user.click(screen.getByRole("button", { name: /排序/ }));
+    // A sort order cannot be taken off, only changed.
+    expect(screen.queryByRole("option", { name: "全部" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("option", { name: /金額（高 → 低）/ }));
-    expect(within(expenseSection()).getAllByText(/^TWD/).map((el) => el.textContent)).toEqual(["TWD 417", "TWD 80"]);
+    expect(amounts()).toEqual(["+TWD 5,000", "TWD 1,000", "TWD 417", "TWD 80"]);
+    expect(document.querySelectorAll(".ledger-day-section")).toHaveLength(1);
+    expect(document.querySelectorAll(".record-date")).toHaveLength(4);
   });
 
   test("shows a filter empty state with a one-tap reset", async () => {

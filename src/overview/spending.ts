@@ -1,5 +1,6 @@
 import { minorUnitsToMajorNumber, parseMinorUnits } from "../manualLedger/money";
 import type { LocalLedgerRecord } from "../manualLedger/records";
+import { spendingSign } from "../manualLedger/ledgerGroups";
 
 export type CategorySpending = { category: string; amount: number; share: number };
 
@@ -16,11 +17,6 @@ export type SpendingSummary = {
 // day, so they count in the month they start.
 function dateOf(record: LocalLedgerRecord): string {
   return record.localDate || record.periodStart || record.periodEnd;
-}
-
-function spendingSign(kind: LocalLedgerRecord["kind"]): bigint {
-  if (kind === "expense" || kind === "unresolved-expense") return 1n;
-  return kind === "refund" ? -1n : 0n;
 }
 
 /**
@@ -61,7 +57,7 @@ export function summarizeSpending(records: readonly LocalLedgerRecord[], today: 
     .sort(([, a], [, b]) => b.count - a.count)
     .map(([currency, totals]) => {
       const major = (units: bigint) => minorUnitsToMajorNumber(units, currency);
-      const positive = [...totals.categories].filter(([, units]) => units > 0n).sort(([, a], [, b]) => (a < b ? 1 : a > b ? -1 : 0));
+      const positive = [...totals.categories].filter(([, units]) => units > 0n).sort(([, a], [, b]) => Number(b - a));
       const whole = positive.reduce((sum, [, units]) => sum + units, 0n);
       return {
         currency,

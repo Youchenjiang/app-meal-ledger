@@ -3,6 +3,7 @@ import { friendlyDate } from "../appShell/dates";
 import { formatAccountBalance } from "../manualLedger/balances";
 import { formatAmountString } from "../manualLedger/money";
 import type { LocalLedgerRecord } from "../manualLedger/records";
+import { isMoneyIn, ledgerDateKey } from "../manualLedger/ledgerGroups";
 import { recordTitle } from "../manualLedger/recordDisplay";
 import { categoryHue, CategoryTile } from "../taxonomy/CategoryTile";
 import { summarizeSpending } from "./spending";
@@ -25,7 +26,7 @@ export function SpendingOverview({ records, today, currency, onOpenLedger }: Rea
     : [{ currency, today: { spent: 0, count: 0 }, month: { spent: 0, income: 0, count: 0 }, categories: [] }];
   const recent = records
     .filter((record) => record.recordState !== "voided")
-    .sort((a, b) => dateKey(b).localeCompare(dateKey(a)) || b.createdAt.localeCompare(a.createdAt))
+    .sort((a, b) => ledgerDateKey(b).localeCompare(ledgerDateKey(a)) || b.createdAt.localeCompare(a.createdAt))
     .slice(0, RECENT_ENTRIES);
   const shown = main.categories.slice(0, TOP_CATEGORIES);
   const rest = main.categories.slice(TOP_CATEGORIES);
@@ -86,7 +87,7 @@ export function SpendingOverview({ records, today, currency, onOpenLedger }: Rea
                   {isMoneyIn(record) ? "+" : ""}{formatAmountString(record.amount, record.currency)}
                 </span>
                 <span className="spending-recent-meta">
-                  {[friendlyDate(dateKey(record), today), record.category].filter(Boolean).join(" · ")}
+                  {[friendlyDate(ledgerDateKey(record), today), record.category].filter(Boolean).join(" · ")}
                 </span>
               </li>
             ))}
@@ -95,12 +96,4 @@ export function SpendingOverview({ records, today, currency, onOpenLedger }: Rea
       ) : null}
     </div>
   );
-}
-
-function dateKey(record: LocalLedgerRecord): string {
-  return record.localDate || record.periodStart || record.periodEnd || record.createdAt.slice(0, 10);
-}
-
-function isMoneyIn(record: LocalLedgerRecord): boolean {
-  return record.kind === "income" || record.kind === "refund" || record.kind === "fund-addition";
 }

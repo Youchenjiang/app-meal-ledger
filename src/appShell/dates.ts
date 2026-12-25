@@ -29,3 +29,11 @@ export function friendlyDate(date: string, today: string): string {
   const day = match[1] === today.slice(0, 4) ? monthDay : `${match[1]}/${monthDay}`;
   return t("date.withWeekday", { day, weekday: t(`date.weekday.${WEEKDAY_KEYS[target.getDay()]}`) });
 }
+
+/** 12 月, with the year only when it is not the current one. */
+export function friendlyMonth(month: string, today: string): string {
+  const [year, number] = month.split("-");
+  if (!number) return month;
+  const name = t(`date.month.${Number(number)}`);
+  return year === today.slice(0, 4) ? name : t("date.monthOfYear", { year, month: name });
+}

@@ -1029,8 +1029,6 @@ h2 {
 
 .workspace-empty p { margin: 0; color: var(--text-secondary); }
 .workspace-empty > svg { color: var(--brand-text); }
-.ledger-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.ledger-toolbar h2 span { margin-left: 8px; color: var(--text-muted); font-size: 14px; }
 .account-list li > div { display: grid; gap: 4px; min-width: 0; }
 .account-list strong { overflow-wrap: anywhere; }
 .account-setup-form { max-width: 640px; }
@@ -1581,6 +1579,18 @@ h2 {
   grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: center;
   gap: 4px 12px;
+}
+
+/* Every row shares the list's columns, so the bars start and end together and
+   can be compared by eye. */
+.spending-categories {
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 14px 12px;
+}
+
+.spending-categories li {
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
 }
 
 .spending-categories .category-tile,
@@ -2472,306 +2482,241 @@ h2 {
   background: var(--bg-surface-2);
 }
 
+/* One entry: what it was and what it cost on the first line, where and from
+   which account on the second. Two lines at every width, because the day above
+   already carries the date and the tile carries the category at a glance. */
 .ledger-record-card {
+  position: relative;
   display: grid;
-  /* The meta column outranks the title column: the row exists to keep date,
-     account, and category readable, so the title is what gives way first.
-     The status badge has its own track instead of eating the meta width.
-     The meta track is weighted above the name (1.3fr vs 1fr) so the short
-     account · category line fits whole at the tightest one-line width (it
-     needs 113px; see docs/testing/visual-regression.md) with margin left for
-     the platform the CI sweep runs on, while a long name truncates first. */
-  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.7fr) auto auto auto;
-  grid-template-areas: "date name meta status amount actions";
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "tile name amount"
+    "tile meta meta";
   align-items: center;
-  /* The gap and the row's own inset are kept tight: each pixel here is taken
-     from the column tracks, and the row was tuned so the account · category
-     line just fits — on Linux, where the CJK + latin text renders ~10px wider
-     than on Windows, as well as on Windows (the CI geometry sweep runs on
-     Linux). The hover affordance is the background and border below, not
-     horizontal breathing room the compact layout cannot spare. */
-  column-gap: 4px;
-  min-height: 38px;
-  padding: 4px 0;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  transition: all 0.15s ease;
+  gap: 1px 10px;
+  min-height: 56px;
+  padding: 7px 0;
 }
 
-.ledger-record-card:hover {
-  background: var(--bg-surface-2);
-  border-color: var(--border-soft);
-}
-
-.ledger-record-card .record-date {
-  grid-area: date;
-  font-size: 14px;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+.ledger-record-card .category-tile {
+  grid-area: tile;
+  width: 36px;
+  height: 36px;
 }
 
 .ledger-record-card .record-name {
   grid-area: name;
-  min-width: 0;
   display: grid;
-  gap: 1px;
+  min-width: 0;
 }
 
-.ledger-record-card .record-item {
-  min-width: 0;
+.ledger-record-card .record-item,
+.ledger-record-card .record-merchant,
+.ledger-record-card .record-detail-line {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  /* Body text, the row's own reading size. See the type scale note above the
-     layout tiers: the floor is what decides how much width the row needs. */
-  font-size: 16px;
-  /* The row's primary field, and the only text in it allowed the primary
-     colour: what was bought is what the row exists to say. This has to be
-     stated here — without it the title inherits the muted colour from
-     `.draft-card span`, which left the least important relationship in the row
-     inverted (dim title, brightest amount). */
+}
+
+/* The row's primary field, and the only text in it allowed the primary colour:
+   what was bought is what the row exists to say. */
+.ledger-record-card .record-item {
   color: var(--text-primary);
-  /* Explicit rather than the `<strong>` default, which is `bolder` and would
-     climb if an ancestor ever became bold. */
+  font-size: 16px;
   font-weight: 700;
 }
 
-.ledger-record-card .record-merchant {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
-  font-weight: 400;
-  color: var(--text-muted);
-}
-
+/* Positioned, not dominant: one tier below the item and clearly above the
+   second line. */
 .ledger-record-card .record-amount {
   grid-area: amount;
   justify-self: end;
-  min-width: 0;
 }
 
 .ledger-record-card .record-amount strong {
-  white-space: nowrap;
-  /* The number the row reports is body text, like the item it belongs to. */
-  font-size: 16px;
-  /* Positioned, not dominant. The amount is a number the user came to read, so
-     it keeps comfortable contrast — one tier below the item and clearly above
-     the date / merchant / account line, rather than the brightest text on the
-     page as it was when the title was muted. */
   color: var(--text-secondary);
+  font-size: 16px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
+.ledger-record-card .record-amount.money-in strong {
+  color: var(--brand-text);
+}
+
+/* The merchant gives way before the account · category line does: that line may
+   take everything but the room a few characters of the merchant need. */
 .ledger-record-card .record-meta {
   grid-area: meta;
-  min-width: 0;
   display: flex;
   align-items: baseline;
-  gap: 4px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.ledger-record-card .record-date {
+  flex: none;
+  white-space: nowrap;
+}
+
+.ledger-record-card .record-merchant {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .ledger-record-card .record-detail-line {
+  flex: 0 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.ledger-record-card .record-merchant + .record-detail-line {
+  flex: none;
+  max-width: calc(100% - 5em);
+}
+
+.ledger-record-card .has-date .record-merchant + .record-detail-line {
+  max-width: calc(100% - 11em);
+}
+
+.ledger-record-card .record-meta > :not(:first-child, em)::before {
+  content: "·";
+  margin: 0 5px;
+}
+
+.ledger-record-card .record-status,
+.ledger-record-card .record-state-label {
+  flex: none;
+  margin-left: 8px;
+  font-style: normal;
+  font-weight: 700;
   white-space: nowrap;
-  font-size: 14px;
-  color: var(--text-muted);
 }
 
 .ledger-record-card .record-status {
-  grid-area: status;
-  justify-self: end;
-  padding: 0 5px;
-  border: 1px solid var(--amber-border);
-  border-radius: 999px;
   color: var(--amber-strong);
-  background: var(--amber-bg);
-  font-size: 14px;
-  font-weight: 700;
-  font-style: normal;
-  line-height: 1.4;
-  white-space: nowrap;
 }
 
-.ledger-record-card .record-actions {
-  grid-area: actions;
-  display: flex;
-  align-items: center;
-  gap: 0;
-  position: relative;
-  justify-content: flex-end;
-  width: auto;
-  flex-wrap: nowrap;
-}
-
-.ledger-record-card .record-state-label {
-  grid-area: actions;
-  justify-self: end;
-  font-size: 14px;
-}
-
-.ledger-record-card .icon-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
+/* The whole row opens the entry. */
+.record-open {
+  position: absolute;
+  inset: 0 -10px;
   padding: 0;
-  border: none;
-  border-radius: 5px;
+  border: 0;
+  border-radius: 10px;
   background: transparent;
-  color: var(--text-muted);
   cursor: pointer;
 }
 
-.ledger-record-card .icon-action:hover,
-.ledger-record-card .icon-action.active {
-  color: var(--text-strong);
-  background: var(--bg-surface);
+.record-open:hover {
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
 }
 
-/* The row's type scale is what decides these tiers, not a round number. The item
-   and the amount are body text at 16px; the date, merchant, account · category,
-   badge, and undo label are auxiliary at 14px (plan §5.2). Measured at those
-   sizes a row needs roughly 450px of container to hold one line, and roughly
-   300px to keep the account · category line worth reading once it moves to a row
-   of its own.
+.record-open:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: -2px;
+}
 
-   Below 300px the amount takes a line rather than squeezing the name, the
-   merchant, and the account into stubs: the trade is row height for legibility,
-   which is the point of the type floor. A 320px phone leaves the ledger section
-   262px, so that trade is what the narrowest supported screen gets.
-
-   The queries are on the row's container, so a narrow panel on a wide screen and
-   a narrow phone behave the same way. */
-
-/* Two lines: the meta moves under the name. The column gap is tightened from
-   the one-line tier's value: below this width every pixel between columns is
-   taken from the account · category line, which on the CI (Linux) metrics is
-   the widest the row has to hold. */
-@container ledger-rows (max-width: 449px) {
+/* Narrower than any supported phone: the tile's room goes to the words. */
+@container ledger-rows (max-width: 239px) {
   .ledger-record-card {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
-      "date name amount actions"
-      "date meta status actions";
-    row-gap: 1px;
-    column-gap: 2px;
+      "name amount"
+      "meta meta";
+  }
+
+  .ledger-record-card .category-tile {
+    display: none;
   }
 }
 
-/* Three lines: the amount moves to its own row, so the name and the account ·
-   category keep the full column instead of collapsing to a few characters. */
-@container ledger-rows (max-width: 299px) {
-  .ledger-record-card {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      "date name   actions"
-      "date meta   status"
-      "date amount amount";
-    row-gap: 1px;
-    column-gap: 2px;
-  }
-}
-
-/* Engines without container queries use the viewport as a coarser proxy for
-   the same intent — set a little wide, so the fallback lands on the roomier
-   layout rather than the cramped one — so narrow screens do not fall back to
-   the clipped row. */
-@supports not (container-type: inline-size) {
-  @media (max-width: 520px) {
-    .ledger-record-card {
-      grid-template-columns: auto minmax(0, 1fr) auto auto;
-      grid-template-areas:
-        "date name amount actions"
-        "date meta status actions";
-      row-gap: 1px;
-      column-gap: 2px;
-    }
-  }
-
-  @media (max-width: 360px) {
-    .ledger-record-card {
-      grid-template-columns: auto minmax(0, 1fr) auto;
-      grid-template-areas:
-        "date name   actions"
-        "date meta   status"
-        "date amount amount";
-      row-gap: 1px;
-      column-gap: 2px;
-    }
-  }
-}
-
-.ledger-history {
+.ledger-history,
+.ledger-month {
   display: grid;
   gap: 12px;
 }
 
-.ledger-kind-section {
+.ledger-month-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin-top: 8px;
+}
+
+.ledger-month-heading h2 {
+  font-size: 20px;
+}
+
+.ledger-month-heading > span {
+  color: var(--text-secondary);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.ledger-day-section {
   display: grid;
-  gap: 8px;
-  padding: 16px;
+  gap: 4px;
+  padding: 12px 16px 6px;
   /* Rows size themselves against this container instead of the viewport: the
      ledger also renders inside narrow panels on wide screens. */
   container: ledger-rows / inline-size;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--bg-surface);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
 }
 
 .ledger-section-heading {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
   /* The summary wraps instead of clipping: it carries one total per currency,
      and an ellipsised summary drops whole currencies rather than shortening
-     them. Wrapping also keeps its min-content width small — a nowrap summary
-     used to set the min-content of the section's only grid column, which
-     pushed every row out of the card on narrow containers. */
+     them. Wrapping also keeps its min-content width small, so it cannot push
+     the rows out of the card on narrow containers. */
   flex-wrap: wrap;
-  row-gap: 2px;
+  gap: 2px 12px;
 }
 
 .ledger-section-heading h3 {
-  margin: 0;
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .ledger-section-heading > span {
   min-width: 0;
-  /* Break at separators, never inside a word unless a single one cannot fit;
-     currency codes and totals stay whole. */
-  overflow-wrap: break-word;
-  white-space: normal;
-  /* Right-aligned on its own line once the heading wraps. */
   margin-left: auto;
+  color: var(--text-muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
   text-align: right;
-  color: var(--amber);
-  font-size: 12px;
-  font-weight: 700;
 }
 
 .ledger-section-rows {
   display: grid;
-  gap: 4px;
+}
+
+.ledger-section-rows > * + * {
+  border-top: 1px solid var(--border-soft);
+}
+
+.ledger-more {
+  justify-self: center;
+  min-height: 44px;
+}
+
+.ledger-local-note {
+  color: var(--text-muted);
+  font-size: 14px;
+  text-align: center;
 }
 
 .ledger-filter-bar {
   display: grid;
   gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-surface);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
 }
 
 .ledger-filter-row {
@@ -2803,11 +2748,11 @@ h2 {
 .ledger-search input {
   flex: 1;
   min-width: 0;
-  padding: 8px 0;
+  padding: 11px 0;
   border: none;
   background: transparent;
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .ledger-search input:focus {
@@ -2817,14 +2762,15 @@ h2 {
 .filter-button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  max-width: 170px;
-  padding: 6px 12px;
+  gap: 5px;
+  max-width: 220px;
+  min-height: 40px;
+  padding: 0 12px;
   border: 1px solid var(--border-strong);
   border-radius: 999px;
-  background: var(--bg-surface-2);
-  color: var(--text-muted);
-  font-size: 12px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
   cursor: pointer;
 }
 
@@ -2856,43 +2802,13 @@ h2 {
   border-radius: 8px;
   background: transparent;
   color: var(--text-muted);
-  font-size: 12px;
+  min-height: 40px;
+  font-size: 14px;
   cursor: pointer;
 }
 
 .filter-clear:hover {
   color: var(--text-strong);
-}
-
-.ledger-account-chips {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  padding: 2px 1px;
-  scrollbar-width: none;
-}
-
-.ledger-account-chips::-webkit-scrollbar {
-  display: none;
-}
-
-.account-chip {
-  flex: 0 0 auto;
-  padding: 4px 10px;
-  border: 1px solid var(--border-soft);
-  border-radius: 999px;
-  background: var(--bg-surface);
-  color: var(--text-muted);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.account-chip:hover,
-.account-chip.active {
-  color: var(--amber-strong);
-  border-color: var(--amber-border);
-  background: var(--amber-bg);
-  font-weight: 700;
 }
 
 .ledger-select {
@@ -2921,12 +2837,12 @@ h2 {
   width: 100%;
   box-sizing: border-box;
   margin-bottom: 2px;
-  padding: 6px 8px;
+  padding: 9px 10px;
   border: 1px solid var(--border-soft);
   border-radius: 6px;
   background: var(--bg-surface);
   color: var(--text-strong);
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .filter-popover > button {
@@ -2935,12 +2851,13 @@ h2 {
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  padding: 6px 8px;
+  min-height: 40px;
+  padding: 6px 10px;
   border: none;
   border-radius: 6px;
   background: transparent;
   color: var(--text-strong);
-  font-size: 13px;
+  font-size: 15px;
   text-align: left;
   cursor: pointer;
 }
@@ -2961,7 +2878,7 @@ h2 {
 .filter-option-count {
   flex: 0 0 auto;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .filter-popover-empty {

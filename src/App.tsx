@@ -47,6 +47,8 @@ import { negativeBalanceRejectionReason, readNegativeBalancePolicy, writeNegativ
 import { calculateAccountBalances, formatAccountBalance } from "./manualLedger/balances";
 import { formatAmountString } from "./manualLedger/money";
 import { calculateAccountReports, type AccountReport } from "./manualLedger/reports";
+import { ledgerDateKey } from "./manualLedger/ledgerGroups";
+import { LedgerRecordList } from "./manualLedger/LedgerRecordList";
 import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecordBundle, updateOfficialRecord, voidOfficialRecord, type EditableRecordFields, type LocalAuditEvent, type LocalLedgerRecord, type UnresolvedExpenseConversion } from "./manualLedger/records";
 import { isOpeningBalance, kindLabel, recordDisplayName, recordTitle } from "./manualLedger/recordDisplay";
 import { SpendingOverview } from "./overview/SpendingOverview";
@@ -445,13 +447,6 @@ function draftDisplayName(draft: TransactionDraft): string {
 // The row shows a compact MM/DD in its own narrow cell; the meta line keeps
 // the filterable dimensions (account · category) visible instead of spending
 // its space on a full date.
-function recordShortDate(record: LocalLedgerRecord): string {
-  const value = record.localDate || record.periodStart || record.periodEnd;
-  if (!value) return "—";
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  return match ? `${match[2]}/${match[3]}` : value;
-}
-
 // V1 recurrence has no frequency field: the next cycle is one month after the
 // record date, clamped to the last valid day of the target month when the day
 // does not exist there (accounting-rules.md: monthly recurrence on the 29th,
@@ -473,18 +468,6 @@ function shortDateOf(value: string): string | null {
 function nextCycleShortDate(record: LocalLedgerRecord): string | null {
   const base = record.localDate || record.periodStart;
   return base ? shortDateOf(addMonthsClamped(base, 1)) : null;
-}
-
-function recordMetaLine(record: LocalLedgerRecord): string {
-  if (record.kind === "transfer") {
-    return t("app.metaTransfer", { account: record.accountName, target: record.transferAccountName || t("common.destination") });
-  }
-
-  if (record.kind === "fund-addition") {
-    return t("app.metaFundAddition", { account: record.accountName, reason: record.reason || t("common.initialFunding") });
-  }
-
-  return t("app.metaDefault", { account: record.accountName, category: record.category || record.reason || t("common.needCategory") });
 }
 
 function syncTargetLabel(target: CloudSyncQueueItem["target"]): string {
@@ -1753,6 +1736,8 @@ function renderRoute({
       return (
         <LedgerPage
           records={records}
+          accounts={accounts}
+          categories={[...new Set([...expenseCategories, ...incomeCategories, ...customCategories])]}
           drafts={drafts}
           navigate={navigate}
           deleteAction={deleteAction}
@@ -1781,9 +1766,20 @@ function renderRoute({
               return;
             }
 
-            const result = updateOfficialRecord(record, patch, new Date().toISOString());
-            setRecords((current) => current.map((item) => item.id === id ? result.record : item));
-            setAuditEvents((current) => [...current, result.auditEvent]);
+            const now = new Date().toISOString();
+            // A transfer's fee is its own record, written on the same day; it
+            // moves with the transfer it belongs to.
+            const results = [
+              updateOfficialRecord(record, patch, now),
+              ...(patch.localDate && patch.localDate !== record.localDate
+                ? records
+                  .filter((item) => item.linkedRecordId === id && item.recordState !== "voided" && item.localDate === record.localDate)
+                  .map((item) => updateOfficialRecord(item, { localDate: patch.localDate }, now))
+                : []),
+            ];
+            const updated = new Map(results.map((result) => [result.record.id, result.record]));
+            setRecords((current) => current.map((item) => updated.get(item.id) ?? item));
+            setAuditEvents((current) => [...current, ...results.map((result) => result.auditEvent)]);
           }}
           onConvertUnresolved={(id, fields) => {
             const record = records.find((item) => item.id === id);
@@ -1958,11 +1954,11 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
           currency={accountReports[0].currency}
           onOpenLedger={onOpenLedger}
         />
-        // One surface per account. The balance summary and the per-account
-        // report used to be two stacked blocks, so each account name and
-        // balance was printed twice on the same screen. They are merged here,
-        // and every account renders the same four figures in the same order,
-        // so the numbers stay comparable straight down a column.
+        {/* One surface per account. The balance summary and the per-account
+            report used to be two stacked blocks, so each account name and
+            balance was printed twice on the same screen. They are merged here,
+            and every account renders the same four figures in the same order,
+            so the numbers stay comparable straight down a column. */}
         <section className="account-overview" aria-label={t("overview.accountReportsAria")}>
           <h2 className="account-overview-title">{t("overview.accounts")}</h2>
           <div className="account-overview-head" aria-hidden="true">
@@ -2087,20 +2083,14 @@ const ledgerSortOptions: ReadonlyArray<{ sort: LedgerFilterSort; labelKey: strin
   { sort: "category-desc", labelKey: "ledger.sortCategoryDesc" },
 ];
 
-// Statistical-period records may not carry a precise localDate; fall back to
-// their period bounds, then to the creation date, so sorting stays stable.
-function ledgerRecordDateKey(record: LocalLedgerRecord): string {
-  return record.localDate || record.periodStart || record.periodEnd || record.createdAt.slice(0, 10);
-}
-
 function compareLedgerRecords(a: LocalLedgerRecord, b: LocalLedgerRecord, sort: LedgerFilterSort): number {
   const byName = (record: LocalLedgerRecord) => record.counterparty || record.reason || record.itemName || "";
   const byCategory = (record: LocalLedgerRecord) => record.category || record.reason || "";
   switch (sort) {
     case "date-desc":
-      return ledgerRecordDateKey(b).localeCompare(ledgerRecordDateKey(a)) || b.createdAt.localeCompare(a.createdAt);
+      return ledgerDateKey(b).localeCompare(ledgerDateKey(a)) || b.createdAt.localeCompare(a.createdAt);
     case "date-asc":
-      return ledgerRecordDateKey(a).localeCompare(ledgerRecordDateKey(b)) || a.createdAt.localeCompare(b.createdAt);
+      return ledgerDateKey(a).localeCompare(ledgerDateKey(b)) || a.createdAt.localeCompare(b.createdAt);
     case "amount-desc":
       return (Number(b.amount) || 0) - (Number(a.amount) || 0);
     case "amount-asc":
@@ -2114,34 +2104,6 @@ function compareLedgerRecords(a: LocalLedgerRecord, b: LocalLedgerRecord, sort: 
     case "category-desc":
       return byCategory(b).localeCompare(byCategory(a), "zh-Hant");
   }
-}
-
-// Refund and 缺漏支出 roll into the 支出 family, fund additions into 收入,
-// so the history reads as money in / money out / movement / corrections.
-const ledgerSectionDefs: ReadonlyArray<{
-  key: string;
-  kinds: LocalLedgerRecord["kind"][];
-  labelKey: string;
-}> = [
-  { key: "expense", kinds: ["expense", "refund", "unresolved-expense"], labelKey: "kind.expense" },
-  { key: "income", kinds: ["income", "fund-addition"], labelKey: "kind.income" },
-  { key: "transfer", kinds: ["transfer"], labelKey: "kind.transfer" },
-  { key: "adjustment", kinds: ["adjustment"], labelKey: "kind.adjustment" },
-];
-
-function ledgerSectionSubtotals(records: LocalLedgerRecord[]): string {
-  const totals = new Map<string, number>();
-  for (const record of records) {
-    if (record.recordState === "voided") continue;
-    const amount = Number(record.amount) || 0;
-    totals.set(record.currency, (totals.get(record.currency) ?? 0) + amount);
-  }
-  return [...totals.entries()]
-    // Glue each code to its amount with a non-breaking space. The summary wraps
-    // once a section holds several currencies, and a normal space lets the
-    // break land inside a total, leaving "JPY" stranded above its own number.
-    .map(([currency, total]) => formatAccountBalance(total, currency).replace(" ", "\u00A0"))
-    .join(" · ");
 }
 
 type LedgerFilterDropdownItem = {
@@ -2161,6 +2123,8 @@ function LedgerFilterDropdown({
   onChange,
   searchable = true,
   showCount = true,
+  clearable = true,
+  selectedId = value,
 }: Readonly<{
   label: string;
   ariaLabel: string;
@@ -2169,6 +2133,10 @@ function LedgerFilterDropdown({
   onChange: (id: string | null) => void;
   searchable?: boolean;
   showCount?: boolean;
+  // Offers 全部, which takes the filter off. A sort order has no such state.
+  clearable?: boolean;
+  // The chosen option, when it is not the text shown on the button.
+  selectedId?: string | null;
 }>) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -2218,21 +2186,23 @@ function LedgerFilterDropdown({
               onChange={(event) => setQuery(event.target.value)}
             />
           ) : null}
-          <button
-            type="button"
-            role="option"
-            aria-selected={value === null}
-            className={value === null ? "selected" : ""}
-            onClick={() => { onChange(null); setOpen(false); setQuery(""); }}
-          >
-            <span>{t("ledger.filterAll")}</span>
-          </button>
+          {clearable ? (
+            <button
+              type="button"
+              role="option"
+              aria-selected={selectedId === null}
+              className={selectedId === null ? "selected" : ""}
+              onClick={() => { onChange(null); setOpen(false); setQuery(""); }}
+            >
+              <span>{t("ledger.filterAll")}</span>
+            </button>
+          ) : null}
           {visible.map((item) => (
             <button
               type="button"
               role="option"
-              aria-selected={value === item.id}
-              className={value === item.id ? "selected" : ""}
+              aria-selected={selectedId === item.id}
+              className={selectedId === item.id ? "selected" : ""}
               key={item.id}
               onClick={() => { onChange(item.id); setOpen(false); setQuery(""); }}
             >
@@ -2256,7 +2226,7 @@ function LedgerFilterBar({
   filters,
   onChange,
 }: Readonly<{
-  accountOptions: string[];
+  accountOptions: LedgerFilterDropdownItem[];
   categoryOptions: LedgerFilterDropdownItem[];
   merchantOptions: LedgerFilterDropdownItem[];
   filters: LedgerFilters;
@@ -2287,31 +2257,14 @@ function LedgerFilterBar({
           </button>
         ) : null}
       </div>
-      <div className="ledger-account-chips" role="group" aria-label={t("ledger.filterAccount")}>
-        <button
-          type="button"
-          className={`account-chip ${filters.accountName === null ? "active" : ""}`}
-          aria-pressed={filters.accountName === null}
-          onClick={() => onChange({ ...filters, accountName: null })}
-        >
-          {t("ledger.filterAll")}
-        </button>
-        {accountOptions.map((accountName) => {
-          const active = filters.accountName === accountName;
-          return (
-            <button
-              type="button"
-              className={`account-chip ${active ? "active" : ""}`}
-              aria-pressed={active}
-              key={accountName}
-              onClick={() => onChange({ ...filters, accountName: active ? null : accountName })}
-            >
-              {accountName}
-            </button>
-          );
-        })}
-      </div>
       <div className="ledger-filter-row">
+        <LedgerFilterDropdown
+          label={t("ledger.filterAccount")}
+          ariaLabel={t("ledger.filterAccount")}
+          value={filters.accountName}
+          items={accountOptions}
+          onChange={(accountName) => onChange({ ...filters, accountName })}
+        />
         <LedgerFilterDropdown
           label={t("ledger.filterCategory")}
           ariaLabel={t("ledger.filterCategory")}
@@ -2329,10 +2282,12 @@ function LedgerFilterBar({
         <LedgerFilterDropdown
           label={t("ledger.sort")}
           ariaLabel={t("ledger.sort")}
-          value={t(selectedSort.labelKey)}
+          value={selectedSort.sort === defaultLedgerFilters.sort ? null : t(selectedSort.labelKey)}
           items={ledgerSortOptions.map((option) => ({ id: option.sort, name: t(option.labelKey) }))}
           searchable={false}
           showCount={false}
+          clearable={false}
+          selectedId={filters.sort}
           onChange={(sort) => { if (sort) onChange({ ...filters, sort: sort as LedgerFilterSort }); }}
         />
       </div>
@@ -2340,67 +2295,10 @@ function LedgerFilterBar({
   );
 }
 
-type LedgerRecordCardProps = {
-  record: LocalLedgerRecord;
-  onEdit: () => void;
-  onDelete: () => void;
-  deleteAction: DeleteAction;
-};
-
-// Row-level actions stay icon-only: edit opens the floating record dialog
-// (which hosts the context actions that used to live in the ⋯ overflow menu),
-// and delete opens a proper confirm dialog instead of an inline box.
-function LedgerRecordActions({ isVoided, onEdit, onDelete, deleteAction }: Readonly<{
-  isVoided: boolean;
-  onEdit: () => void;
-  onDelete: () => void;
-  deleteAction: DeleteAction;
-}>) {
-  const { t } = useI18n();
-  if (isVoided) return <span className="record-state-label">{t("ledger.voided")}</span>;
-
-  const hardDelete = deleteAction === "hard-delete";
-  const deleteLabel = hardDelete ? t("ledger.delete") : t("ledger.void");
-  return (
-    <div className="record-actions">
-      <button className="icon-action" type="button" aria-label={t("ledger.edit")} title={t("ledger.edit")} onClick={onEdit}><Pencil size={16} aria-hidden="true" /></button>
-      <button className="icon-action" type="button" aria-label={deleteLabel} title={deleteLabel} onClick={onDelete}><Trash2 size={16} aria-hidden="true" /></button>
-    </div>
-  );
-}
-
-function LedgerRecordCard({ record, onEdit, onDelete, deleteAction }: Readonly<LedgerRecordCardProps>) {
-  const isVoided = record.recordState === "voided";
-  const { t } = useI18n();
-  // The title, merchant, and account · category line can all be shortened by
-  // an ellipsis, and an ellipsis changes what is painted, not what exists: the
-  // full value goes in a title so a clipped account name is still readable
-  // instead of lost. The date carries the same affordance; the amount, the
-  // currency, and the actions are never shortened and need none.
-  const itemName = recordTitle(record);
-  const merchantName = record.counterparty || record.reason;
-  const metaLine = recordMetaLine(record);
-  return (
-    <article className={`draft-card ledger-record-card ${isVoided ? "voided-record" : ""}`}>
-      <span className="record-date" title={record.localDate || record.periodStart || record.periodEnd || ""}>{recordShortDate(record)}</span>
-      <span className="record-name">
-        <strong className="record-item" title={itemName}>{itemName}</strong>
-        {record.itemName && !record.itemNameMissing ? <span className="record-merchant" title={merchantName}>{merchantName}</span> : null}
-      </span>
-      <span className="record-meta">
-        <span className="record-detail-line" title={metaLine}>{metaLine}</span>
-      </span>
-      {record.status === "local-only" && !isVoided ? <em className="record-status">{t("ledger.localOnly")}</em> : null}
-      <div className="draft-amount record-amount">
-        <strong>{formatAmountString(record.amount, record.currency)}</strong>
-      </div>
-      <LedgerRecordActions isVoided={isVoided} onEdit={onEdit} onDelete={onDelete} deleteAction={deleteAction} />
-    </article>
-  );
-}
-
 function LedgerPage({
   records,
+  accounts,
+  categories,
   drafts,
   navigate,
   onDiscardDraft,
@@ -2412,6 +2310,8 @@ function LedgerPage({
   deleteAction,
 }: Readonly<{
   records: LocalLedgerRecord[];
+  accounts: LocalAccount[];
+  categories: readonly string[];
   drafts: TransactionDraft[];
   navigate: (item: NavItem) => void;
   onDiscardDraft: (id: string) => void;
@@ -2443,12 +2343,7 @@ function LedgerPage({
         onEditDraft={onEditDraft}
         onConfirmDraft={onConfirmDraft}
         onDiscardDraft={onDiscardDraft}
-        onUpdateRecord={onUpdateRecord}
-        onConvertUnresolved={onConvertUnresolved}
-        onDeleteRecord={onDeleteRecord}
-        deleteAction={deleteAction}
         onBeginEditRecord={setEditingRecordId}
-        onBeginDeleteRecord={setDeleteConfirmRecordId}
         onReportDraftMessage={setDraftMessage}
       />
       {editingRecord ? (
@@ -2458,6 +2353,13 @@ function LedgerPage({
         >
           <RecordEditor
             record={editingRecord}
+            accounts={accounts}
+            categories={categories}
+            deleteLabel={hardDelete ? t("ledger.delete") : t("ledger.void")}
+            onDelete={() => {
+              setEditingRecordId(null);
+              setDeleteConfirmRecordId(editingRecord.id);
+            }}
             onCancel={() => setEditingRecordId(null)}
             onSave={(patch) => { onUpdateRecord(editingRecord.id, patch); setEditingRecordId(null); }}
             onCompleteDetails={() => {
@@ -2513,12 +2415,7 @@ function LedgerRecordsView({
   onEditDraft,
   onConfirmDraft,
   onDiscardDraft,
-  onUpdateRecord,
-  onConvertUnresolved,
-  onDeleteRecord,
-  deleteAction,
   onBeginEditRecord,
-  onBeginDeleteRecord,
   onReportDraftMessage,
 }: Readonly<{
   records: LocalLedgerRecord[];
@@ -2529,22 +2426,12 @@ function LedgerRecordsView({
   onEditDraft: (draft: TransactionDraft) => void;
   onConfirmDraft: (draft: TransactionDraft) => boolean;
   onDiscardDraft: (id: string) => void;
-  onUpdateRecord: (id: string, patch: Partial<EditableRecordFields>) => void;
-  onConvertUnresolved: (id: string, fields: UnresolvedExpenseConversion) => boolean;
-  onDeleteRecord: (id: string) => void;
-  deleteAction: DeleteAction;
   onBeginEditRecord: (id: string) => void;
-  onBeginDeleteRecord: (id: string) => void;
   onReportDraftMessage: (message: string) => void;
 }>) {
   const { t } = useI18n();
   const [filters, setFilters] = useState<LedgerFilters>(defaultLedgerFilters);
   const ledgerEntries = records.filter((record) => !isOpeningBalance(record));
-
-  const accountOptions = useMemo(() => {
-    const names = new Set(ledgerEntries.map((record) => record.accountName).filter(Boolean));
-    return [...names].sort((a, b) => a.localeCompare(b, "zh-Hant"));
-  }, [ledgerEntries]);
 
   const buildOptions = useCallback((pick: (record: LocalLedgerRecord) => string | null) => {
     const counts = new Map<string, number>();
@@ -2558,6 +2445,7 @@ function LedgerRecordsView({
       .map(([name, count]) => ({ id: name, name, count }));
   }, [ledgerEntries]);
 
+  const accountOptions = useMemo(() => buildOptions((record) => record.accountName || null), [buildOptions]);
   const categoryOptions = useMemo(
     () => buildOptions((record) => record.category.trim() || null),
     [buildOptions],
@@ -2580,30 +2468,10 @@ function LedgerRecordsView({
     return [...list].sort((a, b) => compareLedgerRecords(a, b, filters.sort));
   }, [filters, ledgerEntries]);
 
-  const sections = useMemo(() => ledgerSectionDefs
-    .map((def) => ({ def, records: visibleRecords.filter((record) => def.kinds.includes(record.kind)) }))
-    .filter((section) => section.records.length > 0), [visibleRecords]);
-
   return (
     <>
-      <header className="ledger-toolbar">
-        <h2>{t("ledger.confirmedPanel")} <span>{ledgerEntries.length}</span></h2>
-        {ledgerEntries.length > 0 ? (
-          <button className="secondary-action align-start" type="button" onClick={() => navigate(navItemFor("capture"))}>
-            <Plus size={18} aria-hidden="true" />
-            {t("ledger.startRecord")}
-          </button>
-        ) : null}
-      </header>
       {ledgerEntries.length > 0 ? (
         <section className="ledger-history" aria-label={t("draft.confirmedListAria")}>
-          <div className="draft-list-heading">
-            <div>
-              <p className="eyebrow">{t("draft.confirmedEyebrow")}</p>
-              <h2>{t("draft.historyTitle")}</h2>
-            </div>
-            <span>{t("draft.recordCount", { count: visibleRecords.length })}</span>
-          </div>
           <LedgerFilterBar
             accountOptions={accountOptions}
             categoryOptions={categoryOptions}
@@ -2614,31 +2482,12 @@ function LedgerRecordsView({
           {visibleRecords.length === 0 ? (
             <p className="table-empty">{t("ledger.filterEmpty")}</p>
           ) : null}
-          {sections.map(({ def, records: sectionRecords }) => {
-            const subtotal = ledgerSectionSubtotals(sectionRecords);
-            return (
-              <section className="ledger-kind-section" key={def.key}>
-                <div className="ledger-section-heading">
-                  <h3>{t(def.labelKey)}</h3>
-                  <span>
-                    {t("ledger.sectionCount", { count: sectionRecords.length })}
-                    {subtotal ? ` · ${t("ledger.sectionSubtotal", { total: subtotal })}` : ""}
-                  </span>
-                </div>
-                <div className="ledger-section-rows">
-                  {sectionRecords.map((record) => (
-                    <LedgerRecordCard
-                      key={record.id}
-                      record={record}
-                      onEdit={() => onBeginEditRecord(record.id)}
-                      onDelete={() => onBeginDeleteRecord(record.id)}
-                      deleteAction={deleteAction}
-                    />
-                  ))}
-                </div>
-              </section>
-            );
-          })}
+          <LedgerRecordList
+            records={visibleRecords}
+            today={localToday()}
+            byDay={filters.sort === "date-desc" || filters.sort === "date-asc"}
+            onEdit={onBeginEditRecord}
+          />
         </section>
       ) : null}
       {draftCount > 0 ? (
@@ -2850,12 +2699,20 @@ function EditorDialog({ title, onClose, children }: Readonly<{ title: string; on
 
 function RecordEditor({
   record,
+  accounts,
+  categories,
+  deleteLabel,
+  onDelete,
   onSave,
   onCancel,
   onCompleteDetails,
   onUpdate,
 }: Readonly<{
   record: LocalLedgerRecord;
+  accounts: LocalAccount[];
+  categories: readonly string[];
+  deleteLabel: string;
+  onDelete: () => void;
   onSave: (patch: Partial<EditableRecordFields>) => void;
   onCancel: () => void;
   onCompleteDetails?: () => void;
@@ -2867,9 +2724,17 @@ function RecordEditor({
   const [itemName, setItemName] = useState(record.itemName);
   const [reason, setReason] = useState(record.reason);
   const [note, setNote] = useState(record.note);
+  const [localDate, setLocalDate] = useState(record.localDate);
+  const [accountId, setAccountId] = useState(record.accountId);
   const [recurrenceChoice, setRecurrenceChoice] = useState<RecurrenceChoice>(record.recurrenceChoice);
   const [recurrenceAmountMode, setRecurrenceAmountMode] = useState<RecurrenceAmountMode>(record.recurrenceAmountMode);
   const { t } = useI18n();
+  // The amount stays in the record's own currency, so an entry can only move
+  // to an account that holds the same one. A transfer cannot end where it began.
+  const accountChoices = accounts.filter((account) => account.currency === record.currency && account.id !== record.transferAccountId);
+  // An entry that covers a period has no single day to change.
+  const hasDay = Boolean(record.localDate);
+  const usesCategory = record.kind === "expense" || record.kind === "income" || Boolean(record.category);
   // Same rule as the capture form: only expenses, income, and transfers carry
   // a next-cycle intent.
   const supportsRecurrence = record.kind === "expense" || record.kind === "income" || record.kind === "transfer";
@@ -2892,6 +2757,12 @@ function RecordEditor({
     <form className="record-editor" aria-label={t("ledger.editRecordTitle", { name: recordDisplayName(record) })} onSubmit={(event) => {
       event.preventDefault();
       const patch: Partial<EditableRecordFields> = { amount, category, counterparty, itemName, reason, note };
+      if (hasDay && localDate) patch.localDate = localDate;
+      const account = accountChoices.find((choice) => choice.id === accountId);
+      if (account && account.id !== record.accountId) {
+        patch.accountId = account.id;
+        patch.accountName = account.name;
+      }
       if (supportsRecurrence && (
         recurrenceChoice !== record.recurrenceChoice
         || recurrenceAmountMode !== record.recurrenceAmountMode
@@ -2905,22 +2776,37 @@ function RecordEditor({
       onSave(patch);
     }}>
       <div className="record-editor-fields">
+      <label className="full-span">
+        <span>{t("field.itemName")}</span>
+        <input value={itemName} onChange={(event) => setItemName(event.target.value)} />
+      </label>
       <AmountField id="record-editor-amount" label={t("field.amount")} currency={record.currency} required value={amount} allowNegative={record.kind === "adjustment"} onChange={setAmount} />
+      {hasDay ? (
+        <label>
+          <span>{t("field.date")}</span>
+          <input type="date" required value={localDate} onChange={(event) => setLocalDate(event.target.value)} />
+        </label>
+      ) : null}
+      {usesCategory ? (
+        <label>
+          <span>{t("field.category")}</span>
+          <select value={category} onChange={(event) => setCategory(event.target.value)}>
+            {category === "" ? <option value="">{t("ai.choose")}</option> : null}
+            {[...new Set([...(category ? [category] : []), ...categories])].map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>
+      ) : null}
       <label>
-        <span>{t("field.category")}</span>
-        <input value={category} onChange={(event) => setCategory(event.target.value)} />
+        <span>{record.kind === "transfer" ? t("ai.field.sourceAccount") : t("field.account")}</span>
+        <select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
+          {/* The account may since have been removed; the entry still names it. */}
+          {accountChoices.some((account) => account.id === record.accountId) ? null : <option value={record.accountId}>{record.accountName}</option>}
+          {accountChoices.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+        </select>
       </label>
       <label>
         <span>{counterpartyLabelForKind(record.kind)}</span>
         <input value={counterparty} onChange={(event) => setCounterparty(event.target.value)} />
-      </label>
-      {/* When the reason field is hidden (non-adjustment records without
-          imported/voice reason data) the item-name field must span the full
-          grid width — otherwise it sits alone in the left column with an
-          empty half next to it. */}
-      <label className={record.kind === "adjustment" || Boolean(reason.trim()) ? undefined : "full-span"}>
-        <span>{t("field.itemName")}</span>
-        <input value={itemName} onChange={(event) => setItemName(event.target.value)} />
       </label>
       {/* 原因 only belongs to adjustments (調整原因, like the capture form);
           for other kinds it is a redundant free-text field, so it stays hidden
@@ -3050,6 +2936,7 @@ function RecordEditor({
         <div className="record-editor-actions">
           <button className="primary-action" type="submit">{t("ledger.saveChanges")}</button>
           <button className="quiet-action" type="button" onClick={onCancel}>{t("ledger.cancel")}</button>
+          <button className="text-action danger-action record-editor-delete" type="button" onClick={onDelete}><Trash2 size={18} aria-hidden="true" />{deleteLabel}</button>
         </div>
       </div>
     </form>

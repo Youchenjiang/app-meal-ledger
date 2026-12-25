@@ -80,6 +80,9 @@ export type OfficialRecordOptions = {
 
 export type EditableRecordFields = Pick<
   LocalLedgerRecord,
+  | "localDate"
+  | "accountId"
+  | "accountName"
   | "amount"
   | "category"
   | "counterparty"
@@ -292,9 +295,16 @@ export function updateOfficialRecord(
   const changedFields = (Object.keys(patch) as Array<keyof EditableRecordFields>).filter(
     (field) => patch[field] !== undefined && patch[field] !== record[field],
   );
+  // 不詳 describes an empty name, so it follows the name: filling one in clears
+  // it, and clearing one sets it. Otherwise a name typed later never shows.
+  const missingFlags = {
+    ...(patch.itemName !== undefined && patch.itemName !== record.itemName ? { itemNameMissing: patch.itemName.trim() === "" } : {}),
+    ...(patch.counterparty !== undefined && patch.counterparty !== record.counterparty ? { counterpartyMissing: patch.counterparty.trim() === "" } : {}),
+  };
   const updatedRecord = {
     ...record,
     ...patch,
+    ...missingFlags,
     status: "local-only" as const,
     version: record.version + 1,
     idempotencyKey: nextRecordActionKey(record, record.version + 1),

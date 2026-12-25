@@ -86,7 +86,7 @@ export async function createExpenseRow(page: Page, fields: ExpenseRowFields): Pr
 }
 
 export const ROW_SELECTOR = ".ledger-record-card";
-export const ROW_CONTAINER_SELECTOR = ".ledger-kind-section";
+export const ROW_CONTAINER_SELECTOR = ".ledger-day-section";
 export const SECTION_SUMMARY_SELECTOR = ".ledger-section-heading > span";
 
 export type RowMeasurement = {

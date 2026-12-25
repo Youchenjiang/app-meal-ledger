@@ -98,14 +98,14 @@ test("keeps compact ledger rows readable at 320px", async ({ page }) => {
     const name = element.querySelector(".record-name")?.getBoundingClientRect();
     const meta = element.querySelector(".record-meta")?.getBoundingClientRect();
     const detail = element.querySelector(".record-detail-line");
-    const iconTops = [...element.querySelectorAll(".record-actions button")].map((button) => Math.round(button.getBoundingClientRect().top));
+    const target = element.querySelector(".record-open")?.getBoundingClientRect();
     return {
       rowHeight: cardBox.height,
       nameWidth: Math.round(name?.width ?? 0),
       metaWidth: Math.round(meta?.width ?? 0),
       detailWidth: Math.ceil(detail?.getBoundingClientRect().width ?? 0),
       detailScrollWidth: detail?.scrollWidth ?? 0,
-      iconRows: new Set(iconTops).size,
+      targetHeight: Math.round(target?.height ?? 0),
     };
   }));
   // The name must stay visible (it collapsed to 0px before the two-line layout).
@@ -118,11 +118,10 @@ test("keeps compact ledger rows readable at 320px", async ({ page }) => {
   // column and shared its track with the status badge.
   expect(metrics[0].detailWidth).toBeGreaterThan(50);
   expect(metrics[0].detailScrollWidth).toBeLessThanOrEqual(metrics[0].detailWidth + 1);
-  // The two icon actions must stay on a single row.
-  expect(metrics[0].iconRows).toBe(1);
-  // Below the 440px breakpoint the meta wraps to its own row, so a row is three
-  // text lines tall there but never more.
-  expect(metrics[0].rowHeight).toBeLessThan(100);
+  // The whole row opens the entry, so it has to be a comfortable tap target.
+  expect(metrics[0].targetHeight).toBeGreaterThanOrEqual(44);
+  // Two text lines at every width.
+  expect(metrics[0].rowHeight).toBeLessThan(70);
   expect(errors).toEqual([]);
 });
 
