@@ -49,6 +49,9 @@ THE SYSTEM SHALL append them to the same meal instead of replacing previously se
 WHEN the user saves a meal with multiple photos in current V1
 THE SYSTEM SHALL create one local meal entry and one local media queue item per photo; it SHALL NOT create multiple meals or an official ledger record.
 
+WHEN meals have been saved
+THE SYSTEM SHALL list them newest first with their photos, and let the user delete one that has not been synced after confirming it.
+
 WHEN the user chooses attach photo
 THE SYSTEM SHALL require the user to select or create a target record before the attachment becomes permanent.
 
@@ -59,6 +62,15 @@ THE SYSTEM SHALL avoid duplicating file bytes while preserving clear link intent
 
 WHEN the user scans a receipt or invoice
 THE SYSTEM SHALL queue its local metadata as temporary media in current V1; cloud upload is deferred.
+
+WHEN the user picks a receipt or invoice photo
+THE SYSTEM SHALL keep it at once, without a separate save step, and list it as waiting.
+
+WHEN the user records from a waiting photo
+THE SYSTEM SHALL show the photo above the manual form until the record is saved, then delete it unless the user chose to keep it.
+
+WHEN photos are waiting to be recorded
+THE SYSTEM SHALL count them on the Zone button, not on the Ledger button, because the Ledger page does not show them.
 
 WHEN OCR or AI succeeds in a future processing workflow
 THE SYSTEM SHALL create a draft or suggestion, not an official ledger record.
@@ -112,6 +124,12 @@ THE SYSTEM SHALL reject the local selection before any processing starts.
 
 WHEN the app is offline
 THE SYSTEM SHALL allow local capture metadata queueing when browser storage is available.
+
+WHEN the page is reloaded
+THE SYSTEM SHALL read photo bytes back from the browser's own database and show them again; an item whose bytes are gone SHALL ask for the photo again.
+
+WHEN two photos share a file name
+THE SYSTEM SHALL keep both, because phones name every camera shot alike.
 
 WHEN captured media is local-only
 THE SYSTEM SHALL show local-only status and warn if it remains unsynced.

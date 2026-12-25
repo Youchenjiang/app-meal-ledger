@@ -171,7 +171,7 @@ test("captures a meal with multiple photos without a ledger write", async ({ pag
   ]);
   await page.getByRole("button", { name: "儲存餐點" }).click();
 
-  await expect(page.getByText("餐點已存至本機,含 2 張照片。")).toBeVisible();
+  await expect(page.getByText("餐點記好了。")).toBeVisible();
   await page.getByRole("button", { name: "明細", exact: true }).click();
   await expect(page.getByText("尚無已確認的明細記錄。")).toBeVisible();
   expect(errors).toEqual([]);
@@ -183,17 +183,18 @@ test("keeps invoice scans in review without creating a ledger record", async ({ 
   await openWorkspace(page);
   await page.getByRole("button", { name: "專區" }).click();
   await page.getByRole("button", { name: /掃描發票/ }).click();
-  await page.getByLabel("掃描圖片").setInputFiles({
+  await page.getByLabel("發票或收據照片").setInputFiles({
     name: "invoice.jpg",
     mimeType: "image/jpeg",
     buffer: Buffer.from("invoice"),
   });
-  await page.getByRole("button", { name: "保留掃描草稿" }).click();
-
-  await expect(page.getByText("1 筆掃描草稿已存至本機待審核。")).toBeVisible();
   await expect(page.getByText("invoice.jpg")).toBeVisible();
+  // The photo itself is kept by the browser, so it is still there after a reload.
+  await page.reload();
+  await page.getByRole("button", { name: /掃描發票/ }).click();
+  await expect(page.getByRole("img", { name: "invoice.jpg 的預覽" })).toBeVisible();
   await page.getByRole("button", { name: /^明細/u }).click();
-  await expect(page.getByRole("button", { name: /^明細/u }).locator(".nav-badge")).toHaveText("1");
+  await expect(page.getByRole("button", { name: /^專區/u }).locator(".nav-badge")).toHaveText("1");
   await expect(page.getByText("尚無已確認的明細記錄。")).toBeVisible();
   expect(errors).toEqual([]);
 });

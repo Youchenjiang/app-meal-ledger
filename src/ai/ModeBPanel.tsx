@@ -210,6 +210,7 @@ function useModeBCapture({
   onSaveRecord: ModeBPanelProps["onSaveRecord"];
   onSaveDraft: ModeBPanelProps["onSaveDraft"];
 }>) {
+  const { t } = useI18n();
   // What most entries say for these fields. Filled in beforehand, so an
   // ordinary expense of today is a tap per field instead of a sentence.
   const usual = (field: ModeBField | undefined): string => {
@@ -248,7 +249,6 @@ function useModeBCapture({
     setError("");
   };
 
-  const { t } = useI18n();
   const confirmField = () => {
     const value = inputValue.trim();
     if (!value) {

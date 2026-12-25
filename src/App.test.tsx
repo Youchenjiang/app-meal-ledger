@@ -7,6 +7,15 @@ import type { LocalLedgerRecord } from "./manualLedger/records";
 
 vi.mock("./ai/client", () => ({ requestAiJson: vi.fn() }));
 
+// happy-dom has no IndexedDB, so the photo store is a map that outlives a render
+// the way the browser's database outlives a page.
+const photoStore = vi.hoisted(() => new Map<string, File>());
+vi.mock("./captureMedia/mediaStore", () => ({
+  storePhotos: async (photos: Array<{ id: string; file: File }>) => { photos.forEach(({ id, file }) => photoStore.set(id, file)); return true; },
+  loadPhotos: async (ids: Set<string>) => new Map([...photoStore].filter(([id]) => ids.has(id))),
+  deletePhotos: async (ids: Iterable<string>) => { for (const id of ids) photoStore.delete(id); },
+}));
+
 import { requestAiJson } from "./ai/client";
 
 function renderWorkspace(path = "/") {
@@ -71,6 +80,7 @@ async function createExpenseRecord(user: ReturnType<typeof userEvent.setup>) {
 
 describe("App shell draft flow", () => {
   beforeEach(() => {
+    photoStore.clear();
     let nextId = 0;
     vi.stubGlobal("scrollTo", vi.fn());
     vi.stubGlobal("crypto", {
@@ -238,7 +248,7 @@ describe("App shell draft flow", () => {
     ]);
     await user.click(screen.getByRole("button", { name: "儲存餐點" }));
 
-    expect(screen.getByText("餐點已存至本機,含 2 張照片。")).toBeInTheDocument();
+    expect(screen.getByText("餐點記好了。")).toBeInTheDocument();
     expect(JSON.parse(window.localStorage.getItem("mealledger.capture.meals") ?? "[]")).toEqual(
       [expect.objectContaining({ transactionIds: [], mediaAssetIds: [expect.stringContaining("meal-local-1-0-meal-1.jpg"), expect.stringContaining("meal-local-1-1-meal-2.jpg")] })],
     );
@@ -284,29 +294,102 @@ describe("App shell draft flow", () => {
     await openWorkspace(user);
     await goToCapture(user);
     await user.click(screen.getByRole("button", { name: /掃描收據/ }));
-    await user.upload(screen.getByLabelText("掃描圖片"), new File(["scan"], "receipt.jpg", { type: "image/jpeg" }));
-    await user.click(screen.getByRole("button", { name: "保留掃描草稿" }));
+    await user.upload(screen.getByLabelText("發票或收據照片"), new File(["scan"], "receipt.jpg", { type: "image/jpeg" }));
 
-    expect(screen.getByText("1 筆掃描草稿已存至本機待審核。")).toBeInTheDocument();
-    expect(screen.getByText("receipt.jpg")).toBeInTheDocument();
+    expect(screen.getByText("24 小時後自動刪除")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "receipt.jpg 的預覽" })).toHaveAttribute("src", "blob:scan-preview");
     expect(JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]")).toEqual([]);
+    // What waits is counted on the page that holds it.
+    expect(screen.getByRole("button", { name: /^專區/u }).querySelector(".nav-badge")).toHaveTextContent("1");
+    expect(screen.getByRole("button", { name: /^明細/u }).querySelector(".nav-badge")).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "保留來源" }));
-    expect(screen.getByText("保留待審核")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "一直留著" }));
+    expect(screen.getByText("會一直留著")).toBeInTheDocument();
     expect(JSON.parse(window.localStorage.getItem("mealledger.capture.temporary-scans") ?? "[]")).toEqual(
       [expect.objectContaining({ state: "retained", expiresAt: null })],
     );
 
-    await user.click(screen.getByRole("button", { name: "移除來源" }));
-    expect(screen.queryByText("保留待審核")).not.toBeInTheDocument();
-    expect(screen.queryByText("1 個掃描檔已排入本機佇列,等待日後上傳。")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "刪掉照片" }));
+    expect(screen.queryByText("receipt.jpg")).not.toBeInTheDocument();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:scan-preview");
+    expect(photoStore.size).toBe(0);
     expect(JSON.parse(window.localStorage.getItem("mealledger.capture.temporary-scans") ?? "[]")).toEqual(
       [expect.objectContaining({ state: "discarded" })],
     );
     Object.defineProperty(window.URL, "createObjectURL", { configurable: true, value: originalCreateObjectURL });
     Object.defineProperty(window.URL, "revokeObjectURL", { configurable: true, value: originalRevokeObjectURL });
+  });
+
+  test("types a record in from a receipt photo, which goes once the record is saved", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await openWorkspace(user);
+    await addAccount(user, "Daily wallet");
+    await goToCapture(user);
+    await user.click(screen.getByRole("button", { name: /掃描收據/ }));
+    await user.upload(screen.getByLabelText("發票或收據照片"), new File(["scan"], "receipt.jpg", { type: "image/jpeg" }));
+    await user.click(screen.getByRole("button", { name: "照著記一筆" }));
+
+    expect(screen.getByText("記好之後,這張照片會自動刪掉。")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("類別"), "日用");
+    await user.type(screen.getByLabelText("商家"), "全聯");
+    await user.type(screen.getByLabelText("品項名稱"), "香蕉");
+    await user.clear(screen.getByLabelText("金額"));
+    await user.type(screen.getByLabelText("金額"), "80");
+    await user.click(screen.getByRole("button", { name: "儲存記錄" }));
+
+    expect(screen.getByText("記錄已存入本機明細。")).toBeInTheDocument();
+    expect(screen.queryByText("記好之後,這張照片會自動刪掉。")).not.toBeInTheDocument();
+    expect(photoStore.size).toBe(0);
+    expect(screen.getByRole("button", { name: "專區" }).querySelector(".nav-badge")).toBeNull();
+  });
+
+  test("brings photos back on the next visit, also when they share a file name", async () => {
+    const user = userEvent.setup();
+    const first = renderWorkspace();
+
+    await openWorkspace(user);
+    await goToCapture(user);
+    await user.click(screen.getByRole("button", { name: /掃描收據/ }));
+    // Phones name every camera shot image.jpg.
+    await user.upload(screen.getByLabelText("發票或收據照片"), new File(["one"], "image.jpg", { type: "image/jpeg" }));
+    await user.upload(screen.getByLabelText("發票或收據照片"), new File(["another"], "image.jpg", { type: "image/jpeg" }));
+    expect(screen.getAllByRole("img", { name: "image.jpg 的預覽" })).toHaveLength(2);
+    first.unmount();
+
+    renderWorkspace("/zone");
+    await openWorkspace(user);
+    await user.click(screen.getByRole("button", { name: /掃描收據/ }));
+    expect(await screen.findAllByRole("img", { name: "image.jpg 的預覽" })).toHaveLength(2);
+    expect(screen.queryByText("找不到這張照片了,請再選一次")).not.toBeInTheDocument();
+  });
+
+  test("lists saved meals and deletes one with its photos", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await openWorkspace(user);
+    await goToCapture(user);
+    await user.click(screen.getByRole("button", { name: /記錄餐點/ }));
+    await user.type(screen.getByLabelText("用餐備註"), "牛肉麵");
+    await user.upload(screen.getByLabelText("餐點照片"), [
+      new File(["one"], "meal-1.jpg", { type: "image/jpeg" }),
+      new File(["blurry"], "meal-2.jpg", { type: "image/jpeg" }),
+    ]);
+    await user.click(screen.getByRole("button", { name: "拿掉 meal-2.jpg" }));
+    await user.click(screen.getByRole("button", { name: "儲存餐點" }));
+
+    const list = screen.getByRole("region", { name: "記過的餐點" });
+    expect(within(list).getByText("牛肉麵")).toBeInTheDocument();
+    expect(within(list).getByText(/^今天 \d\d:\d\d$/u)).toBeInTheDocument();
+    expect(within(list).getAllByRole("img")).toHaveLength(1);
+
+    await user.click(within(list).getByRole("button", { name: "刪除" }));
+    await user.click(within(list).getByRole("button", { name: "確認" }));
+    expect(screen.queryByRole("region", { name: "記過的餐點" })).not.toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem("mealledger.capture.meals") ?? "[]")).toEqual([]);
+    expect(photoStore.size).toBe(0);
   });
 
   test("saves explicit fixed labels when expense details are unavailable", async () => {
@@ -915,16 +998,7 @@ describe("App shell draft flow", () => {
       new File(["evidence"], "evidence-1.jpg", { type: "image/jpeg" }),
       new File(["evidence-2"], "evidence-2.jpg", { type: "image/jpeg" }),
     ]);
-    await user.click(screen.getByRole("button", { name: "清除已選" }));
-    expect(screen.getByRole("button", { name: "保留附件" })).toBeDisabled();
-
-    await user.upload(screen.getByLabelText("附件照片"), [
-      new File(["evidence"], "evidence-1.jpg", { type: "image/jpeg" }),
-      new File(["evidence-2"], "evidence-2.jpg", { type: "image/jpeg" }),
-    ]);
-    await user.click(screen.getByRole("button", { name: "保留附件" }));
-
-    expect(screen.getByText("2 張照片已存至本機作為附件佐證。")).toBeInTheDocument();
+    expect(screen.getByText("evidence-1.jpg")).toBeInTheDocument();
     expect(JSON.parse(window.localStorage.getItem("mealledger.capture.upload-queue") ?? "[]")).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ kind: "attachment", name: "evidence-1.jpg" }),
@@ -934,8 +1008,14 @@ describe("App shell draft flow", () => {
     expect(JSON.parse(window.localStorage.getItem("mealledger.capture.meals") ?? "[]")).toEqual([]);
     expect(JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]")).toEqual([]);
 
-    await user.click(screen.getByRole("button", { name: "清除待上傳附件" }));
-    expect(JSON.parse(window.localStorage.getItem("mealledger.capture.upload-queue") ?? "[]")).toEqual([]);
+    // One photo goes at a time, and only after it is confirmed.
+    await user.click(screen.getAllByRole("button", { name: "刪除" })[0]);
+    expect(screen.getByText("evidence-1.jpg")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "確認" }));
+    expect(screen.queryByText("evidence-1.jpg")).not.toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem("mealledger.capture.upload-queue") ?? "[]")).toEqual([
+      expect.objectContaining({ name: "evidence-2.jpg" }),
+    ]);
   });
 
   test("offers practical quick amount adjustments", async () => {
@@ -1559,6 +1639,7 @@ describe("App shell draft flow", () => {
 
 describe("ledger days and filters", () => {
   beforeEach(() => {
+    photoStore.clear();
     let nextId = 0;
     vi.stubGlobal("scrollTo", vi.fn());
     vi.stubGlobal("crypto", {

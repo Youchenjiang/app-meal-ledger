@@ -4,7 +4,6 @@ import {
   AlertCircle,
   ArrowDownUp,
   Banknote,
-  Camera,
   CheckCircle2,
   ChevronDown,
   Cloud,
@@ -45,7 +44,6 @@ import { createLocalAccount, type LocalAccount } from "./manualLedger/accounts";
 import { readDeleteAction, writeDeleteAction, type DeleteAction } from "./manualLedger/deletePolicy";
 import { belowZeroReason, negativeBalanceRejectionReason, readNegativeBalancePolicy, writeNegativeBalancePolicy, type NegativeBalancePolicy } from "./manualLedger/negativeBalance";
 import { calculateAccountBalances, formatAccountBalance } from "./manualLedger/balances";
-import { formatAmountString } from "./manualLedger/money";
 import { calculateAccountReports, type AccountReport } from "./manualLedger/reports";
 import { ledgerDateKey } from "./manualLedger/ledgerGroups";
 import { LedgerRecordList } from "./manualLedger/LedgerRecordList";
@@ -53,6 +51,7 @@ import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecord
 import { isOpeningBalance, kindLabel, recordDisplayName, recordTitle } from "./manualLedger/recordDisplay";
 import { SpendingOverview } from "./overview/SpendingOverview";
 import { localToday } from "./appShell/dates";
+import { ConfirmActionButton } from "./appShell/ConfirmActionButton";
 import { createMultiTableExportWithProgress, serializeCleanCsv, serializeCleanJson } from "./manualLedger/export";
 import { validateCsvBytes } from "./importExport/csv";
 import { mapImportHeaders, mapImportRow } from "./importExport/mapping";
@@ -62,9 +61,11 @@ import { toImportedTransactionDraft } from "./importExport/recordDraft";
 import { detectImportDuplicates, type ImportDuplicate } from "./importExport/duplicates";
 import { createInitialFundingDraft } from "./onboarding/initialFunding";
 import { applyDefaultTaxonomy, type TaxonomyAliasSeed } from "./taxonomy/defaults";
-import { captureIntentLabel, captureIntents, type CaptureIntent } from "./captureMedia/intents";
+import { captureIntents, type CaptureIntent } from "./captureMedia/intents";
+import { AttachmentCapturePanel, MealCapturePanel, ReferencePhoto, ScanCapturePanel } from "./captureMedia/MediaPanels";
+import { deletePhotos, loadPhotos, storePhotos } from "./captureMedia/mediaStore";
 import { createMealEntry, type MealEntry } from "./captureMedia/meals";
-import { createTemporaryScan, discardTemporaryScan, expireTemporaryScans, retainTemporaryScan, type TemporaryScan } from "./captureMedia/media";
+import { createTemporaryScan, discardTemporaryScan, expireTemporaryScans, type TemporaryScan } from "./captureMedia/media";
 import { queueUploadFiles, uploadMediaFile, validateMediaBatch, type SignedUploadClient, type UploadQueueItem } from "./captureMedia/upload";
 import { createSupabasePersistenceClient, createSupabaseReferenceBootstrapClient, type RawSupabaseClient } from "./cloudPersistence/supabaseClient";
 import { enqueueRecordSync, retryCloudSyncItem, type CloudSyncQueueItem } from "./cloudPersistence/syncQueue";
@@ -95,7 +96,6 @@ type ImportReviewItem = ImportRowValidation & {
   status: "pending" | "confirmed" | "skipped" | "failed" | "kept-separate" | "linked" | "merged";
 };
 
-type PhotoInput = FileList | File[] | null;
 type QuickAccountField = "account" | "transferAccount" | "feeAccount";
 
 const routeDefinitions: RouteDefinition[] = [
@@ -325,14 +325,14 @@ function readStoredUploadQueue(): UploadQueueItem[] {
     const parsed: unknown = JSON.parse(stored);
     if (!Array.isArray(parsed)) return [];
     return (parsed as UploadQueueItem[])
-      // Legacy smoke runs stored only file metadata. There are no bytes to
-      // retry, so discard those orphaned local queue entries on read.
-      .filter((item) => item.status === "uploaded" || item.remoteMediaId || item.objectKey || item.bytesStatus === "available")
+      // Legacy smoke runs stored only file metadata, with no byte status at all.
+      // There is nothing to bring back for those, so drop them on read.
+      .filter((item) => item.status === "uploaded" || item.remoteMediaId || item.objectKey || item.bytesStatus !== undefined)
       .map((item) => ({
-      ...item,
-      // File bytes cannot survive a localStorage round-trip. Require a new
-      // selection instead of presenting an unrecoverable item as uploadable.
-      bytesStatus: item.status === "uploaded" ? "available" : "metadata-only",
+        ...item,
+        // The bytes live in the photo store, not here. An entry counts as
+        // metadata-only until its photo has been read back.
+        bytesStatus: item.status === "uploaded" ? "available" : "metadata-only",
       }));
   } catch {
     return [];
@@ -809,9 +809,10 @@ function Brand({ caption, large = false }: Readonly<{ caption: string; large?: b
   );
 }
 
-function BottomNav({ route, reviewCount, navigate }: Readonly<{
+function BottomNav({ route, waiting, navigate }: Readonly<{
   route: AppRoute;
-  reviewCount: number;
+  /** What waits for the user on a page, shown on the button that leads there. */
+  waiting: Partial<Record<AppRoute, number>>;
   navigate: (item: NavItem) => void;
 }>) {
   const { t: translate } = useI18n();
@@ -824,6 +825,7 @@ function BottomNav({ route, reviewCount, navigate }: Readonly<{
         // center 新增 button is the raised FAB (ADR 0006), drawn larger and
         // heavier than the flat items beside it.
         const isCreate = item.route === "capture";
+        const waitingCount = waiting[item.route] ?? 0;
         return (
           <button
             className={`nav-item nav-item-${item.route} ${route === item.route ? "active" : ""} ${isCreate ? "nav-create" : ""}`}
@@ -836,10 +838,10 @@ function BottomNav({ route, reviewCount, navigate }: Readonly<{
               <Icon size={isCreate ? 26 : 24} strokeWidth={isCreate ? 2.5 : 2} />
             </span>
             <span className="nav-caption">{translate(item.labelKey)}</span>
-            {item.route === "ledger" && reviewCount > 0 ? (
+            {waitingCount > 0 ? (
               <>
-                <span className="nav-badge" aria-hidden="true">{reviewCount}</span>
-                <span className="visually-hidden">, {translate("nav.reviewCount", { count: reviewCount })}</span>
+                <span className="nav-badge" aria-hidden="true">{waitingCount}</span>
+                <span className="visually-hidden">, {translate("nav.reviewCount", { count: waitingCount })}</span>
               </>
             ) : null}
           </button>
@@ -966,7 +968,7 @@ function AuthenticatedApp() {
   const cloudSyncInFlight = useRef(false);
   const route = location.route;
   const draftCount = drafts.length;
-  const reviewCount = draftCount + scans.filter((scan) => scan.state === "temporary" || scan.state === "retained").length;
+  const waitingScanCount = scans.filter((scan) => scan.state === "temporary" || scan.state === "retained").length;
   const recordCount = records.length;
 
   useEffect(() => {
@@ -1075,55 +1077,59 @@ function AuthenticatedApp() {
       });
   }, [authState, cloudDataOwnerMatches, isOnline, userId]);
 
+  const showMediaPreviews = useCallback((files: ReadonlyMap<string, File>) => {
+    const createObjectUrl = window.URL.createObjectURL?.bind(window.URL);
+    if (!createObjectUrl || files.size === 0) return;
+    const previews = new Map([...files].map(([id, file]) => [id, createObjectUrl(file)]));
+    previews.forEach((url, id) => mediaPreviewUrlsRef.current.set(id, url));
+    setMediaPreviewUrls((current) => ({ ...current, ...Object.fromEntries(previews) }));
+  }, []);
+
   const queueUploads = (items: UploadQueueItem[], files: File[] = []) => {
-    const replacementKeys = new Set(items.map((item) => `${item.kind}:${item.name}`));
+    // Picking the original again replaces an entry whose photo was lost. A photo
+    // that is still here stays: phones name every camera shot image.jpg.
     const replacementNames = new Set(items.map((item) => item.name));
-    const replacedIds = uploadQueue.filter((item) => (
-      item.status !== "uploaded"
-        && (item.bytesStatus === "metadata-only"
-          ? replacementNames.has(item.name)
-          : replacementKeys.has(`${item.kind}:${item.name}`))
-    )).map((item) => item.id);
+    const replaced = (item: UploadQueueItem) => item.status !== "uploaded" && item.bytesStatus === "metadata-only" && replacementNames.has(item.name);
+    const replacedIds = uploadQueue.filter(replaced).map((item) => item.id);
     clearMediaPreviews(replacedIds);
+    deletePhotos(replacedIds).catch(() => undefined);
     replacedIds.forEach((id) => {
       pendingMediaFilesRef.current.delete(id);
       mediaUploadsInFlightRef.current.delete(id);
     });
 
-    const createObjectUrl = window.URL.createObjectURL?.bind(window.URL);
-    items.forEach((item, index) => {
-      const file = files[index];
-      if (file) pendingMediaFilesRef.current.set(item.id, file);
-    });
-    if (createObjectUrl) {
-      const nextPreviews: Record<string, string> = {};
-      items.forEach((item, index) => {
-        const file = files[index];
-        if (!file) return;
-        const url = createObjectUrl(file);
-        mediaPreviewUrlsRef.current.set(item.id, url);
-        nextPreviews[item.id] = url;
-      });
-      if (Object.keys(nextPreviews).length > 0) {
-        setMediaPreviewUrls((current) => ({ ...current, ...nextPreviews }));
-      }
-    }
+    const chosen = new Map(items.flatMap((item, index) => files[index] ? [[item.id, files[index]] as const] : []));
+    chosen.forEach((file, id) => pendingMediaFilesRef.current.set(id, file));
+    showMediaPreviews(chosen);
+    storePhotos([...chosen].map(([id, file]) => ({ id, file }))).catch(() => undefined);
 
-    setUploadQueue((current) => [
-      ...current.filter((item) => (
-        item.status === "uploaded"
-          || (item.bytesStatus === "metadata-only"
-            ? !replacementNames.has(item.name)
-            : !replacementKeys.has(`${item.kind}:${item.name}`))
-      )),
-      ...items,
-    ]);
+    setUploadQueue((current) => [...current.filter((item) => !replaced(item)), ...items]);
     uploadPendingFiles(items);
   };
 
   useEffect(() => {
     uploadPendingFiles(uploadQueueRef.current);
   }, [uploadPendingFiles]);
+
+  // Photos taken on an earlier visit come back from the photo store.
+  const uploadPendingFilesRef = useRef(uploadPendingFiles);
+  uploadPendingFilesRef.current = uploadPendingFiles;
+  useEffect(() => {
+    let open = true;
+    const ids = new Set(uploadQueueRef.current.map((item) => item.id));
+    loadPhotos(ids).then((files) => {
+      if (!open || files.size === 0) return;
+      const waiting = uploadQueueRef.current.filter((item) => files.has(item.id) && item.status !== "uploaded");
+      waiting.forEach((item) => {
+        const file = files.get(item.id);
+        if (file) pendingMediaFilesRef.current.set(item.id, file);
+      });
+      showMediaPreviews(files);
+      setUploadQueue((current) => current.map((item) => files.has(item.id) ? { ...item, bytesStatus: "available" } : item));
+      uploadPendingFilesRef.current(waiting);
+    }).catch(() => undefined);
+    return () => { open = false; };
+  }, [showMediaPreviews]);
 
   const clearUploads = useCallback((ids: string[]) => {
     const idsToClear = new Set(ids);
@@ -1133,6 +1139,7 @@ function AuthenticatedApp() {
       pendingMediaFilesRef.current.delete(id);
       mediaUploadsInFlightRef.current.delete(id);
     });
+    deletePhotos(idsToClear).catch(() => undefined);
     setUploadQueue((current) => current.filter((item) => !idsToClear.has(item.id)));
     setCloudSyncQueue((current) => current.filter((item) => item.target !== "media" || !idsToClear.has(item.targetId)));
   }, [clearMediaPreviews]);
@@ -1341,7 +1348,7 @@ function AuthenticatedApp() {
     <main className="app-shell">
       <BottomNav
         route={route}
-        reviewCount={reviewCount}
+        waiting={{ ledger: draftCount, zone: waitingScanCount }}
         navigate={navigate}
       />
 
@@ -1401,7 +1408,14 @@ function AuthenticatedApp() {
           onUnlinkIdentity: unlinkIdentity,
           onClaimLocalWorkspace: claimLocalWorkspace,
           onSignOut: signOut,
+          meals,
           onSaveMeal: (meal) => setMeals((current) => [...current, meal]),
+          onDeleteMeal: (meal) => {
+            setMeals((current) => current.filter((item) => item.id !== meal.id));
+            setCloudSyncQueue((current) => current.filter((item) => item.target !== "meal" || item.targetId !== meal.id));
+            const ids = new Set(meal.mediaAssetIds);
+            clearUploads(uploadQueue.filter((item) => ids.has(item.id) && item.status !== "uploaded").map((item) => item.id));
+          },
           scans,
           onSaveScans: (nextScans) => setScans((current) => [...current, ...nextScans]),
           onUpdateScan: (scan) => setScans((current) => current.map((item) => item.id === scan.id ? scan : item)),
@@ -1619,7 +1633,9 @@ type RouteRenderContext = {
   onUnlinkIdentity: (identity: LinkedIdentity) => Promise<void>;
   onClaimLocalWorkspace: () => void;
   onSignOut: () => Promise<void>;
+  meals: MealEntry[];
   onSaveMeal: (meal: MealEntry) => void;
+  onDeleteMeal: (meal: MealEntry) => void;
   scans: TemporaryScan[];
   onSaveScans: (scans: TemporaryScan[]) => void;
   onUpdateScan: (scan: TemporaryScan) => void;
@@ -1675,7 +1691,9 @@ function renderRoute({
   onUnlinkIdentity,
   onClaimLocalWorkspace,
   onSignOut,
+  meals,
   onSaveMeal,
+  onDeleteMeal,
   scans,
   onSaveScans,
   onUpdateScan,
@@ -1870,7 +1888,9 @@ function renderRoute({
           onSaveRecord={(draft, extraAccounts = []) => saveOfficialRecord(draft, [...accounts, ...extraAccounts], `manual:${draft.id}`)}
           onUndoSave={(draftIds) => draftIds.forEach((id) => deleteRecord(`record-${id}`))}
           onSaveDraft={(draft) => setDrafts((current) => [...current, draft])}
+          meals={meals}
           onSaveMeal={onSaveMeal}
+          onDeleteMeal={onDeleteMeal}
           scans={scans}
           onSaveScans={onSaveScans}
           onUpdateScan={onUpdateScan}
@@ -2039,27 +2059,6 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
           </div>
         </Panel>
       ) : null}
-    </div>
-  );
-}
-
-function ConfirmActionButton({ label, message, onConfirm }: Readonly<{
-  label: string;
-  message: string;
-  onConfirm: () => void;
-}>) {
-  const { t } = useI18n();
-  const [confirming, setConfirming] = useState(false);
-
-  if (!confirming) {
-    return <button className="text-action danger-action" type="button" onClick={() => setConfirming(true)}>{label}</button>;
-  }
-
-  return (
-    <div className="confirm-action" aria-label={message}>
-      <span>{message}</span>
-      <button className="text-action danger-action" type="button" onClick={() => { onConfirm(); setConfirming(false); }}>{t("common.confirm")}</button>
-      <button className="text-action" type="button" onClick={() => setConfirming(false)}>{t("common.cancel")}</button>
     </div>
   );
 }
@@ -3259,8 +3258,9 @@ function useMealCapture(
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const cameraVideoRef = useRef<HTMLVideoElement>(null);
 
-  const appendMealPhotos = (files: PhotoInput) => {
-    const incoming = Array.from(files ?? []);
+  const removeMealPhoto = (file: File) => setMealPhotoFiles((current) => current.filter((item) => item !== file));
+
+  const appendMealPhotos = (incoming: File[]) => {
     if (incoming.length === 0) return;
     setMealPhotoFiles((current) => {
       const existing = new Set(current.map((file) => `${file.name}:${file.size}:${file.lastModified}`));
@@ -3346,7 +3346,8 @@ function useMealCapture(
     onSaveMeal(meal);
     onQueueUploads(queuedMedia, mealPhotoFiles);
     setMealError("");
-    setMealSavedMessage(t("meal.savedWithPhotos", { count: meal.mediaAssetIds.length }));
+    setMealSavedMessage(t("meal.saved"));
+    setMealOccurredAt(localDateTime());
     setMealNote("");
     setMealPhotoFiles([]);
   };
@@ -3364,6 +3365,7 @@ function useMealCapture(
     cameraError,
     cameraVideoRef,
     appendMealPhotos,
+    removeMealPhoto,
     stopCamera,
     openCamera,
     captureCameraPhoto,
@@ -3376,35 +3378,24 @@ function useScanCapture(
   onSaveScans: (scans: TemporaryScan[]) => void,
   onQueueUploads: (items: UploadQueueItem[], files?: File[]) => void,
 ) {
-  const [scanFiles, setScanFiles] = useState<File[]>([]);
   const [scanError, setScanError] = useState("");
-  const [scanSavedMessage, setScanSavedMessage] = useState("");
 
-  const handleScanSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const addScans = (files: File[]) => {
     setScanError("");
-    setScanSavedMessage("");
-    if (scanFiles.length === 0 || (captureIntent !== "scan-invoice" && captureIntent !== "scan-receipt")) {
-      setScanError(t("scan.needImageError"));
-      return;
-    }
-    const mediaValidation = validateMediaBatch(scanFiles);
+    if (files.length === 0 || (captureIntent !== "scan-invoice" && captureIntent !== "scan-receipt")) return;
+    const mediaValidation = validateMediaBatch(files);
     if (!mediaValidation.ok) {
       setScanError(mediaValidation.error ?? t("scan.overLimit"));
       return;
     }
-    const queuedMedia = queueUploadFiles(scanFiles, `scan-${crypto.randomUUID()}`, captureIntent === "scan-invoice" ? "invoice-scan" : "receipt-scan");
-    const nextScans = scanFiles
+    const queuedMedia = queueUploadFiles(files, `scan-${crypto.randomUUID()}`, captureIntent === "scan-invoice" ? "invoice-scan" : "receipt-scan");
+    onSaveScans(files
       .map((file, index) => createTemporaryScan({ intent: captureIntent, fileName: file.name, mimeType: file.type, byteSize: file.size }, queuedMedia[index].id))
-      .filter((scan): scan is TemporaryScan => Boolean(scan));
-    onSaveScans(nextScans);
-    onQueueUploads(queuedMedia, scanFiles);
-    event.currentTarget.reset();
-    setScanFiles([]);
-    setScanSavedMessage(t("scan.savedMessage", { count: nextScans.length }));
+      .filter((scan): scan is TemporaryScan => Boolean(scan)));
+    onQueueUploads(queuedMedia, files);
   };
 
-  return { scanFiles, setScanFiles, scanError, setScanError, scanSavedMessage, handleScanSubmit };
+  return { scanError, addScans };
 }
 
 function CaptureStartPanel({
@@ -4095,7 +4086,9 @@ function CapturePage({
   onSaveRecord,
   onUndoSave,
   onSaveDraft,
+  meals,
   onSaveMeal,
+  onDeleteMeal,
   scans,
   onSaveScans,
   onUpdateScan,
@@ -4118,7 +4111,9 @@ function CapturePage({
   onSaveRecord: (draft: TransactionDraft, extraAccounts?: LocalAccount[]) => string | null;
   onUndoSave: (draftIds: string[]) => void;
   onSaveDraft: (draft: TransactionDraft) => void;
+  meals: MealEntry[];
   onSaveMeal: (meal: MealEntry) => void;
+  onDeleteMeal: (meal: MealEntry) => void;
   scans: TemporaryScan[];
   onSaveScans: (scans: TemporaryScan[]) => void;
   onUpdateScan: (scan: TemporaryScan) => void;
@@ -4155,9 +4150,7 @@ function CapturePage({
   const [quickSourceError, setQuickSourceError] = useState("");
   const [savedMessage, setSavedMessage] = useState("");
   const [captureIntent, setCaptureIntent] = useState<CaptureIntent>("manual-ledger");
-  const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
   const [attachmentError, setAttachmentError] = useState("");
-  const [attachmentSavedMessage, setAttachmentSavedMessage] = useState("");
   const {
     mealOccurredAt,
     setMealOccurredAt,
@@ -4171,38 +4164,31 @@ function CapturePage({
     cameraError,
     cameraVideoRef,
     appendMealPhotos,
+    removeMealPhoto,
     stopCamera,
     openCamera,
     captureCameraPhoto,
     handleMealSubmit,
   } = useMealCapture(onSaveMeal, onQueueUploads);
-  const {
-    scanFiles,
-    setScanFiles,
-    scanError,
-    setScanError,
-    scanSavedMessage,
-    handleScanSubmit,
-  } = useScanCapture(captureIntent, onSaveScans, onQueueUploads);
+  const { scanError, addScans } = useScanCapture(captureIntent, onSaveScans, onQueueUploads);
+  // The receipt being typed in by hand, shown above the form until it is saved.
+  const [referenceScanId, setReferenceScanId] = useState<string | null>(null);
+  const referenceScan = scans.find((scan) => scan.id === referenceScanId && (scan.state === "temporary" || scan.state === "retained")) ?? null;
+  const removeScan = (scan: TemporaryScan) => {
+    onUpdateScan(discardTemporaryScan(scan));
+    onClearUploads(uploadQueue.filter((item) => item.id === scan.id && item.status !== "uploaded").map((item) => item.id));
+  };
   const hasUnsavedChanges = JSON.stringify(form) !== JSON.stringify(cleanForm);
 
-  const handleAttachmentSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const addAttachments = (files: File[]) => {
     setAttachmentError("");
-    setAttachmentSavedMessage("");
-    if (attachmentFiles.length === 0) {
-      setAttachmentError(t("attach.needPhoto"));
-      return;
-    }
-    const mediaValidation = validateMediaBatch(attachmentFiles);
+    if (files.length === 0) return;
+    const mediaValidation = validateMediaBatch(files);
     if (!mediaValidation.ok) {
       setAttachmentError(mediaValidation.error ?? t("attach.overLimit"));
       return;
     }
-    const queuedMedia = queueUploadFiles(attachmentFiles, `attachment-${crypto.randomUUID()}`, "attachment");
-    onQueueUploads(queuedMedia, attachmentFiles);
-    setAttachmentFiles([]);
-    setAttachmentSavedMessage(t("attach.saved", { count: queuedMedia.length }));
+    onQueueUploads(queueUploadFiles(files, `attachment-${crypto.randomUUID()}`, "attachment"), files);
   };
 
   useEffect(() => {
@@ -4436,6 +4422,10 @@ function CapturePage({
       periodStart: "",
       periodEnd: "",
     };
+    // A temporary receipt has done its job once its record is in the ledger; one
+    // the user chose to keep stays.
+    if (referenceScan?.state === "temporary") removeScan(referenceScan);
+    setReferenceScanId(null);
     setSavedMessage(t("ledger.savedMessage"));
     setForm(nextCleanForm);
     setCleanForm(nextCleanForm);
@@ -4624,6 +4614,7 @@ function CapturePage({
         actionIcons={actionIcons}
         onSelectIntent={setCaptureIntent}
       />
+      {captureIntent === "manual-ledger" && referenceScan ? <ReferencePhoto scan={referenceScan} url={mediaPreviewUrls[referenceScan.id]} onClose={() => setReferenceScanId(null)} /> : null}
       <CaptureIntentPanel
         captureIntent={captureIntent}
         manualLedgerProps={manualLedgerProps}
@@ -4636,10 +4627,13 @@ function CapturePage({
           isCameraOpen,
           cameraError,
           cameraVideoRef,
-          uploadQueue,
+          meals,
+          previewUrls: mediaPreviewUrls,
           onMealTimeChange: (value) => { setMealOccurredAt(value); setMealError(""); },
           onMealNoteChange: setMealNote,
           onAppendPhotos: appendMealPhotos,
+          onRemovePhoto: removeMealPhoto,
+          onDeleteMeal,
           onOpenCamera: openCamera,
           onCapturePhoto: captureCameraPhoto,
           onStopCamera: stopCamera,
@@ -4647,26 +4641,26 @@ function CapturePage({
         }}
         scanProps={{
           captureIntent: captureIntent === "scan-invoice" || captureIntent === "scan-receipt" ? captureIntent : "scan-receipt",
-          scanFiles,
           scanError,
-          scanSavedMessage,
           scans,
           uploadQueue,
-          mediaPreviewUrls,
-          onScanFilesChange: (files) => { setScanFiles(files); setScanError(""); },
-          onSubmit: handleScanSubmit,
-           onUpdateScan,
-           onClearUploads,
-         }}
+          previewUrls: mediaPreviewUrls,
+          onAddScans: addScans,
+          onRecordFromScan: (scan) => {
+            setReferenceScanId(scan.id);
+            setSavedMessage("");
+            setCaptureIntent("manual-ledger");
+          },
+          onUpdateScan,
+          onRemoveScan: removeScan,
+        }}
         attachmentProps={{
-          attachmentFiles,
           attachmentError,
-          attachmentSavedMessage,
           uploadQueue,
-           onFilesChange: (files) => { setAttachmentFiles(files); setAttachmentError(""); setAttachmentSavedMessage(""); },
-           onSubmit: handleAttachmentSubmit,
-           onClearUploads,
-         }}
+          previewUrls: mediaPreviewUrls,
+          onAddPhotos: addAttachments,
+          onClearUploads,
+        }}
         aiProps={{
           accounts,
           categories: aiCategories,
@@ -4715,96 +4709,6 @@ function CaptureIntentPanel({ captureIntent, manualLedgerProps, mealProps, scanP
     return <ScanCapturePanel {...scanProps} />;
   }
   return <AttachmentCapturePanel {...attachmentProps} />;
-}
-
-function MealCaptureForm({
-  mealOccurredAt,
-  mealNote,
-  mealPhotoFiles,
-  mealError,
-  mealSavedMessage,
-  isCameraOpen,
-  cameraError,
-  cameraVideoRef,
-  uploadQueue,
-  onMealTimeChange,
-  onMealNoteChange,
-  onAppendPhotos,
-  onOpenCamera,
-  onCapturePhoto,
-  onStopCamera,
-  onSubmit,
-}: Readonly<{
-  mealOccurredAt: string;
-  mealNote: string;
-  mealPhotoFiles: File[];
-  mealError: string;
-  mealSavedMessage: string;
-  isCameraOpen: boolean;
-  cameraError: string;
-  cameraVideoRef: React.RefObject<HTMLVideoElement>;
-  uploadQueue: UploadQueueItem[];
-  onMealTimeChange: (value: string) => void;
-  onMealNoteChange: (value: string) => void;
-   onAppendPhotos: (files: PhotoInput) => void;
-  onOpenCamera: () => Promise<void>;
-  onCapturePhoto: () => void;
-  onStopCamera: () => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-}>) {
-  const { t } = useI18n();
-  return (
-    <form className="meal-form" onSubmit={onSubmit}>
-      <label>
-        <span>{t("meal.time")}</span>
-        <input required type="datetime-local" value={mealOccurredAt} onChange={(event) => onMealTimeChange(event.target.value)} />
-      </label>
-      <label>
-        <span>{t("meal.note")}</span>
-        <textarea value={mealNote} onChange={(event) => onMealNoteChange(event.target.value)} placeholder={t("meal.optionalPlaceholder")} />
-      </label>
-      <MealPhotoPicker onOpenCamera={onOpenCamera} onAppendPhotos={onAppendPhotos} />
-      {isCameraOpen ? <MealCameraDialog cameraVideoRef={cameraVideoRef} onCapturePhoto={onCapturePhoto} onStopCamera={onStopCamera} /> : null}
-      {cameraError ? <p className="quick-account-error" role="alert">{cameraError}</p> : null}
-      {mealPhotoFiles.length > 0 ? <p className="field-help">{t("meal.photosReady", { count: mealPhotoFiles.length })}</p> : null}
-      <button className="primary-action align-start" type="submit">{t("meal.save")}</button>
-      {mealError ? <p className="quick-account-error" role="alert">{mealError}</p> : null}
-      {mealSavedMessage ? <p className="auth-message" aria-live="polite">{mealSavedMessage}</p> : null}
-      {uploadQueue.length > 0 ? <p className="field-help">{t("meal.queueCount", { count: uploadQueue.length })}</p> : null}
-    </form>
-  );
-}
-
-function MealPhotoPicker({ onOpenCamera, onAppendPhotos }: Readonly<{ onOpenCamera: () => Promise<void>; onAppendPhotos: (files: PhotoInput) => void }>) {
-  const { t } = useI18n();
-  return (
-    <div className="meal-photo-picker">
-      <span className="meal-field-label">{t("meal.photos")}</span>
-      <div className="meal-photo-actions">
-        <button className="meal-file-action" type="button" onClick={() => { onOpenCamera().catch(() => undefined); }}><Camera size={18} aria-hidden="true" /><span>{t("meal.takePhoto")}</span></button>
-        <label className="meal-file-action" htmlFor="meal-photos"><ImagePlus size={18} aria-hidden="true" /><span>{t("meal.choosePhoto")}</span><input id="meal-photos" aria-label={t("meal.photos")} accept="image/*" multiple type="file" onChange={(event) => onAppendPhotos(event.target.files)} /></label>
-      </div>
-    </div>
-  );
-}
-
-function MealCameraDialog({ cameraVideoRef, onCapturePhoto, onStopCamera }: Readonly<{ cameraVideoRef: React.RefObject<HTMLVideoElement>; onCapturePhoto: () => void; onStopCamera: () => void }>) {
-  const { t } = useI18n();
-  return (
-    <dialog className="camera-capture-dialog" aria-label={t("meal.dialogTitle")} open>
-      <video className="camera-preview" ref={cameraVideoRef} autoPlay playsInline muted aria-label={t("meal.cameraAria")} />
-      <div className="camera-capture-actions"><button className="primary-action" type="button" onClick={onCapturePhoto}>{t("meal.takePhoto")}</button><button className="secondary-action" type="button" onClick={onStopCamera}>{t("common.cancel")}</button></div>
-    </dialog>
-  );
-}
-
-function MealCapturePanel(props: Readonly<React.ComponentProps<typeof MealCaptureForm>>) {
-  const { t } = useI18n();
-  return (
-    <Panel key="record-meal" title={t("meal.panelTitle")} eyebrow={t("meal.panelEyebrow")}>
-      <MealCaptureForm {...props} />
-    </Panel>
-  );
 }
 
 function TransferFields({
@@ -4872,178 +4776,6 @@ function FeeFields({
 function FeeAccountField({ form, accounts, quickAccountField, quickAccountProps, onBeginQuickAccountSetup, onSelectFeeAccount }: Readonly<{ form: DraftForm; accounts: LocalAccount[]; quickAccountField: QuickAccountField | null; quickAccountProps: React.ComponentProps<typeof QuickAccountSetup>; onBeginQuickAccountSetup: (field: QuickAccountField) => void; onSelectFeeAccount: (name: string) => void }>) {
   const { t } = useI18n();
   return <div className="form-field"><label htmlFor="entry-fee-account"><span>{t("field.feeAccount")}</span></label><div className="field-control-row"><select id="entry-fee-account" value={form.feeAccount} onChange={(event) => onSelectFeeAccount(event.target.value)}><option value="">{t("capture.selectFeeAccount")}</option>{accounts.map((account) => <option key={account.id} value={account.name}>{account.name} ({account.currency})</option>)}</select><button className="icon-button" type="button" aria-label={t("capture.addFeeAccount")} title={t("capture.addFeeAccount")} onClick={() => onBeginQuickAccountSetup("feeAccount")}><Plus size={18} aria-hidden="true" /></button></div>{quickAccountField === "feeAccount" ? <QuickAccountSetup {...quickAccountProps} /> : null}</div>;
-}
-
-function ScanCapturePanel({
-  captureIntent,
-  scanFiles,
-  scanError,
-  scanSavedMessage,
-  scans,
-  uploadQueue,
-  mediaPreviewUrls,
-  onScanFilesChange,
-  onSubmit,
-  onUpdateScan,
-  onClearUploads,
-}: Readonly<{
-  captureIntent: "scan-invoice" | "scan-receipt";
-  scanFiles: File[];
-  scanError: string;
-  scanSavedMessage: string;
-  scans: TemporaryScan[];
-  uploadQueue: UploadQueueItem[];
-  mediaPreviewUrls: Record<string, string>;
-  onScanFilesChange: (files: File[]) => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onUpdateScan: (scan: TemporaryScan) => void;
-  onClearUploads: (ids: string[]) => void;
-}>) {
-  const scanKind = captureIntent === "scan-invoice" ? "invoice-scan" : "receipt-scan";
-  const scanQueue = uploadQueue.filter((item) => item.kind === scanKind);
-  const queuedScanCount = scanQueue.filter((item) => item.status !== "uploaded" && item.bytesStatus !== "metadata-only").length;
-  const unavailableScanCount = scanQueue.filter((item) => item.status !== "uploaded" && item.bytesStatus === "metadata-only").length;
-
-  const removeScan = (scan: TemporaryScan) => {
-    onUpdateScan(discardTemporaryScan(scan));
-    const media = scanQueue.find((item) => item.id === scan.id);
-    if (media && media.status !== "uploaded") onClearUploads([media.id]);
-  };
-
-  const { t } = useI18n();
-  return (
-    <Panel key={captureIntent} title={captureIntentLabel(captureIntent)} eyebrow={t("scan.temporarySource")}>
-      <form className="meal-form" onSubmit={onSubmit}>
-        <label>
-          <span>{t("scan.images")}</span>
-          <input accept="image/*" multiple type="file" onChange={(event) => onScanFilesChange(Array.from(event.target.files ?? []))} />
-        </label>
-        {scanFiles.length > 0 ? <p className="field-help">{t("scan.selectedCount", { count: scanFiles.length })}</p> : null}
-        <div className="capture-actions">
-          <button className="primary-action" type="submit" disabled={scanFiles.length === 0}>{t("scan.keepDraft")}</button>
-          {scanFiles.length > 0 ? <button className="quiet-action" type="button" onClick={(event) => { event.currentTarget.form?.reset(); onScanFilesChange([]); }}>{t("scan.clearSelected")}</button> : null}
-        </div>
-        {scanError ? <p className="quick-account-error" role="alert">{scanError}</p> : null}
-        {scanSavedMessage ? <p className="auth-message" aria-live="polite">{scanSavedMessage}</p> : null}
-        {queuedScanCount > 0 ? <p className="field-help">{t("scan.queueCount", { count: queuedScanCount })}</p> : null}
-        {unavailableScanCount > 0 ? <p className="field-help">{t("scan.needsReselect", { count: unavailableScanCount })}</p> : null}
-      </form>
-      <div className="source-list" aria-label={t("scan.tempListAria")}>
-        {scans.filter((scan) => scan.intent === captureIntent && ["temporary", "retained"].includes(scan.state)).map((scan) => {
-          const media = scanQueue.find((item) => item.id === scan.id);
-          const previewUrl = mediaPreviewUrls[scan.id];
-          const storageStatus = scanStorageStatus(media);
-
-          return (
-            <article className="source-list-row" key={scan.id}>
-              <div className="source-preview-frame">
-                {previewUrl
-                  ? <img src={previewUrl} alt={t("scan.previewAlt", { name: scan.fileName })} />
-                  : <span>{t("scan.noPreview")}</span>}
-              </div>
-              <div className="source-list-copy">
-                <strong>{scan.fileName}</strong>
-                <small>{scan.state === "temporary" ? t("scan.tempStatus") : t("scan.retainedStatus")}</small>
-                <small>{storageStatus}</small>
-              </div>
-              {scan.state === "temporary" ? (
-                <div className="source-list-actions">
-                  <button className="quiet-action" type="button" onClick={() => onUpdateScan(retainTemporaryScan(scan))}>{t("scan.keepSource")}</button>
-                  <button className="quiet-action" type="button" onClick={() => removeScan(scan)}>{t("scan.discard")}</button>
-                </div>
-              ) : <button className="quiet-action source-remove-action" type="button" onClick={() => removeScan(scan)}>{t("scan.removeSource")}</button>}
-            </article>
-          );
-        })}
-      </div>
-    </Panel>
-  );
-}
-
-function scanStorageStatus(media?: UploadQueueItem): string {
-  if (media?.status === "uploaded") return t("scan.uploadedCloud");
-  if (!media || media.bytesStatus === "metadata-only") return t("scan.reselectOriginal");
-  return t("scan.storedOnDevice");
-}
-
-type AttachmentQueueSummary = {
-  synced: number;
-  metadataPending: number;
-  failed: number;
-  needsReselect: number;
-  local: number;
-  pendingIds: string[];
-};
-
-function summarizeAttachmentQueue(queue: UploadQueueItem[]): AttachmentQueueSummary {
-  const summary: AttachmentQueueSummary = {
-    synced: 0,
-    metadataPending: 0,
-    failed: 0,
-    needsReselect: 0,
-    local: 0,
-    pendingIds: [],
-  };
-  for (const item of queue) {
-    if (item.status !== "uploaded") summary.pendingIds.push(item.id);
-    if (item.status === "uploaded" && item.metadataStatus === "synced") summary.synced += 1;
-    else if (item.status === "uploaded") summary.metadataPending += 1;
-    else if (item.status === "failed") summary.failed += 1;
-    else if (item.bytesStatus === "metadata-only") summary.needsReselect += 1;
-    else summary.local += 1;
-  }
-  return summary;
-}
-
-function AttachmentUploadSummary({ queue, onClearUploads }: Readonly<{
-  queue: UploadQueueItem[];
-  onClearUploads: (ids: string[]) => void;
-}>) {
-  const { t } = useI18n();
-  if (queue.length === 0) return null;
-  const summary = summarizeAttachmentQueue(queue);
-  return (
-    <div className="field-help upload-queue-summary" aria-live="polite">
-      {summary.synced > 0 ? <p>{t("attach.synced", { count: summary.synced })}</p> : null}
-      {summary.metadataPending > 0 ? <p>{t("attach.metadataPending", { count: summary.metadataPending })}</p> : null}
-      {summary.failed > 0 ? <p>{t("attach.failed", { count: summary.failed })}</p> : null}
-      {summary.needsReselect > 0 ? <p>{t("attach.needsReselect", { count: summary.needsReselect })}</p> : null}
-      {summary.local > 0 ? <p>{t("attach.local", { count: summary.local })}</p> : null}
-      {summary.pendingIds.length > 0 ? <button className="quiet-action" type="button" onClick={() => onClearUploads(summary.pendingIds)}>{t("attach.clearPending")}</button> : null}
-    </div>
-  );
-}
-
-function AttachmentCapturePanel({ attachmentFiles, attachmentError, attachmentSavedMessage, uploadQueue, onFilesChange, onSubmit, onClearUploads }: Readonly<{
-  attachmentFiles: File[];
-  attachmentError: string;
-  attachmentSavedMessage: string;
-  uploadQueue: UploadQueueItem[];
-  onFilesChange: (files: File[]) => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onClearUploads: (ids: string[]) => void;
-}>) {
-  const attachmentQueue = uploadQueue.filter((item) => item.kind === "attachment");
-
-  const { t } = useI18n();
-  return (
-    <Panel key="attach-photo" title={t("attach.panelTitle")} eyebrow={t("attach.eyebrow")}>
-      <form className="meal-form" onSubmit={onSubmit}>
-        <label>
-          <span>{t("attach.photoLabel")}</span>
-          <input aria-label={t("attach.photoAria")} accept="image/*" multiple type="file" onChange={(event) => onFilesChange(Array.from(event.target.files ?? []))} />
-        </label>
-        {attachmentFiles.length > 0 ? <p className="field-help">{t("attach.ready", { count: attachmentFiles.length })}</p> : null}
-        <div className="capture-actions">
-          <button className="primary-action" type="submit" disabled={attachmentFiles.length === 0}>{t("attach.keep")}</button>
-          {attachmentFiles.length > 0 ? <button className="quiet-action" type="button" onClick={() => onFilesChange([])}>{t("attach.clearSelected")}</button> : null}
-        </div>
-        {attachmentError ? <p className="quick-account-error" role="alert">{attachmentError}</p> : null}
-        {attachmentSavedMessage ? <p className="auth-message" aria-live="polite">{attachmentSavedMessage}</p> : null}
-        <AttachmentUploadSummary queue={attachmentQueue} onClearUploads={onClearUploads} />
-      </form>
-    </Panel>
-  );
 }
 
 function SavedRecordPanel({ recordCount, navigate }: Readonly<{ recordCount: number; navigate: (item: NavItem) => void }>) {
@@ -5231,6 +4963,22 @@ type SettingsPageProps = AccountPageProps & {
 
 type SettingsSection = "account" | "data" | "categories" | "preferences";
 
+const THEME_OPTIONS: Array<{ value: ThemeMode; labelKey: string }> = [
+  { value: "dark", labelKey: "settings.themeDark" },
+  { value: "light", labelKey: "settings.themeLight" },
+  { value: "system", labelKey: "settings.themeSystem" },
+];
+
+const DELETE_ACTION_OPTIONS: Array<{ value: DeleteAction; labelKey: string; hintKey: string }> = [
+  { value: "void", labelKey: "settings.deleteVoid", hintKey: "settings.deleteVoidHint" },
+  { value: "hard-delete", labelKey: "settings.deleteHard", hintKey: "settings.deleteHardHint" },
+];
+
+const NEGATIVE_BALANCE_OPTIONS: Array<{ value: NegativeBalancePolicy; labelKey: string; hintKey: string }> = [
+  { value: "allow", labelKey: "settings.negativeAllow", hintKey: "settings.negativeAllowHint" },
+  { value: "reject", labelKey: "settings.negativeReject", hintKey: "settings.negativeRejectHint" },
+];
+
 function SettingsPage({
   accounts,
   records,
@@ -5346,22 +5094,6 @@ function SettingsPage({
     </section>
   );
 }
-
-const THEME_OPTIONS: Array<{ value: ThemeMode; labelKey: string }> = [
-  { value: "dark", labelKey: "settings.themeDark" },
-  { value: "light", labelKey: "settings.themeLight" },
-  { value: "system", labelKey: "settings.themeSystem" },
-];
-
-const DELETE_ACTION_OPTIONS: Array<{ value: DeleteAction; labelKey: string; hintKey: string }> = [
-  { value: "void", labelKey: "settings.deleteVoid", hintKey: "settings.deleteVoidHint" },
-  { value: "hard-delete", labelKey: "settings.deleteHard", hintKey: "settings.deleteHardHint" },
-];
-
-const NEGATIVE_BALANCE_OPTIONS: Array<{ value: NegativeBalancePolicy; labelKey: string; hintKey: string }> = [
-  { value: "allow", labelKey: "settings.negativeAllow", hintKey: "settings.negativeAllowHint" },
-  { value: "reject", labelKey: "settings.negativeReject", hintKey: "settings.negativeRejectHint" },
-];
 
 type ChoiceOption<Value extends string> = { value: Value; labelKey: string; hintKey?: string };
 
