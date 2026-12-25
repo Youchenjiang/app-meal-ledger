@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, Dispatch, FormEvent, ReactNode, SetStateAction } from "react";
 import {
   AlertCircle,
@@ -43,7 +43,7 @@ import { t } from "./i18n";
 import { useI18n } from "./i18n/react";
 import { createLocalAccount, type LocalAccount } from "./manualLedger/accounts";
 import { readDeleteAction, writeDeleteAction, type DeleteAction } from "./manualLedger/deletePolicy";
-import { negativeBalanceRejectionReason, readNegativeBalancePolicy, writeNegativeBalancePolicy, type NegativeBalancePolicy } from "./manualLedger/negativeBalance";
+import { belowZeroReason, negativeBalanceRejectionReason, readNegativeBalancePolicy, writeNegativeBalancePolicy, type NegativeBalancePolicy } from "./manualLedger/negativeBalance";
 import { calculateAccountBalances, formatAccountBalance } from "./manualLedger/balances";
 import { formatAmountString } from "./manualLedger/money";
 import { calculateAccountReports, type AccountReport } from "./manualLedger/reports";
@@ -1791,7 +1791,7 @@ function renderRoute({
           onUpdateRecord={(id, patch) => {
             const record = records.find((item) => item.id === id);
             if (!record || record.recordState === "voided") {
-              return;
+              return null;
             }
 
             const now = new Date().toISOString();
@@ -1806,8 +1806,12 @@ function renderRoute({
                 : []),
             ];
             const updated = new Map(results.map((result) => [result.record.id, result.record]));
-            setRecords((current) => current.map((item) => updated.get(item.id) ?? item));
+            const applied = (current: LocalLedgerRecord[]) => current.map((item) => updated.get(item.id) ?? item);
+            const reason = negativeBalancePolicy === "reject" ? belowZeroReason(accounts, records, applied(records)) : null;
+            if (reason) return reason;
+            setRecords(applied);
             setAuditEvents((current) => [...current, ...results.map((result) => result.auditEvent)]);
+            return null;
           }}
           onConvertUnresolved={(id, fields) => {
             const record = records.find((item) => item.id === id);
@@ -2327,7 +2331,8 @@ function LedgerPage({
   onDiscardDraft: (id: string) => void;
   onEditDraft: (draft: TransactionDraft) => void;
   onConfirmDraft: (draft: TransactionDraft) => boolean;
-  onUpdateRecord: (id: string, patch: Partial<EditableRecordFields>) => void;
+  // Returns why the change cannot be saved, or null once it is.
+  onUpdateRecord: (id: string, patch: Partial<EditableRecordFields>) => string | null;
   onConvertUnresolved: (id: string, fields: UnresolvedExpenseConversion) => boolean;
   onDeleteRecord: (id: string) => void;
   deleteAction: DeleteAction;
@@ -2371,7 +2376,11 @@ function LedgerPage({
               setDeleteConfirmRecordId(editingRecord.id);
             }}
             onCancel={() => setEditingRecordId(null)}
-            onSave={(patch) => { onUpdateRecord(editingRecord.id, patch); setEditingRecordId(null); }}
+            onSave={(patch) => {
+              const reason = onUpdateRecord(editingRecord.id, patch);
+              if (reason === null) setEditingRecordId(null);
+              return reason;
+            }}
             onCompleteDetails={() => {
               setEditingRecordId(null);
               setEditingUnresolvedId(editingRecord.id);
@@ -2723,7 +2732,7 @@ function RecordEditor({
   categories: readonly string[];
   deleteLabel: string;
   onDelete: () => void;
-  onSave: (patch: Partial<EditableRecordFields>) => void;
+  onSave: (patch: Partial<EditableRecordFields>) => string | null;
   onCancel: () => void;
   onCompleteDetails?: () => void;
   onUpdate?: (patch: Partial<EditableRecordFields>) => void;
@@ -2736,6 +2745,7 @@ function RecordEditor({
   const [note, setNote] = useState(record.note);
   const [localDate, setLocalDate] = useState(record.localDate);
   const [accountId, setAccountId] = useState(record.accountId);
+  const [problem, setProblem] = useState<string | null>(null);
   const [recurrenceChoice, setRecurrenceChoice] = useState<RecurrenceChoice>(record.recurrenceChoice);
   const [recurrenceAmountMode, setRecurrenceAmountMode] = useState<RecurrenceAmountMode>(record.recurrenceAmountMode);
   const { t } = useI18n();
@@ -2786,7 +2796,7 @@ function RecordEditor({
         // back to current-cycle-only turns the recurrence off again.
         patch.recurrenceStatus = recurrenceChoice === "current-cycle-only" ? "inactive" : "active";
       }
-      onSave(patch);
+      setProblem(onSave(patch));
     }}>
       <div className="record-editor-fields">
       <label className="full-span">
@@ -2946,6 +2956,7 @@ function RecordEditor({
       ) : null}
       </div>
       <div className="record-editor-footer full-span">
+        {problem ? <p className="form-error" role="alert">{problem}</p> : null}
         <div className="record-editor-actions">
           <button className="primary-action" type="submit">{t("ledger.saveChanges")}</button>
           <button className="quiet-action" type="button" onClick={onCancel}>{t("ledger.cancel")}</button>
@@ -5246,17 +5257,17 @@ function SettingsPage({
         <section className="settings-preferences-block" aria-labelledby="preferences-theme-title">
           <p className="eyebrow">{t("settings.appearanceEyebrow")}</p>
           <h2 id="preferences-theme-title">{t("settings.themeTitle")}</h2>
-          <ThemeControl value={themeMode} onChange={onThemeModeChange} />
+          <ChoiceGroup name="theme" legend={t("settings.themeLegend")} options={THEME_OPTIONS} value={themeMode} onChange={onThemeModeChange} />
         </section>
         <section className="settings-preferences-block" aria-labelledby="preferences-delete-title">
           <p className="eyebrow">{t("settings.ledgerEyebrow")}</p>
           <h2 id="preferences-delete-title">{t("settings.deleteBehaviorTitle")}</h2>
-          <DeleteActionControl value={deleteAction} onChange={onDeleteActionChange} />
+          <ChoiceGroup name="delete-action" legend={t("settings.deleteActionLegend")} options={DELETE_ACTION_OPTIONS} value={deleteAction} onChange={onDeleteActionChange} />
         </section>
         <section className="settings-preferences-block" aria-labelledby="preferences-negative-title">
           <p className="eyebrow">{t("settings.accountingEyebrow")}</p>
           <h2 id="preferences-negative-title">{t("settings.negativePolicyTitle")}</h2>
-          <NegativeBalancePolicyControl value={negativeBalancePolicy} onChange={onNegativeBalancePolicyChange} />
+          <ChoiceGroup name="negative-balance" legend={t("settings.negativeLegend")} options={NEGATIVE_BALANCE_OPTIONS} value={negativeBalancePolicy} onChange={onNegativeBalancePolicyChange} />
         </section>
         <section className="settings-preferences-block" aria-labelledby="preferences-localization-title">
           <h2 id="preferences-localization-title">{t("settings.localeTitle")}</h2>
@@ -5265,13 +5276,19 @@ function SettingsPage({
         <section className="settings-preferences-block" aria-labelledby="preferences-ai-title">
           <p className="eyebrow">{t("settings.voiceEyebrow")}</p>
           <h2 id="preferences-ai-title">{t("settings.aiPreferenceTitle")}</h2>
-          <EntityPolicyRow
-            label={t("settings.entityAccount")}
+          <ChoiceGroup
+            name="entity-account"
+            legend={t("settings.entityAccount")}
+            showLegend
+            options={ENTITY_POLICY_OPTIONS}
             value={entityPolicy.account}
             onChange={(value) => onEntityPolicyChange({ ...entityPolicy, account: value })}
           />
-          <EntityPolicyRow
-            label={t("settings.entityCategory")}
+          <ChoiceGroup
+            name="entity-category"
+            legend={t("settings.entityCategory")}
+            showLegend
+            options={ENTITY_POLICY_OPTIONS}
             value={entityPolicy.category}
             onChange={(value) => onEntityPolicyChange({ ...entityPolicy, category: value })}
           />
@@ -5334,73 +5351,57 @@ const NEGATIVE_BALANCE_OPTIONS: Array<{ value: NegativeBalancePolicy; labelKey: 
   { value: "reject", labelKey: "settings.negativeReject", hintKey: "settings.negativeRejectHint" },
 ];
 
-function NegativeBalancePolicyControl({ value, onChange }: Readonly<{ value: NegativeBalancePolicy; onChange: (policy: NegativeBalancePolicy) => void }>) {
+type ChoiceOption<Value extends string> = { value: Value; labelKey: string; hintKey?: string };
+
+/**
+ * One setting with its choices. What a choice does is written under it: a hover
+ * title is out of reach on a phone, and 作廢 against 真正刪除 is not something
+ * to find out by trying.
+ */
+function ChoiceGroup<Value extends string>({ name, legend, showLegend = false, options, value, onChange }: Readonly<{
+  name: string;
+  legend: string;
+  // Only needed when one heading covers several groups.
+  showLegend?: boolean;
+  options: ReadonlyArray<ChoiceOption<Value>>;
+  value: Value;
+  onChange: (value: Value) => void;
+}>) {
   const { t } = useI18n();
+  const id = useId();
   return (
-    <fieldset className="entity-policy-row">
-      <legend>{t("settings.negativeLegend")}</legend>
-      {NEGATIVE_BALANCE_OPTIONS.map((option) => (
-        <label key={option.value} className="entity-policy-option" title={t(option.hintKey)}>
-          <input type="radio" name="negative-balance" value={option.value} checked={value === option.value} onChange={() => onChange(option.value)} />
-          <span>{t(option.labelKey)}</span>
+    <fieldset className={`choice-group ${options.some((option) => option.hintKey) ? "with-hints" : ""}`}>
+      <legend className={showLegend ? undefined : "visually-hidden"}>{legend}</legend>
+      {options.map((option) => (
+        <label key={option.value} className="choice-option">
+          <input
+            type="radio"
+            name={name}
+            value={option.value}
+            checked={value === option.value}
+            aria-labelledby={`${id}-${option.value}`}
+            aria-describedby={option.hintKey ? `${id}-${option.value}-hint` : undefined}
+            onChange={() => onChange(option.value)}
+          />
+          <span id={`${id}-${option.value}`}>{t(option.labelKey)}</span>
+          {option.hintKey ? <small id={`${id}-${option.value}-hint`}>{t(option.hintKey)}</small> : null}
         </label>
       ))}
     </fieldset>
   );
 }
 
-function DeleteActionControl({ value, onChange }: Readonly<{ value: DeleteAction; onChange: (action: DeleteAction) => void }>) {
-  const { t } = useI18n();
-  return (
-    <fieldset className="entity-policy-row">
-      <legend>{t("settings.deleteActionLegend")}</legend>
-      {DELETE_ACTION_OPTIONS.map((option) => (
-        <label key={option.value} className="entity-policy-option" title={t(option.hintKey)}>
-          <input type="radio" name="delete-action" value={option.value} checked={value === option.value} onChange={() => onChange(option.value)} />
-          <span>{t(option.labelKey)}</span>
-        </label>
-      ))}
-    </fieldset>
-  );
-}
-
-function ThemeControl({ value, onChange }: Readonly<{ value: ThemeMode; onChange: (mode: ThemeMode) => void }>) {
-  const { t } = useI18n();
-  return (
-    <fieldset className="entity-policy-row">
-      <legend className="visually-hidden">{t("settings.themeLegend")}</legend>
-      {THEME_OPTIONS.map((option) => (
-        <label key={option.value} className="entity-policy-option">
-          <input type="radio" name="theme" value={option.value} checked={value === option.value} onChange={() => onChange(option.value)} />
-          <span>{t(option.labelKey)}</span>
-        </label>
-      ))}
-    </fieldset>
-  );
-}
+const LOCALE_OPTIONS: Array<{ value: "zh-TW" | "en-US"; labelKey: string }> = [
+  { value: "zh-TW", labelKey: "settings.localeZhTW" },
+  { value: "en-US", labelKey: "settings.localeEnUS" },
+];
 
 // Language switcher for the 本地化 preferences block. Changing the locale
 // persists it, updates <html lang>, and re-renders every subscribed component
 // through the i18n context (see src/i18n).
 function LanguageControl() {
-  const { locale, setLocale } = useI18n();
-  return (
-    <fieldset className="entity-policy-row">
-      <legend className="visually-hidden">{t("settings.localeTitle")}</legend>
-      {["zh-TW", "en-US"].map((code) => (
-        <label key={code} className="entity-policy-option">
-          <input
-            type="radio"
-            name="locale"
-            value={code}
-            checked={locale === code}
-            onChange={() => setLocale(code as "zh-TW" | "en-US")}
-          />
-          <span>{code === "zh-TW" ? t("settings.localeZhTW") : t("settings.localeEnUS")}</span>
-        </label>
-      ))}
-    </fieldset>
-  );
+  const { t, locale, setLocale } = useI18n();
+  return <ChoiceGroup name="locale" legend={t("settings.localeTitle")} options={LOCALE_OPTIONS} value={locale === "en-US" ? "en-US" : "zh-TW"} onChange={setLocale} />;
 }
 
 function CategoriesPanel({ records, customCategories, setCustomCategories }: Readonly<{
@@ -5517,21 +5518,6 @@ const ENTITY_POLICY_OPTIONS: Array<{ value: AiEntityPolicyOption; labelKey: stri
   { value: "ask", labelKey: "settings.entityPolicyAsk", hintKey: "settings.entityPolicyAskHint" },
   { value: "auto", labelKey: "settings.entityPolicyAuto", hintKey: "settings.entityPolicyAutoHint" },
 ];
-
-function EntityPolicyRow({ label, value, onChange }: Readonly<{ label: string; value: AiEntityPolicyOption; onChange: (value: AiEntityPolicyOption) => void }>) {
-  const { t } = useI18n();
-  return (
-    <fieldset className="entity-policy-row">
-      <legend>{label}</legend>
-      {ENTITY_POLICY_OPTIONS.map((option) => (
-        <label key={option.value} className="entity-policy-option" title={t(option.hintKey)}>
-          <input type="radio" name={label} value={option.value} checked={value === option.value} onChange={() => onChange(option.value)} />
-          <span>{t(option.labelKey)}</span>
-        </label>
-      ))}
-    </fieldset>
-  );
-}
 
 function PasswordInput({ id, value, autoComplete, visible, onValueChange, onToggleVisible }: Readonly<{
   id: string;

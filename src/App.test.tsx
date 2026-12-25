@@ -1680,6 +1680,24 @@ describe("ledger days and filters", () => {
     expect(screen.queryByText(/不詳/)).not.toBeInTheDocument();
   });
 
+  test("the negative-balance setting also guards edits, and says why", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem("mealledger.settings.negative-balance-policy", "reject");
+    window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-wallet", name: "錢包", currency: "TWD" }]));
+    await seedLedger(user, [
+      seedRecord({ id: "pay", kind: "income", amount: "500", itemName: "薪水" }),
+      seedRecord({ id: "r1", amount: "100" }),
+    ]);
+
+    await user.click(within(screen.getByText("香蕉").closest("article") as HTMLElement).getByRole("button", { name: "編輯" }));
+    await user.clear(screen.getByLabelText("金額"));
+    await user.type(screen.getByLabelText("金額"), "900");
+    await user.click(screen.getByRole("button", { name: "儲存變更" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("「錢包」餘額將低於零");
+    expect(amounts()).toContain("TWD 100");
+  });
+
   test("voiding a transfer voids the fee written with it", async () => {
     const user = userEvent.setup();
     await seedLedger(user, [
