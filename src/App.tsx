@@ -1747,9 +1747,14 @@ function renderRoute({
       return;
     }
 
-    const result = voidOfficialRecord(record, new Date().toISOString());
-    setRecords((current) => current.map((item) => item.id === id ? result.record : item));
-    setAuditEvents((current) => [...current, result.auditEvent]);
+    // A transfer's fee was written with the transfer and goes with it, so the
+    // balance does not keep paying a fee for something that never happened.
+    const bundle = records.filter((item) => item.id === id || (item.linkedRecordId === id && item.recordState !== "voided"));
+    const now = new Date().toISOString();
+    const results = bundle.map((item) => voidOfficialRecord(item, now));
+    const voided = new Map(results.map((result) => [result.record.id, result.record]));
+    setRecords((current) => current.map((item) => voided.get(item.id) ?? item));
+    setAuditEvents((current) => [...current, ...results.map((result) => result.auditEvent)]);
   };
 
   switch (route) {

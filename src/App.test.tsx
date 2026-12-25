@@ -1680,6 +1680,19 @@ describe("ledger days and filters", () => {
     expect(screen.queryByText(/不詳/)).not.toBeInTheDocument();
   });
 
+  test("voiding a transfer voids the fee written with it", async () => {
+    const user = userEvent.setup();
+    await seedLedger(user, [
+      seedRecord({ id: "move", kind: "transfer", category: "", counterparty: "", itemName: "", transferAccountName: "銀行" }),
+      seedRecord({ id: "fee", amount: "15", itemName: "手續費", linkedRecordId: "move" }),
+    ]);
+
+    await user.click(within(screen.getByText("轉帳").closest("article") as HTMLElement).getByRole("button", { name: "編輯" }));
+    await user.click(screen.getByRole("button", { name: "作廢" }));
+    await user.click(screen.getByRole("button", { name: "確認" }));
+    expect(screen.getAllByText("已作廢")).toHaveLength(2);
+  });
+
   test("marks unsynced rows only when others are synced", async () => {
     const user = userEvent.setup();
     await seedLedger(user, [seedRecord({ id: "r1" }), seedRecord({ id: "r2", status: "synced", itemName: "蘋果" })]);
