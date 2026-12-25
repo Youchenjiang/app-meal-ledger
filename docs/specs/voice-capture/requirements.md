@@ -87,6 +87,10 @@ THE SYSTEM SHALL light up one field at a time in the fixed order
 `日期 → 類型 → 帳戶 → 類別 → 對象 → 品項 → 金額`, showing a per-field prompt
 (e.g. 請說金額) for the current field.
 
+WHEN the date, kind, or account step opens
+THE SYSTEM SHALL fill in today, 支出, and the account used last, for the user to
+confirm or replace.
+
 WHEN the user speaks the current field (browser speech recognition is
 available)
 THE SYSTEM SHALL transcribe it and, when AI is configured, normalize the

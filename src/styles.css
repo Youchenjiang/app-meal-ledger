@@ -721,7 +721,7 @@ a {
   outline: none;
 }
 
-.nav-item.active .nav-icon {
+.nav-item.active:not(.nav-create) .nav-icon {
   color: var(--brand-text);
 }
 

@@ -85,6 +85,7 @@ export function AiLedgerPanel(props: AiLedgerPanelProps) {
         <ModeBPanel
           accounts={accounts}
           categories={categories}
+          defaultAccount={props.defaultAccount}
           entityPolicy={entityPolicy}
           onResolveNewEntities={onResolveNewEntities}
           onSaveRecord={onSaveRecord}

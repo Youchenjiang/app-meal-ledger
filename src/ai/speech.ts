@@ -8,7 +8,8 @@ export type SpeechRecognitionLike = {
   // loaded the speech model / granted the microphone), so the UI can show a
   // honest "starting" state instead of pretending to listen immediately.
   onstart: (() => void) | null;
-  onresult: ((event: { results: ReadonlyArray<ReadonlyArray<{ transcript: string; isFinal?: boolean }>> }) => void) | null;
+  // isFinal sits on the result, not on the wordings inside it.
+  onresult: ((event: { results: ReadonlyArray<ReadonlyArray<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null;
   onend: (() => void) | null;
   // `error` is the engine's own code, such as "not-allowed" or "no-speech".
   onerror: ((event?: { error?: string }) => void) | null;

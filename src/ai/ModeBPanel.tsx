@@ -23,6 +23,8 @@ import { speechRecognition, type SpeechRecognitionLike } from "./speech";
 export type ModeBPanelProps = Readonly<{
   accounts: Array<{ name: string; currency: string }>;
   categories: string[];
+  // Filled in when the account step opens: the account used last.
+  defaultAccount?: string;
   entityPolicy?: AiEntityPolicy;
   // Creates the not-yet-existing accounts/categories the user mentioned
   // (ADR 0012), right before the confirmed write. Returns the created
@@ -131,7 +133,7 @@ function useModeBSpeech({
     recognition.onresult = (event) => {
       const last = event.results[event.results.length - 1];
       const text = last?.[0]?.transcript ?? "";
-      if (last?.[0]?.isFinal) {
+      if (last?.isFinal) {
         lastInterim = "";
         setLiveText("");
         applyTranscript(currentField, text);
@@ -194,6 +196,7 @@ function useModeBSpeech({
 function useModeBCapture({
   accounts,
   categories,
+  defaultAccount,
   entityPolicy,
   onResolveNewEntities,
   onSaveRecord,
@@ -201,14 +204,22 @@ function useModeBCapture({
 }: Readonly<{
   accounts: ModeBPanelProps["accounts"];
   categories: string[];
+  defaultAccount?: string;
   entityPolicy: AiEntityPolicy;
   onResolveNewEntities: ModeBPanelProps["onResolveNewEntities"];
   onSaveRecord: ModeBPanelProps["onSaveRecord"];
   onSaveDraft: ModeBPanelProps["onSaveDraft"];
 }>) {
+  // What most entries say for these fields. Filled in beforehand, so an
+  // ordinary expense of today is a tap per field instead of a sentence.
+  const usual = (field: ModeBField | undefined): string => {
+    if (field === "date") return localToday();
+    if (field === "kind") return t("kind.expense");
+    return field === "account" ? defaultAccount ?? "" : "";
+  };
   const [values, setValues] = useState<Partial<Record<ModeBField, string>>>({});
   const [step, setStep] = useState(0);
-  const [inputValue, setInputValue] = useState("");
+  const [inputValue, setInputValue] = useState(usual("date"));
   const [corrected, setCorrected] = useState<string | null>(null);
   const [error, setError] = useState("");
   // Which completion banner is showing after a confirmed write.
@@ -232,7 +243,7 @@ function useModeBCapture({
 
   const enterField = (index: number) => {
     setStep(index);
-    setInputValue(values[steps[index]] ?? "");
+    setInputValue(values[steps[index]] ?? usual(steps[index]));
     setCorrected(null);
     setError("");
   };
@@ -251,7 +262,7 @@ function useModeBCapture({
     // destination step and drops the category step); the counter advancing
     // by one still lands on the right next field.
     setStep((current) => current + 1);
-    setInputValue("");
+    setInputValue(usual(modeBStepsFor(nextValues.kind)[step + 1]));
     setCorrected(null);
     setError("");
   };
@@ -264,7 +275,7 @@ function useModeBCapture({
   const resetAll = () => {
     setValues({});
     setStep(0);
-    setInputValue("");
+    setInputValue(usual("date"));
     setCorrected(null);
     setError("");
     setDone("");
@@ -343,13 +354,14 @@ function useModeBCapture({
 export function ModeBPanel({
   accounts,
   categories,
+  defaultAccount,
   entityPolicy = DEFAULT_AI_ENTITY_POLICY,
   onResolveNewEntities,
   onSaveRecord,
   onSaveDraft,
 }: ModeBPanelProps) {
   const configured = isAiConfigured();
-  const capture = useModeBCapture({ accounts, categories, entityPolicy, onResolveNewEntities, onSaveRecord, onSaveDraft });
+  const capture = useModeBCapture({ accounts, categories, defaultAccount, entityPolicy, onResolveNewEntities, onSaveRecord, onSaveDraft });
   const speech = useModeBSpeech({
     configured,
     currentField: capture.currentField,

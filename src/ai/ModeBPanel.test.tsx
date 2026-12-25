@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import { localToday } from "../appShell/dates";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -35,7 +36,7 @@ class FakeRecognition implements SpeechRecognitionLike {
   onerror: SpeechRecognitionLike["onerror"] = null;
   start() {
     this.onstart?.();
-    this.onresult?.({ results: [[{ transcript: nextTranscript, isFinal: true }]] });
+    this.onresult?.({ results: [heard(nextTranscript, true)] });
     this.onend?.();
   }
   // skipcq: JS-0321, JS-0105 -- the fake has nothing to stop; the panel's
@@ -53,13 +54,47 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// A result as the browser delivers it: isFinal sits beside the wordings.
+function heard(transcript: string, isFinal: boolean) {
+  return Object.assign([{ transcript }], { isFinal });
+}
+
 describe("ModeBPanel", () => {
+  test("starts on what most entries say, so an ordinary one takes a tap per field", async () => {
+    const user = userEvent.setup();
+    renderPanel(<ModeBPanel accounts={accounts} categories={categories} defaultAccount="Daily wallet" onSaveRecord={vi.fn()} />);
+    const next = () => user.click(screen.getByRole("button", { name: /填入此欄/u }));
+
+    expect(screen.getByLabelText("日期")).toHaveValue(localToday());
+    await next();
+    expect(screen.getByLabelText("類型")).toHaveValue("支出");
+    await next();
+    expect(screen.getByLabelText("帳戶")).toHaveValue("Daily wallet");
+    await next();
+    // A category has no usual value; it is asked for.
+    expect(screen.getByLabelText("類別")).toHaveValue("");
+  });
+
+  test("asks where the money goes when the kind is said as 轉帳", async () => {
+    const user = userEvent.setup();
+    renderPanel(<ModeBPanel accounts={accounts} categories={categories} defaultAccount="Daily wallet" onSaveRecord={vi.fn()} />);
+    const next = () => user.click(screen.getByRole("button", { name: /填入此欄/u }));
+
+    await next();
+    await user.clear(screen.getByLabelText("類型"));
+    await user.type(screen.getByLabelText("類型"), "轉帳");
+    await next();
+    await next();
+    expect(screen.getByLabelText("轉帳目標")).toBeInTheDocument();
+  });
+
   test("walks the fields step by step and saves the assembled draft", async () => {
     const onSaveRecord = vi.fn((_draft: unknown, _extra?: unknown[]) => null);
     const user = userEvent.setup();
     renderPanel(<ModeBPanel accounts={accounts} categories={categories} onSaveRecord={onSaveRecord} />);
 
     const fill = async (label: string, value: string) => {
+      await user.clear(screen.getByLabelText(label));
       await user.type(screen.getByLabelText(label), value);
       await user.click(screen.getByRole("button", { name: /填入此欄/u }));
     };
@@ -139,7 +174,7 @@ describe("ModeBPanel", () => {
       start() {
         // One interim result, then the session ends without a final one.
         this.onstart?.();
-        this.onresult?.({ results: [[{ transcript: "昨天", isFinal: false }]] });
+        this.onresult?.({ results: [heard("昨天", false)] });
         this.onend?.();
         fired = true;
       }
@@ -196,9 +231,11 @@ describe("ModeBPanel", () => {
     renderPanel(<ModeBPanel accounts={accounts} categories={categories} onSaveRecord={vi.fn()} />);
 
     expect(screen.getByLabelText("日期")).toHaveAttribute("type", "date");
+    await user.clear(screen.getByLabelText("日期"));
     await user.type(screen.getByLabelText("日期"), "2026-07-25");
     await user.click(screen.getByRole("button", { name: /填入此欄/u }));
 
+    await user.clear(screen.getByLabelText("類型"));
     await user.type(screen.getByLabelText("類型"), "expense");
     expect(screen.getByLabelText("類型")).toHaveAttribute("type", "text");
   });
@@ -207,10 +244,13 @@ describe("ModeBPanel", () => {
     const user = userEvent.setup();
     renderPanel(<ModeBPanel accounts={accounts} categories={categories} onSaveRecord={vi.fn()} />);
 
+    await user.clear(screen.getByLabelText("日期"));
     await user.type(screen.getByLabelText("日期"), "2026-07-25");
     await user.click(screen.getByRole("button", { name: /填入此欄/u }));
+    await user.clear(screen.getByLabelText("類型"));
     await user.type(screen.getByLabelText("類型"), "transfer");
     await user.click(screen.getByRole("button", { name: /填入此欄/u }));
+    await user.clear(screen.getByLabelText("帳戶"));
     await user.type(screen.getByLabelText("帳戶"), "Daily wallet");
     await user.click(screen.getByRole("button", { name: /填入此欄/u }));
 
@@ -235,6 +275,7 @@ describe("ModeBPanel", () => {
     );
 
     const fill = async (label: string, value: string) => {
+      await user.clear(screen.getByLabelText(label));
       await user.type(screen.getByLabelText(label), value);
       await user.click(screen.getByRole("button", { name: /填入此欄/u }));
     };

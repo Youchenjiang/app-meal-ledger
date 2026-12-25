@@ -868,7 +868,7 @@ export const zhTW: Record<string, string> = {
   "ai.confirmWriteB": "✓ 確認寫入",
   "ai.saveDraftB": "存草稿",
   "ai.backToEdit": "回去修改",
-  "ai.modeBIntro": "欄位會一個一個亮起,念出內容填入;每一欄會先顯示 AI 校對結果,確認後才進下一欄。",
+  "ai.modeBIntro": "欄位會一個一個亮起，用說的或打字填入。先幫你填好的沒錯，就直接按「填入此欄」。",
 
   // --- mode B field labels & prompts ---
   "ai.field.date": "日期",

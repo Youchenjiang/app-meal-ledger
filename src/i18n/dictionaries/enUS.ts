@@ -867,7 +867,7 @@ export const enUS: Record<string, string> = {
   "ai.confirmWriteB": "✓ Confirm write",
   "ai.saveDraftB": "Save draft",
   "ai.backToEdit": "Back to edit",
-  "ai.modeBIntro": "Fields light up one at a time; say the content to fill each one. Each field shows the AI correction first, and you confirm before moving on.",
+  "ai.modeBIntro": "Fields light up one at a time. Say or type each one. If what is already filled in is right, just confirm it.",
 
   // --- mode B field labels & prompts ---
   "ai.field.date": "Date",

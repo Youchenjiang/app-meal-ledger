@@ -24,7 +24,8 @@ export function modeBFieldPrompt(field: ModeBField): string {
 // The step sequence for the current kind: transfers add a destination step
 // and drop the category step.
 export function modeBStepsFor(kind: string | undefined): ModeBField[] {
-  const isTransfer = kind === "transfer";
+  // The kind may be filled in as said (轉帳), so it is normalized first.
+  const isTransfer = normalizeKindValue(kind) === "transfer";
   const steps: ModeBField[] = ["date", "kind", "account"];
   if (isTransfer) {
     steps.push("transferAccount");
