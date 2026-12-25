@@ -542,7 +542,9 @@ describe("App shell draft flow", () => {
     await user.click(screen.getByRole("button", { name: "丟棄變更" }));
 
     expect(screen.getByText("已取消輸入。")).toBeInTheDocument();
-    expect(screen.getByText("請先選擇帳戶以繼續")).toBeInTheDocument();
+    // The form starts over on the usual account, ready for the next entry.
+    expect(screen.getByLabelText("商家")).toHaveValue("");
+    expect(screen.getByLabelText("帳戶")).toHaveValue("Daily wallet");
     expect(window.localStorage.getItem("mealledger.manual-ledger.records")).toBe("[]");
   });
 
@@ -1947,5 +1949,28 @@ describe("ledger days and filters", () => {
     expect(read("mealledger.manual-ledger.accounts").map((account) => account.name)).toEqual(["現金"]);
     expect(read("mealledger.manual-ledger.records").map((record) => [record.itemName, record.category, record.accountName]))
       .toEqual([["牛肉麵", "午餐", "現金"], ["咖啡", "飲料", "現金"]]);
+  });
+
+  test("undoing a save takes the records back and returns the entries for fixing", async () => {
+    vi.mocked(requestAiJson).mockResolvedValue({ ok: false, message: "offline" });
+    const user = userEvent.setup();
+
+    renderWorkspace();
+    await openWorkspace(user);
+    await user.click(screen.getByRole("button", { name: "新增" }));
+    await user.type(screen.getByLabelText("記帳內容"), "午餐牛肉麵 180 咖啡 80{Enter}");
+    await user.click(await screen.findByRole("button", { name: "全部存入（2 筆）" }));
+    await user.click(await screen.findByRole("button", { name: "復原" }));
+
+    const states = () => (JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as LocalLedgerRecord[])
+      .map((record) => `${record.itemName} ${record.recordState}`);
+    expect(states()).toEqual(["牛肉麵 voided", "咖啡 voided"]);
+    expect(screen.queryByRole("button", { name: "復原" })).not.toBeInTheDocument();
+
+    // Saving the returned entries writes them again instead of being taken for
+    // the ones that were undone.
+    await user.click(screen.getByRole("button", { name: "不要 咖啡" }));
+    await user.click(screen.getByRole("button", { name: /^存入/ }));
+    expect(states()).toEqual(["牛肉麵 voided", "咖啡 voided", "牛肉麵 active"]);
   });
 });

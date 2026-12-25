@@ -3938,7 +3938,7 @@ button.action-card.unavailable {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px;
   margin: 0;
   padding: 12px 14px;
   border-radius: 12px;
@@ -3946,6 +3946,10 @@ button.action-card.unavailable {
   background: var(--bg-surface-2);
   font-size: 15px;
   line-height: 1.5;
+}
+
+.capture-notice span {
+  flex: 1;
 }
 
 .capture-notice.error {

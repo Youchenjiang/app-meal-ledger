@@ -1729,6 +1729,29 @@ function renderRoute({
     return null;
   };
 
+  // Voids or removes a record, whichever the user chose in Settings (ADR 0007).
+  const deleteRecord = (id: string) => {
+    const record = records.find((item) => item.id === id);
+    if (!record || record.recordState === "voided") {
+      return;
+    }
+
+    if (deleteAction === "hard-delete") {
+      // 真正刪除 removes the record and its bundle children (ADR 0007).
+      const deletedIds = new Set(records.filter((item) => item.id === id || item.linkedRecordId === id).map((item) => item.id));
+      setRecords((current) => current.filter((item) => !deletedIds.has(item.id)));
+      setAuditEvents((current) => current.filter((event) => !deletedIds.has(event.targetId)));
+      // Drop pending/failed sync entries for the removed records so the
+      // queue does not keep failing on records that no longer exist.
+      setCloudSyncQueue((current) => current.filter((item) => item.target !== "record" || !deletedIds.has(item.targetId)));
+      return;
+    }
+
+    const result = voidOfficialRecord(record, new Date().toISOString());
+    setRecords((current) => current.map((item) => item.id === id ? result.record : item));
+    setAuditEvents((current) => [...current, result.auditEvent]);
+  };
+
   switch (route) {
     case "overview":
       return <OverviewPage records={records} onOpenLedger={() => navigate(navItemFor("ledger"))} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} accountReports={calculateAccountReports(accounts, records)} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} />;
@@ -1796,27 +1819,7 @@ function renderRoute({
             setAuditEvents((current) => [...current, result.auditEvent]);
             return true;
           }}
-          onDeleteRecord={(id) => {
-            const record = records.find((item) => item.id === id);
-            if (!record || record.recordState === "voided") {
-              return;
-            }
-
-            if (deleteAction === "hard-delete") {
-              // 真正刪除 removes the record and its bundle children (ADR 0007).
-              const deletedIds = new Set(records.filter((item) => item.id === id || item.linkedRecordId === id).map((item) => item.id));
-              setRecords((current) => current.filter((item) => !deletedIds.has(item.id)));
-              setAuditEvents((current) => current.filter((event) => !deletedIds.has(event.targetId)));
-              // Drop pending/failed sync entries for the removed records so the
-              // queue does not keep failing on records that no longer exist.
-              setCloudSyncQueue((current) => current.filter((item) => item.target !== "record" || !deletedIds.has(item.targetId)));
-              return;
-            }
-
-            const result = voidOfficialRecord(record, new Date().toISOString());
-            setRecords((current) => current.map((item) => item.id === id ? result.record : item));
-            setAuditEvents((current) => [...current, result.auditEvent]);
-          }}
+          onDeleteRecord={deleteRecord}
         />
       );
     case "capture":
@@ -1834,6 +1837,7 @@ function renderRoute({
           setCustomCategories={setCustomCategories}
           onAddAccount={(account) => setAccounts((current) => [...current, account])}
           onSaveRecord={(draft, extraAccounts = []) => saveOfficialRecord(draft, [...accounts, ...extraAccounts], `manual:${draft.id}`)}
+          onUndoSave={(draftIds) => draftIds.forEach((id) => deleteRecord(`record-${id}`))}
           onSaveDraft={(draft) => setDrafts((current) => [...current, draft])}
         />
       );
@@ -1855,6 +1859,7 @@ function renderRoute({
           onAddAccount={(account) => setAccounts((current) => [...current, account])}
           onSaveInitialFunding={(account, draft) => saveOfficialRecord(draft, [account, ...accounts], `capture:${draft.id}`) === null}
           onSaveRecord={(draft, extraAccounts = []) => saveOfficialRecord(draft, [...accounts, ...extraAccounts], `manual:${draft.id}`)}
+          onUndoSave={(draftIds) => draftIds.forEach((id) => deleteRecord(`record-${id}`))}
           onSaveDraft={(draft) => setDrafts((current) => [...current, draft])}
           onSaveMeal={onSaveMeal}
           scans={scans}
@@ -4001,6 +4006,7 @@ function VoiceCapturePage({
   setCustomCategories,
   onAddAccount,
   onSaveRecord,
+  onUndoSave,
   onSaveDraft,
 }: Readonly<{
   accounts: LocalAccount[];
@@ -4013,6 +4019,7 @@ function VoiceCapturePage({
   setCustomCategories: Dispatch<SetStateAction<string[]>>;
   onAddAccount: (account: LocalAccount) => void;
   onSaveRecord: (draft: TransactionDraft, extraAccounts?: LocalAccount[]) => string | null;
+  onUndoSave: (draftIds: string[]) => void;
   onSaveDraft: (draft: TransactionDraft) => void;
 }>) {
   const categories = useMemo(
@@ -4041,6 +4048,7 @@ function VoiceCapturePage({
         onModeChange={onModeChange}
         onResolveNewEntities={resolveNewEntities}
         onSaveRecord={onSaveRecord}
+        onUndoSave={onUndoSave}
         onSaveDraft={onSaveDraft}
       />
     </section>
@@ -4060,6 +4068,7 @@ function CapturePage({
   onAddAccount,
   onSaveInitialFunding,
   onSaveRecord,
+  onUndoSave,
   onSaveDraft,
   onSaveMeal,
   scans,
@@ -4082,6 +4091,7 @@ function CapturePage({
   onAddAccount: (account: LocalAccount) => void;
   onSaveInitialFunding: (account: LocalAccount, draft: TransactionDraft) => boolean;
   onSaveRecord: (draft: TransactionDraft, extraAccounts?: LocalAccount[]) => string | null;
+  onUndoSave: (draftIds: string[]) => void;
   onSaveDraft: (draft: TransactionDraft) => void;
   onSaveMeal: (meal: MealEntry) => void;
   scans: TemporaryScan[];
@@ -4092,7 +4102,13 @@ function CapturePage({
   onQueueUploads: (items: UploadQueueItem[], files?: File[]) => void;
   onClearUploads: (ids: string[]) => void;
 }>) {
-  const initialForm: DraftForm = draftToEdit ? { ...draftToEdit } : createEmptyDraftForm();
+  // Most entries come from the account used last, so the form starts there.
+  const emptyForm = (): DraftForm => {
+    const account = accounts.find((item) => item.name === defaultCaptureAccount(accounts, records));
+    const empty = createEmptyDraftForm();
+    return account ? { ...empty, account: account.name, currency: account.currency } : empty;
+  };
+  const initialForm: DraftForm = draftToEdit ? { ...draftToEdit } : emptyForm();
   const [form, setForm] = useState<DraftForm>(initialForm);
   const [cleanForm, setCleanForm] = useState<DraftForm>(initialForm);
   const [formError, setFormError] = useState<string | null>(null);
@@ -4406,7 +4422,7 @@ function CapturePage({
   };
 
   const resetEntry = () => {
-    const nextForm = createEmptyDraftForm();
+    const nextForm = emptyForm();
     setForm(nextForm);
     setCleanForm(nextForm);
     setFormError(null);
@@ -4634,6 +4650,7 @@ function CapturePage({
           entityPolicy: aiEntityPolicy,
           onResolveNewEntities: resolveNewEntities,
           onSaveRecord,
+          onUndoSave,
           onSaveDraft,
           onApplyToForm: (suggestion) => {
             const form = buildPrefillForm(suggestion.input, accounts, aiCategories, localToday());

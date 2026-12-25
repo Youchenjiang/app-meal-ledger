@@ -66,6 +66,10 @@ WHEN several entries are waiting
 THE SYSTEM SHALL save all complete entries with one confirmation, stop at the
 first entry that cannot be saved, and keep the rest on screen.
 
+WHEN entries were just saved
+THE SYSTEM SHALL offer 復原, which voids or removes those records as Settings says
+(ADR 0007) and puts the entries back on screen for correction.
+
 WHEN the user confirms a Mode A draft
 THE SYSTEM SHALL write an official ledger record only through the existing
 confirmed-record boundary, resolving new entities per the entity policy

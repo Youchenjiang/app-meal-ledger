@@ -44,6 +44,9 @@ export type AiLedgerPanelProps = Readonly<{
   // even though the caller's accounts state has not re-rendered yet.
   onSaveRecord: (draft: TransactionDraft, extraAccounts?: LocalAccount[]) => string | null;
   onSaveDraft: (draft: TransactionDraft) => void;
+  // Takes back records that were just written, by their draft ids. Without it
+  // the saved message offers no undo.
+  onUndoSave?: (draftIds: string[]) => void;
   // Prefills the ledger form with the fields the AI could identify so the
   // user can complete the remaining ones (account, category, …) manually.
   // Optional: the 新增 voice page has no manual form, so the button hides.
@@ -91,10 +94,10 @@ export function AiLedgerPanel(props: AiLedgerPanelProps) {
   );
 }
 
-type Notice = { tone: "error" | "info" | "saved"; text: string };
+type Notice = { tone: "error" | "info" | "saved"; text: string; undo?: readonly AiDraftSuggestion[] };
 
 // Mode A: say or type a whole sentence, check the entries, save them together.
-function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, history, onResolveNewEntities, onSaveRecord, onSaveDraft, onApplyToForm, onOpenLedger }: AiLedgerPanelProps & Readonly<{ entityPolicy: AiEntityPolicy }>) {
+function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, history, onResolveNewEntities, onSaveRecord, onSaveDraft, onUndoSave, onApplyToForm, onOpenLedger }: AiLedgerPanelProps & Readonly<{ entityPolicy: AiEntityPolicy }>) {
   const { t } = useI18n();
   const [inputText, setInputText] = useState("");
   const [image, setImage] = useState<SelectedImage | null>(null);
@@ -148,6 +151,14 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
     setNotice({ tone: "saved", text: t("ai.savedToQueue") });
   };
 
+  // The entries come back as they were, ready to be corrected. They get new
+  // ids, because the ones they were saved under belong to the undone records.
+  const undoSave = (entries: readonly AiDraftSuggestion[]) => {
+    onUndoSave?.(entries.flatMap(({ draft }) => draft ? [draft.id] : []));
+    setSuggestions((current) => [...entries.map((entry) => suggestionFrom(entry.input)), ...current]);
+    setNotice({ tone: "info", text: t("ai.undone") });
+  };
+
   return (
     <>
       {suggestions.length > 0 ? (
@@ -180,7 +191,7 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
         </section>
       ) : null}
 
-      {notice ? <CaptureNotice notice={notice} onOpenLedger={onOpenLedger} /> : null}
+      {notice ? <CaptureNotice notice={notice} onOpenLedger={onOpenLedger} onUndo={onUndoSave ? undoSave : undefined} /> : null}
 
       {saving.asking ? (
         <AskNewEntitiesDialog suggestion={saving.asking} onApprove={saving.approve} onCancel={saving.cancel} />
@@ -200,12 +211,18 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
   );
 }
 
-function CaptureNotice({ notice, onOpenLedger }: Readonly<{ notice: Notice; onOpenLedger?: () => void }>) {
+function CaptureNotice({ notice, onOpenLedger, onUndo }: Readonly<{
+  notice: Notice;
+  onOpenLedger?: () => void;
+  onUndo?: (entries: readonly AiDraftSuggestion[]) => void;
+}>) {
   const { t } = useI18n();
   if (notice.tone === "error") return <p className="capture-notice error" role="alert">{notice.text}</p>;
+  const { undo } = notice;
   return (
     <output className={`capture-notice ${notice.tone}`}>
       <span>{notice.text}</span>
+      {undo && onUndo ? <button type="button" onClick={() => onUndo(undo)}>{t("ai.undo")}</button> : null}
       {notice.tone === "saved" && onOpenLedger ? <button type="button" onClick={onOpenLedger}>{t("ai.openLedger")}</button> : null}
     </output>
   );
@@ -371,7 +388,7 @@ function useSaveQueue({ suggestions, entityPolicy, onResolveNewEntities, onSaveR
     if (rest.length === 0 && saved.current.length > 0) {
       const total = batchTotal(saved.current);
       const count = saved.current.length;
-      setNotice({ tone: "saved", text: total ? t("ai.savedTotal", { count, total }) : t("ai.savedCount", { count }) });
+      setNotice({ tone: "saved", text: total ? t("ai.savedTotal", { count, total }) : t("ai.savedCount", { count }), undo: [...saved.current] });
     }
     // The queue alone drives this: the callbacks change on every render, and
     // each pass has to use the ones from the render it runs in.

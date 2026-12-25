@@ -813,6 +813,8 @@ export const enUS: Record<string, string> = {
   "ai.saveMany": "Save all ({count})",
   "ai.savedTotal": "Saved {count}, total {total}",
   "ai.savedCount": "Saved {count}",
+  "ai.undo": "Undo",
+  "ai.undone": "Undone. Fix it and save again.",
   "ai.openLedger": "Open ledger",
   "ai.editEntryAria": "Edit {name}",
   "ai.removeEntryAria": "Remove {name}",

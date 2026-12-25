@@ -50,6 +50,9 @@ THE SYSTEM SHALL keep the same idempotency key across retries.
 WHEN creating an expense
 THE SYSTEM SHALL require date, account, amount, merchant, item name or description, and category.
 
+WHEN a new manual entry starts and an account exists
+THE SYSTEM SHALL preselect the account used last, or the first account.
+
 WHEN merchant is unknown
 THE SYSTEM SHALL let the user explicitly mark merchant missing and fill a fixed missing-merchant label.
 
