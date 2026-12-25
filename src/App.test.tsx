@@ -1243,6 +1243,33 @@ describe("App shell draft flow", () => {
     expect(JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.custom-categories") ?? "[]")).not.toContain("寵物");
   });
 
+  test("renaming a category takes its records along", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem("mealledger.manual-ledger.custom-categories", JSON.stringify(["寵物"]));
+    renderWorkspace("/ledger");
+    await openWorkspace(user);
+    await addAccount(user, "Daily wallet");
+    await goToCapture(user);
+    await user.selectOptions(screen.getByLabelText("類別"), "寵物");
+    await user.type(screen.getByLabelText("商家"), "獸醫");
+    await user.type(screen.getByLabelText("品項名稱"), "疫苗");
+    await user.type(screen.getByLabelText("金額"), "800");
+    await user.click(screen.getByRole("button", { name: "儲存記錄" }));
+
+    await user.click(screen.getByRole("button", { name: "設定" }));
+    await user.click(screen.getByRole("tab", { name: "類別" }));
+    await user.click(screen.getByRole("button", { name: "改名" }));
+    await user.clear(screen.getByLabelText("改名 寵物"));
+    await user.type(screen.getByLabelText("改名 寵物"), "毛孩");
+    await user.click(screen.getByRole("button", { name: "儲存" }));
+
+    // The old name is gone instead of lingering as a second category.
+    expect(screen.getByText("毛孩")).toBeInTheDocument();
+    expect(screen.queryByText("寵物")).not.toBeInTheDocument();
+    const [record] = JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as LocalLedgerRecord[];
+    expect(record.category).toBe("毛孩");
+  });
+
   test("negative-balance policy rejects a write that pushes an account below zero", async () => {
     const user = userEvent.setup();
     renderWorkspace();

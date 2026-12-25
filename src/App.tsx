@@ -1895,6 +1895,15 @@ function renderRoute({
           onNegativeBalancePolicyChange={setNegativeBalancePolicy}
           customCategories={customCategories}
           setCustomCategories={setCustomCategories}
+          onRenameCategory={(previous, name) => {
+            const now = new Date().toISOString();
+            const results = records
+              .filter((record) => record.category === previous && record.recordState !== "voided")
+              .map((record) => updateOfficialRecord(record, { category: name }, now));
+            const renamed = new Map(results.map((result) => [result.record.id, result.record]));
+            setRecords((current) => current.map((item) => renamed.get(item.id) ?? item));
+            setAuditEvents((current) => [...current, ...results.map((result) => result.auditEvent)]);
+          }}
           authState={authState}
           authMessage={authMessage}
           cloudDataOwnerMatches={cloudDataOwnerMatches}
@@ -5211,6 +5220,8 @@ type SettingsPageProps = AccountPageProps & {
   onNegativeBalancePolicyChange: (policy: NegativeBalancePolicy) => void;
   customCategories: string[];
   setCustomCategories: Dispatch<SetStateAction<string[]>>;
+  // Moves the records filed under a renamed category to its new name.
+  onRenameCategory: (previous: string, name: string) => void;
   onAddAccount: (account: LocalAccount) => void;
   onSaveInitialFunding: (account: LocalAccount, draft: TransactionDraft) => boolean;
   onReopenOnboarding: () => void;
@@ -5233,6 +5244,7 @@ function SettingsPage({
   onNegativeBalancePolicyChange,
   customCategories,
   setCustomCategories,
+  onRenameCategory,
   onAddAccount,
   onSaveInitialFunding,
   onReopenOnboarding,
@@ -5302,7 +5314,7 @@ function SettingsPage({
     : section === "data"
       ? <ImportExportPanel accounts={accounts} records={records} onImportRecord={onImportRecord} onMergeImportDraft={onMergeImportDraft} />
       : section === "categories"
-        ? <CategoriesPanel records={records} customCategories={customCategories} setCustomCategories={setCustomCategories} />
+        ? <CategoriesPanel records={records} customCategories={customCategories} setCustomCategories={setCustomCategories} onRename={onRenameCategory} />
         : renderPreferences();
 
   const tabs: Array<{ id: SettingsSection; label: string }> = [
@@ -5404,12 +5416,14 @@ function LanguageControl() {
   return <ChoiceGroup name="locale" legend={t("settings.localeTitle")} options={LOCALE_OPTIONS} value={locale === "en-US" ? "en-US" : "zh-TW"} onChange={setLocale} />;
 }
 
-function CategoriesPanel({ records, customCategories, setCustomCategories }: Readonly<{
+function CategoriesPanel({ records: allRecords, customCategories, setCustomCategories, onRename }: Readonly<{
   records: LocalLedgerRecord[];
   customCategories: string[];
   setCustomCategories: Dispatch<SetStateAction<string[]>>;
+  onRename: (previous: string, name: string) => void;
 }>) {
   const { t } = useI18n();
+  const records = allRecords.filter((record) => record.recordState !== "voided");
   const used = new Set(records.map((record) => record.category).filter((value): value is string => Boolean(value)));
   const all = [...new Set([...expenseCategories, ...incomeCategories, ...customCategories, ...used])].sort((a, b) => a.localeCompare(b));
   const counts = new Map<string, number>();
@@ -5453,6 +5467,7 @@ function CategoriesPanel({ records, customCategories, setCustomCategories }: Rea
       return;
     }
     setCustomCategories((current) => current.map((item) => item.toLocaleLowerCase() === previous.toLocaleLowerCase() ? name : item));
+    if (name !== previous) onRename(previous, name);
     setEditing(null);
     setError("");
   };

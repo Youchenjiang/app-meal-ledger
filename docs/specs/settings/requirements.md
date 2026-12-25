@@ -33,6 +33,9 @@ WHEN the user opens the 類別 section
 THE SYSTEM SHALL offer category/tag/alias management there, consolidating the
 category creation that previously lived scattered in the Capture page.
 
+WHEN the user renames a category
+THE SYSTEM SHALL move the records filed under it to the new name.
+
 ## Related Settings (相關設定)
 
 ### Account Management
