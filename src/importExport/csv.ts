@@ -137,12 +137,18 @@ function parseCsv(text: string): { rows: string[][]; errors: string[] } {
   return { rows: state.rows, errors: state.errors };
 }
 
-function decodeUtf8(bytes: Uint8Array): string | null {
+function decodeAs(encoding: string, bytes: Uint8Array): string | null {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return new TextDecoder(encoding, { fatal: true }).decode(bytes);
   } catch {
     return null;
   }
+}
+
+// Excel on a Traditional Chinese Windows saves a plain "CSV" as Big5. Bytes that
+// are valid UTF-8 are never Big5 by accident, so the order settles it.
+function decodeCsv(bytes: Uint8Array): string | null {
+  return decodeAs("utf-8", bytes) ?? decodeAs("big5", bytes);
 }
 
 export function validateCsvBytes(bytes: Uint8Array): CsvValidationResult {
@@ -150,9 +156,9 @@ export function validateCsvBytes(bytes: Uint8Array): CsvValidationResult {
     return blankResult(t("import.csvTooLarge", { max: csvImportLimits.maxBytes / (1024 * 1024) }).split("\n"));
   }
 
-  const decoded = decodeUtf8(bytes);
+  const decoded = decodeCsv(bytes);
   if (decoded === null) {
-    return blankResult([t("import.utf8Invalid")]);
+    return blankResult([t("import.encodingInvalid")]);
   }
 
   const { rows, errors } = parseCsv(decoded.replace(/^\ufeff/u, ""));

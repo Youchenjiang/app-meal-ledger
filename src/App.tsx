@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ChangeEvent, Dispatch, FormEvent, ReactNode, SetStateAction } from "react";
+import type { ComponentProps, Dispatch, FormEvent, ReactNode, SetStateAction } from "react";
 import {
   AlertCircle,
   ArrowDownUp,
@@ -52,13 +52,8 @@ import { isOpeningBalance, kindLabel, recordDisplayName, recordTitle } from "./m
 import { SpendingOverview } from "./overview/SpendingOverview";
 import { localToday } from "./appShell/dates";
 import { ConfirmActionButton } from "./appShell/ConfirmActionButton";
-import { createMultiTableExportWithProgress, serializeCleanCsv, serializeCleanJson } from "./manualLedger/export";
-import { validateCsvBytes } from "./importExport/csv";
-import { mapImportHeaders, mapImportRow } from "./importExport/mapping";
-import { validateImportRows, type ImportRowValidation, type NormalizedImportRow } from "./importExport/rowValidation";
-import { categoryReviewSummary } from "./importExport/aliases";
+import { ImportExportPanel, type ImportEntry } from "./importExport/ImportExportPanel";
 import { toImportedTransactionDraft } from "./importExport/recordDraft";
-import { detectImportDuplicates, type ImportDuplicate } from "./importExport/duplicates";
 import { createInitialFundingDraft } from "./onboarding/initialFunding";
 import { applyDefaultTaxonomy, type TaxonomyAliasSeed } from "./taxonomy/defaults";
 import { captureIntents, type CaptureIntent } from "./captureMedia/intents";
@@ -87,13 +82,6 @@ const navItems: NavItem[] = [
 type RouteDefinition = {
   segments: string[];
   route: Exclude<AppRoute, "not-found">;
-};
-
-type ImportReviewItem = ImportRowValidation & {
-  reviewId: string;
-  aliasReview: string | null;
-  duplicates: ImportDuplicate[];
-  status: "pending" | "confirmed" | "skipped" | "failed" | "kept-separate" | "linked" | "merged";
 };
 
 type QuickAccountField = "account" | "transferAccount" | "feeAccount";
@@ -140,59 +128,6 @@ function missingExpenseFieldPatch(field: "counterparty" | "itemName", missing: b
     return { counterpartyMissing: missing, counterparty: missing ? missingCounterpartyLabel : "" };
   }
   return { itemNameMissing: missing, itemName: missing ? missingItemNameLabel : "" };
-}
-
-function importStatus(kind: "confirmed" | "kept-separate" | "merged", imported: boolean): ImportReviewItem["status"] {
-  return imported ? kind : "failed";
-}
-
-function exportStageMessage(stage: "preparing" | "building" | "complete"): string {
-  if (stage === "complete") return t("export.zipComplete");
-  if (stage === "building") return t("export.zipBuilding");
-  return t("export.zipPreparing");
-}
-
-function duplicateCandidateName(duplicate: ImportDuplicate): string {
-  // "Row 3", the same string the review list already uses for a row number:
-  // this used to ask for a second key with the same meaning, which no
-  // dictionary defined.
-  return duplicate.candidateType === "existing-record"
-    ? duplicate.candidateId
-    : t("draft.rowNumber", { row: duplicate.candidateRowNumber ?? 0 });
-}
-
-function duplicateCandidateLabel(duplicate: ImportDuplicate): string {
-  return `${duplicateCandidateName(duplicate)}: ${duplicate.reason}`;
-}
-
-function downloadTextFile(content: string, fileName: string, mimeType: string): void {
-  const urlApi = window.URL;
-  if (!urlApi.createObjectURL) {
-    return;
-  }
-
-  const url = urlApi.createObjectURL(new Blob([content], { type: mimeType }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  urlApi.revokeObjectURL(url);
-}
-
-function downloadBinaryFile(content: Uint8Array, fileName: string, mimeType: string): void {
-  const urlApi = window.URL;
-  if (!urlApi.createObjectURL) {
-    return;
-  }
-
-  const bytes = new Uint8Array(content.byteLength);
-  bytes.set(content);
-  const url = urlApi.createObjectURL(new Blob([bytes.buffer], { type: mimeType }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  urlApi.revokeObjectURL(url);
 }
 
 let draftSequence = 0;
@@ -509,18 +444,6 @@ function draftReviewCopy(draftCount: number): string {
   }
 
   return t("draft.reviewDetail", { count: draftCount });
-}
-
-function formatAliasReviewMessage(items: Array<{ rowNumber: number; summary: string }>): string {
-  if (items.length === 0) return "";
-  const details = items.map((item) => `${t("draft.rowNumber", { row: item.rowNumber })}:${item.summary}`).join(" ");
-  return ` ${t("draft.aliasReview", { details })}`;
-}
-
-function formatDuplicateReviewMessage(rowNumbers: number[]): string {
-  if (rowNumbers.length === 0) return "";
-  const details = rowNumbers.map((rowNumber) => t("draft.rowNumber", { row: rowNumber })).join("、");
-  return ` ${t("draft.duplicateReview", { details })}`;
 }
 
 function counterpartyLabelForKind(kind: DraftForm["kind"]): string {
@@ -1747,6 +1670,46 @@ function renderRoute({
     return null;
   };
 
+  // A file is one action: the balance rule looks at where it ends, not at every
+  // row on the way, and a refusal leaves the ledger as it was.
+  const importEntries = (entries: ImportEntry[]): { imported: string[]; reason: string | null } => {
+    const createdAt = new Date().toISOString();
+    const bundles = entries.flatMap(({ importId, row }) => {
+      const draft = toImportedTransactionDraft(row, importId);
+      const bundle = draft && createOfficialRecordBundle(draft, accounts, {
+        userId: recordOwner,
+        recordId: `record-${importId}`,
+        idempotencyKey: `import:${importId}`,
+        createdAt,
+        feeRecordId: `record-${importId}-fee`,
+      });
+      return bundle ? [{ importId, bundle }] : [];
+    });
+    const added = bundles.flatMap(({ bundle }) => bundle.records);
+    const reason = negativeBalancePolicy === "reject" ? belowZeroReason(accounts, records, [...records, ...added]) : null;
+    if (reason) return { imported: [], reason };
+
+    setRecords((current) => [...current, ...added]);
+    setAuditEvents((current) => [...current, ...bundles.flatMap(({ bundle }) => bundle.auditEvents)]);
+    queueRecordBundle(added);
+    return { imported: bundles.map(({ importId }) => importId), reason: null };
+  };
+
+  // Taking back an import removes what it wrote. A record the cloud already has
+  // is voided instead, so both sides agree that it no longer counts.
+  const undoImport = (importIds: string[]) => {
+    const ids = new Set(importIds.flatMap((id) => [`record-${id}`, `record-${id}-fee`]));
+    const now = new Date().toISOString();
+    const voidedResults = records
+      .filter((record) => ids.has(record.id) && record.status !== "local-only" && record.recordState !== "voided")
+      .map((record) => voidOfficialRecord(record, now));
+    const voided = new Map(voidedResults.map((result) => [result.record.id, result.record]));
+    const removed = (id: string) => ids.has(id) && !voided.has(id);
+    setRecords((current) => current.filter((record) => !removed(record.id)).map((record) => voided.get(record.id) ?? record));
+    setAuditEvents((current) => [...current.filter((event) => !removed(event.targetId)), ...voidedResults.map((result) => result.auditEvent)]);
+    setCloudSyncQueue((current) => current.filter((item) => item.target !== "record" || !removed(item.targetId)));
+  };
+
   // Voids or removes a record, whichever the user chose in Settings (ADR 0007).
   const deleteRecord = (id: string) => {
     const record = records.find((item) => item.id === id);
@@ -1943,15 +1906,9 @@ function renderRoute({
           onAddAccount={(account) => setAccounts((current) => [...current, account])}
           onSaveInitialFunding={(account, draft) => saveOfficialRecord(draft, [account, ...accounts], `settings:${draft.id}`) === null}
           onReopenOnboarding={onReopenOnboarding}
-          onImportRecord={(row, importId) => {
-            const draft = toImportedTransactionDraft(row, importId);
-            if (!draft) {
-              return false;
-            }
-
-            return saveOfficialRecord(draft, accounts, `import:${importId}`, `record-${importId}`, `record-${importId}-fee`) === null;
-          }}
-          onMergeImportDraft={(row, importId) => {
+          onImport={importEntries}
+          onUndoImport={undoImport}
+          onDraft={({ row, importId }) => {
             const draft = toImportedTransactionDraft(row, importId);
             if (!draft) {
               return false;
@@ -1960,6 +1917,7 @@ function renderRoute({
             setDrafts((current) => current.some((item) => item.id === draft.id) ? current : [...current, draft]);
             return true;
           }}
+          onOpenLedger={() => navigate(navItemFor("ledger"))}
         />
       );
     default:
@@ -4957,8 +4915,10 @@ type SettingsPageProps = AccountPageProps & {
   onAddAccount: (account: LocalAccount) => void;
   onSaveInitialFunding: (account: LocalAccount, draft: TransactionDraft) => boolean;
   onReopenOnboarding: () => void;
-  onImportRecord: (row: NormalizedImportRow, importId: string) => boolean;
-  onMergeImportDraft: (row: NormalizedImportRow, importId: string) => boolean;
+  onImport: ComponentProps<typeof ImportExportPanel>["onImport"];
+  onUndoImport: (importIds: string[]) => void;
+  onDraft: (entry: ImportEntry) => boolean;
+  onOpenLedger: () => void;
 };
 
 type SettingsSection = "account" | "data" | "categories" | "preferences";
@@ -4996,8 +4956,10 @@ function SettingsPage({
   onAddAccount,
   onSaveInitialFunding,
   onReopenOnboarding,
-  onImportRecord,
-  onMergeImportDraft,
+  onImport,
+  onUndoImport,
+  onDraft,
+  onOpenLedger,
   ...accountProps
 }: Readonly<SettingsPageProps>) {
   const { t } = useI18n();
@@ -5060,7 +5022,18 @@ function SettingsPage({
   const content = section === "account"
     ? <AccountPage {...accountProps} />
     : section === "data"
-      ? <ImportExportPanel accounts={accounts} records={records} onImportRecord={onImportRecord} onMergeImportDraft={onMergeImportDraft} />
+      ? (
+        <ImportExportPanel
+          accounts={accounts}
+          records={records}
+          categories={[...new Set([...expenseCategories, ...incomeCategories, ...customCategories])]}
+          onAddAccount={onAddAccount}
+          onImport={onImport}
+          onUndoImport={onUndoImport}
+          onDraft={onDraft}
+          onOpenLedger={onOpenLedger}
+        />
+      )
       : section === "categories"
         ? <CategoriesPanel records={records} customCategories={customCategories} setCustomCategories={setCustomCategories} onRename={onRenameCategory} />
         : renderPreferences();
@@ -5556,199 +5529,6 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
         {renderAccountContent()}
       </Panel>
     </div>
-  );
-}
-
-function ImportExportPanel({ headingId, accounts, records, onImportRecord, onMergeImportDraft }: Readonly<{
-  headingId?: string;
-  accounts: LocalAccount[];
-  records: LocalLedgerRecord[];
-  onImportRecord: (row: NormalizedImportRow, importId: string) => boolean;
-  onMergeImportDraft: (row: NormalizedImportRow, importId: string) => boolean;
-}>) {
-  const { t } = useI18n();
-  const [importMessage, setImportMessage] = useState(t("import.initialMessage"));
-  const [selectedFileName, setSelectedFileName] = useState("");
-  const [importItems, setImportItems] = useState<ImportReviewItem[]>([]);
-  const [exportMessage, setExportMessage] = useState("");
-  const [exportProgress, setExportProgress] = useState(0);
-  const [exporting, setExporting] = useState(false);
-  const [exportFormat, setExportFormat] = useState("csv");
-
-  const handleCsvSelection = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
-
-    setSelectedFileName(file.name);
-
-    const result = validateCsvBytes(new Uint8Array(await file.arrayBuffer()));
-    if (!result.ok) {
-      setImportMessage(t("import.rejected", { errors: result.errors.join(" ") }));
-      setImportItems([]);
-      return;
-    }
-
-    const headerMapping = mapImportHeaders(result.headers);
-    const mappedFields = Object.keys(headerMapping.mapping).join(", ");
-    const unmapped = headerMapping.unmappedHeaders.length > 0 ? t("import.unmapped", { fields: headerMapping.unmappedHeaders.join(", ") }) : "";
-    const conflicts = headerMapping.conflicts.length > 0 ? t("import.conflicts", { fields: headerMapping.conflicts.join(" ") }) : "";
-    const rowResults = validateImportRows(result.rows.map((row) => mapImportRow(result.headers, row, headerMapping)), accounts);
-    const duplicateReviews = detectImportDuplicates(rowResults.map((row) => ({ rowNumber: row.rowNumber, normalized: row.normalized })), records);
-    const aliasReviews = rowResults.flatMap((row) => {
-      if (!(["expense", "income", "refund"] as string[]).includes(row.normalized.kind ?? "")) {
-        return [];
-      }
-      const summary = categoryReviewSummary(row.normalized.category ?? "");
-      return summary ? [{ rowNumber: row.rowNumber, summary }] : [];
-    });
-    const reviewRows = rowResults.filter((row) => !row.ok).map((row) => row.rowNumber);
-    const reviewedRowNumbers = new Set([...reviewRows, ...aliasReviews.map((item) => item.rowNumber)]);
-    duplicateReviews.forEach((_, rowNumber) => reviewedRowNumbers.add(rowNumber));
-    const reviewCount = reviewedRowNumbers.size;
-    const aliasMessage = formatAliasReviewMessage(aliasReviews);
-    const duplicateMessage = formatDuplicateReviewMessage([...duplicateReviews.keys()]);
-    setImportItems(rowResults.map((row) => ({
-      ...row,
-      reviewId: `import-row-${Date.now()}-${row.rowNumber}`,
-      aliasReview: aliasReviews.find((item) => item.rowNumber === row.rowNumber)?.summary ?? null,
-      duplicates: duplicateReviews.get(row.rowNumber) ?? [],
-      status: "pending",
-    })));
-    setImportMessage(t("import.ready", {
-      rows: result.rowCount,
-      columns: result.headers.length,
-      mapped: mappedFields || t("import.noMapped"),
-      ready: result.rowCount - reviewCount,
-      review: reviewCount,
-      unmapped,
-      conflicts,
-      aliases: aliasMessage,
-      duplicates: duplicateMessage,
-    }));
-  };
-
-  const confirmImport = (item: ImportReviewItem) => {
-    if (!item.ok || item.aliasReview || item.duplicates.length > 0 || item.status !== "pending") {
-      return;
-    }
-
-    const imported = onImportRecord(item.normalized, item.reviewId);
-    setImportItems((current) => current.map((candidate) => candidate.reviewId === item.reviewId ? { ...candidate, status: importStatus("confirmed", imported) } : candidate));
-    setImportMessage(imported ? t("import.rowImported", { row: item.rowNumber }) : t("import.rowImportFailed", { row: item.rowNumber }));
-  };
-
-  const keepSeparate = (item: ImportReviewItem) => {
-    if (!item.ok || item.status !== "pending" || item.duplicates.length === 0) {
-      return;
-    }
-
-    const imported = onImportRecord(item.normalized, item.reviewId);
-    setImportItems((current) => current.map((candidate) => candidate.reviewId === item.reviewId ? { ...candidate, status: importStatus("kept-separate", imported) } : candidate));
-    setImportMessage(imported ? t("import.rowKeptSeparate", { row: item.rowNumber }) : t("import.rowKeepFailed", { row: item.rowNumber }));
-  };
-
-  const linkExisting = (item: ImportReviewItem) => {
-    const candidate = item.duplicates[0];
-    if (!candidate || item.status !== "pending") {
-      return;
-    }
-
-    setImportItems((current) => current.map((reviewItem) => reviewItem.reviewId === item.reviewId ? { ...reviewItem, status: "linked" } : reviewItem));
-    setImportMessage(t("import.rowLinked", { row: item.rowNumber, candidate: duplicateCandidateName(candidate) }));
-  };
-
-  const mergeIntoDraft = (item: ImportReviewItem) => {
-    if (!item.ok || item.status !== "pending" || item.duplicates.length === 0) {
-      return;
-    }
-
-    const merged = onMergeImportDraft(item.normalized, item.reviewId);
-    setImportItems((current) => current.map((candidate) => candidate.reviewId === item.reviewId ? { ...candidate, status: importStatus("merged", merged) } : candidate));
-    setImportMessage(merged ? t("import.rowMerged", { row: item.rowNumber }) : t("import.rowMergeFailed", { row: item.rowNumber }));
-  };
-
-  const skipImport = (item: ImportReviewItem) => {
-    setImportItems((current) => current.map((candidate) => candidate.reviewId === item.reviewId ? { ...candidate, status: "skipped" } : candidate));
-    setImportMessage(t("import.rowSkipped", { row: item.rowNumber }));
-  };
-
-  const exportZip = async () => {
-    if (exporting) {
-      return;
-    }
-
-    setExporting(true);
-    setExportProgress(0);
-    setExportMessage(t("export.zipPreparing"));
-    try {
-      const bundle = await createMultiTableExportWithProgress(accounts, records, (percentage, stage) => {
-        setExportProgress(percentage);
-        setExportMessage(exportStageMessage(stage));
-      });
-      downloadBinaryFile(bundle.zip, "mealledger-export.zip", "application/zip");
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  return (
-    <Panel id={headingId} title={t("import.panelTitle")} eyebrow={t("import.panelEyebrow")}>
-      <section className="portability-section" aria-labelledby="ledger-export-heading">
-        <h3 id="ledger-export-heading">{t("import.exportHeading")}</h3>
-        <div className="export-actions">
-          <select aria-label={t("import.exportFormat")} value={exportFormat} disabled={exporting} onChange={(event) => setExportFormat(event.target.value)}><option value="csv">CSV</option><option value="json">JSON</option><option value="zip">ZIP</option></select>
-          <button className="primary-action" type="button" disabled={exporting} onClick={() => {
-            if (exportFormat === "zip") { exportZip().catch(() => undefined); return; }
-            downloadTextFile(exportFormat === "csv" ? serializeCleanCsv(records) : serializeCleanJson(records), `mealledger-ledger.${exportFormat}`, exportFormat === "csv" ? "text/csv;charset=utf-8" : "application/json;charset=utf-8");
-            setExportMessage(t(exportFormat === "csv" ? "import.csvDownloaded" : "import.jsonDownloaded"));
-          }}>{exporting ? t("import.exportZipProgress", { percent: exportProgress }) : t(exportFormat === "csv" ? "import.exportCsv" : exportFormat === "json" ? "import.exportJson" : "import.exportZip")}</button>
-        </div>
-        {exportMessage ? <p className="panel-copy" aria-live="polite">{exportMessage}</p> : null}
-      </section>
-      <section className="portability-section" aria-labelledby="csv-import-heading">
-        <h3 id="csv-import-heading">{t("import.importCsvHeading")}</h3>
-        <div className="file-picker">
-          <input id="csv-import-file" className="file-picker-input" aria-label={t("import.csvFileAria")} accept=".csv,text/csv" type="file" onChange={handleCsvSelection} />
-          <label className="secondary-action file-picker-button" htmlFor="csv-import-file">{t("import.chooseCsv")}</label>
-          <span className="file-picker-name" aria-live="polite">{selectedFileName || t("import.noFileSelected")}</span>
-        </div>
-        {selectedFileName ? <p className="panel-copy" aria-live="polite">{importMessage}</p> : null}
-      </section>
-      {importItems.length > 0 ? (
-        <section className="draft-list" aria-label={t("import.reviewEyebrow")}>
-          <div className="draft-list-heading">
-            <div>
-              <p className="eyebrow">{t("import.reviewEyebrow")}</p>
-              <h3>{t("import.pendingRows")}</h3>
-            </div>
-            <span>{t("import.pendingCount", { count: importItems.filter((item) => item.status === "pending").length })}</span>
-          </div>
-          {importItems.map((item) => (
-            <article className="draft-card" key={item.reviewId}>
-              <div>
-                <strong>{t("import.rowTitle", { row: item.rowNumber, kind: item.normalized.kind || t("import.unknownKind") })}</strong>
-                <span>{item.normalized.date || item.normalized.period_start || t("import.noDate")} · {item.normalized.account || t("import.noAccount")} · {item.normalized.amount || t("import.noAmount")}</span>
-                {item.errors.length > 0 ? <span>{item.errors.join(" ")}</span> : null}
-                {item.aliasReview ? <span>{item.aliasReview}</span> : null}
-                {item.duplicates.length > 0 ? <span>{t("import.duplicates", { items: item.duplicates.map(duplicateCandidateLabel).join("; ") })}</span> : null}
-                {item.status !== "pending" ? <span>{t("import.status", { status: item.status })}</span> : null}
-              </div>
-                <div className="record-actions">
-                <button className="text-action" type="button" disabled={!item.ok || Boolean(item.aliasReview) || item.duplicates.length > 0 || item.status !== "pending"} onClick={() => confirmImport(item)}>{t("import.confirmRow", { row: item.rowNumber })}</button>
-                {item.duplicates.length > 0 ? <>
-                  <button className="text-action" type="button" disabled={!item.ok || Boolean(item.aliasReview) || item.status !== "pending"} onClick={() => keepSeparate(item)}>{t("import.keepSeparateRow", { row: item.rowNumber })}</button>
-                  <button className="text-action" type="button" disabled={item.status !== "pending"} onClick={() => linkExisting(item)}>{t("import.linkExistingRow", { row: item.rowNumber })}</button>
-                  <button className="text-action" type="button" disabled={!item.ok || Boolean(item.aliasReview) || item.status !== "pending"} onClick={() => mergeIntoDraft(item)}>{t("import.mergeDraftRow", { row: item.rowNumber })}</button>
-                </> : null}
-                <button className="text-action danger-action" type="button" disabled={item.status !== "pending"} onClick={() => skipImport(item)}>{t("import.skipRow", { row: item.rowNumber })}</button>
-              </div>
-            </article>
-          ))}
-        </section>
-      ) : null}
-    </Panel>
   );
 }
 

@@ -1242,6 +1242,132 @@ h2 {
   white-space: nowrap;
 }
 
+.import-result,
+.import-question {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 12px;
+  border-radius: 8px;
+}
+
+.import-result {
+  color: var(--brand-text);
+  background: var(--brand-tint-2);
+}
+
+.import-result > span {
+  font-weight: 700;
+}
+
+.import-question {
+  justify-content: space-between;
+  border: 1px solid var(--amber-border);
+}
+
+.import-question > span {
+  display: grid;
+  flex: 1 1 200px;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.import-question small {
+  color: var(--text-muted);
+}
+
+.import-question select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  font: inherit;
+}
+
+.import-rows {
+  min-width: 0;
+}
+
+.import-rows > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text-primary);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.import-rows > summary::before {
+  flex: none;
+  width: 20px;
+  color: var(--text-muted);
+  content: "▸";
+}
+
+.import-rows[open] > summary::before {
+  content: "▾";
+}
+
+.import-rows > summary::-webkit-details-marker {
+  display: none;
+}
+
+.import-rows > .secondary-action {
+  margin-top: 8px;
+}
+
+.import-rows ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-rows li {
+  display: grid;
+  gap: 2px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-soft);
+  overflow-wrap: anywhere;
+}
+
+.import-rows li:first-child {
+  border-top: 0;
+}
+
+.import-row-main {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.import-row-main > span {
+  flex: none;
+}
+
+.import-rows li p {
+  margin: 0;
+  color: var(--amber);
+  font-size: 13px;
+}
+
+.import-rows li small {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.import-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: -8px;
+}
+
 .account-page {
   width: min(440px, 100%);
   margin-inline: auto;
@@ -2411,7 +2537,7 @@ h2 {
 .field-help,
 .quick-account-error {
   margin: 0;
-  color: var(--amber);
+  color: var(--text-muted);
   font-size: 13px;
   line-height: 1.4;
 }

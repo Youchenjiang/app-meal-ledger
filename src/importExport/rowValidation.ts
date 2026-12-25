@@ -26,6 +26,32 @@ const supportedKinds = new Set<ManualRecordKind>([
   "unresolved-expense",
 ]);
 
+// What a spreadsheet calls each kind, next to the names the export writes.
+const kindNames: Record<string, ManualRecordKind> = {
+  支出: "expense",
+  花費: "expense",
+  收入: "income",
+  轉帳: "transfer",
+  退款: "refund",
+  初始資金: "fund-addition",
+  資金補充: "fund-addition",
+  餘額調整: "adjustment",
+  調整: "adjustment",
+  缺漏支出: "unresolved-expense",
+};
+
+// A sheet that keeps one table per kind has no kind column. Only what a row can
+// mean in one way is filled in: a second account is a transfer, a shop or an
+// item is an expense. A source alone could be income or a top-up, so it stays
+// blank and is asked for.
+function kindOf(row: NormalizedImportRow): string {
+  const written = text(row, "kind");
+  if (written) return kindNames[written] ?? written.toLocaleLowerCase();
+  if (text(row, "target_account")) return "transfer";
+  if (!text(row, "source") && (text(row, "merchant") || text(row, "item_name"))) return "expense";
+  return "";
+}
+
 function text(row: NormalizedImportRow, field: NormalizedImportField): string {
   return row[field]?.trim() ?? "";
 }
@@ -111,7 +137,8 @@ export function validateImportRows(rows: NormalizedImportRow[], accounts: Import
 function validateImportRow(input: NormalizedImportRow, index: number, accounts: ImportAccount[]): ImportRowValidation {
   const normalized: NormalizedImportRow = Object.fromEntries(Object.entries(input).map(([key, value]) => [key, value?.trim() ?? ""])) as NormalizedImportRow;
   const errors: string[] = [];
-  const kind = text(normalized, "kind") as ManualRecordKind;
+  const kind = kindOf(normalized) as ManualRecordKind;
+  normalized.kind = kind;
   const account = validateAccount(normalized, accounts, errors);
   const amount = normalizeImportAmount(normalized, kind, account, errors);
   if (amount) normalized.amount = amount;
@@ -165,8 +192,9 @@ function validateKindFields(normalized: NormalizedImportRow, kind: ManualRecordK
 
 function validateExpenseFields(normalized: NormalizedImportRow, errors: string[]): void {
   validateDateAndRequired(normalized, "category", t("field.category"), errors);
-  required(normalized, "merchant", t("field.merchant"), errors);
-  required(normalized, "item_name", t("field.itemName"), errors);
+  // One of the two names the expense; the other is recorded as 不詳, the same
+  // as when it is typed in by hand.
+  if (!text(normalized, "merchant") && !text(normalized, "item_name")) errors.push(t("validation.merchantOrItem"));
 }
 
 function validateIncomeFields(normalized: NormalizedImportRow, errors: string[]): void {

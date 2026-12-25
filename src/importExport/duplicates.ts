@@ -3,7 +3,8 @@ import type { LocalLedgerRecord } from "../manualLedger/records";
 import type { NormalizedImportRow } from "./rowValidation";
 
 export type ImportDuplicate = {
-  candidateType: "existing-record" | "batch-row";
+  /** "transfer-fee": the row is the fee a transfer in the same file already carries. */
+  candidateType: "existing-record" | "batch-row" | "transfer-fee";
   candidateId: string;
   candidateRowNumber?: number;
   reason: string;
@@ -78,16 +79,41 @@ function matchesRecord(row: NormalizedImportRow, record: LocalLedgerRecord): str
   return recordMatchers[record.kind]?.(row, record) ?? null;
 }
 
-export function detectImportDuplicates(
-  rows: Array<{ rowNumber: number; normalized: NormalizedImportRow }>,
-  records: LocalLedgerRecord[],
-): Map<number, ImportDuplicate[]> {
-  const duplicates = new Map<number, ImportDuplicate[]>();
+/** What every duplicate shares, so a long file is compared bucket by bucket. */
+function bucketKey(...parts: Array<string | undefined>): string {
+  const [amountPart, ...rest] = parts;
+  return JSON.stringify([amount(amountPart), ...rest.map(value)]);
+}
 
-  for (const [index, row] of rows.entries()) {
+function bucketed<Item>(items: Item[], keyOf: (item: Item) => string): Map<string, Item[]> {
+  const buckets = new Map<string, Item[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(item);
+    else buckets.set(key, [item]);
+  }
+  return buckets;
+}
+
+type BatchRow = { rowNumber: number; normalized: NormalizedImportRow };
+
+export function detectImportDuplicates(rows: BatchRow[], records: LocalLedgerRecord[]): Map<number, ImportDuplicate[]> {
+  const duplicates = new Map<number, ImportDuplicate[]>();
+  const rowKey = ({ normalized }: BatchRow) => bucketKey(normalized.amount, normalized.date, normalized.account, normalized.currency);
+  const recordBuckets = bucketed(records, (record) => bucketKey(record.amount, record.localDate, record.accountName, record.currency));
+  const rowBuckets = bucketed(rows, rowKey);
+  const transferFees = bucketed(
+    rows.filter(({ normalized }) => normalized.kind === "transfer" && normalized.fee_amount),
+    ({ normalized }) => bucketKey(normalized.fee_amount, normalized.date, normalized.fee_account, normalized.fee_currency, normalized.fee_category),
+  );
+
+  for (const row of rows) {
+    const key = rowKey(row);
     const matches = [
-      ...findExistingMatches(row.normalized, records),
-      ...findBatchMatches(row.normalized, rows.slice(0, index)),
+      ...findExistingMatches(row.normalized, recordBuckets.get(key) ?? []),
+      ...findBatchMatches(row.normalized, (rowBuckets.get(key) ?? []).filter((other) => other.rowNumber < row.rowNumber)),
+      ...findTransferFee(row.normalized, transferFees),
     ];
 
     if (matches.length > 0) {
@@ -98,6 +124,20 @@ export function detectImportDuplicates(
   return duplicates;
 }
 
+// An exported transfer names its fee, and the fee is a record of its own in the
+// same file. Importing the transfer writes the fee, so the second row would
+// charge it twice.
+function findTransferFee(normalized: NormalizedImportRow, transferFees: Map<string, BatchRow[]>): ImportDuplicate[] {
+  if (normalized.kind !== "expense") return [];
+  const key = bucketKey(normalized.amount, normalized.date, normalized.account, normalized.currency, normalized.category);
+  return (transferFees.get(key) ?? []).map(({ rowNumber }) => ({
+    candidateType: "transfer-fee",
+    candidateId: `batch-${rowNumber}`,
+    candidateRowNumber: rowNumber,
+    reason: "fee already carried by a transfer row",
+  }));
+}
+
 function findExistingMatches(normalized: NormalizedImportRow, records: LocalLedgerRecord[]): ImportDuplicate[] {
   return records.flatMap((record) => {
     const reason = matchesRecord(normalized, record);
@@ -105,10 +145,7 @@ function findExistingMatches(normalized: NormalizedImportRow, records: LocalLedg
   });
 }
 
-function findBatchMatches(
-  normalized: NormalizedImportRow,
-  previousRows: Array<{ rowNumber: number; normalized: NormalizedImportRow }>,
-): ImportDuplicate[] {
+function findBatchMatches(normalized: NormalizedImportRow, previousRows: BatchRow[]): ImportDuplicate[] {
   return previousRows.flatMap((previous) => {
     const candidateId = `batch-${previous.rowNumber}`;
     const reason = matchesRecord(normalized, importedRowAsRecord(previous.normalized, candidateId));

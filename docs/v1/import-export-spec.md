@@ -6,7 +6,7 @@ This file is the canonical V1 import/export policy. Feature-level specs under `d
 
 ## V1 Import Scope
 
-V1 must support CSV import. CSV files should be UTF-8 or UTF-8 with BOM, comma-delimited, and use one header row.
+V1 must support CSV import. CSV files should be UTF-8, UTF-8 with BOM, or Big5 (what Excel saves on a Traditional Chinese Windows), comma-delimited, and use one header row. Bytes are read as UTF-8 first and as Big5 only when they are not valid UTF-8.
 
 V1 may support `.xlsx` only if the implementation already includes a reliable parser. If not, `.xlsx` remains post-V1 and the UI should ask users to export CSV from their spreadsheet tool.
 
@@ -45,6 +45,12 @@ V1 should provide a default mapping for the user's existing spreadsheet headers,
 
 For the existing expense layout, `種類` maps to the expense `category`, while transaction kind maps from `kind` or `類型`. Transfer `原帳戶` and `後帳戶` map to the source and target account fields.
 
+`kind` accepts the exported names and the Chinese names `支出`, `收入`, `轉帳`, `退款`, `初始資金`, `餘額調整`, and `缺漏支出`. A row without a kind is a `transfer` when it names a target account, and an `expense` when it names a merchant or item and no source. Any other row without a kind stays in review.
+
+An expense needs a merchant or an item name. The one that is missing is recorded as 不詳, the same as in manual entry.
+
+Accounts the file names but the user does not have are listed once each, with a button that creates the account. Creating it re-validates every row that was waiting for it.
+
 Saving custom import mappings is post-V1 unless it is simple to keep as local browser preference.
 
 Multi-value import fields such as `tags` should use `|` as the default separator. Import should trim whitespace, drop empty values, and remove duplicates while preserving the first seen order.
@@ -57,7 +63,7 @@ Transfer fee columns are optional. When provided, the importer should create a s
 
 Old labels should map through taxonomy aliases first. Clear labels can be mapped automatically; ambiguous labels should enter review.
 
-`特殊`, `0`, and `?` must not silently map to final categories. They should become review items, `缺漏支出`, or more specific suggested categories.
+`特殊`, `0`, and `?` must not silently map to final categories. The review asks once per label and applies the answer to every row that uses it. A label that is already one of the user's own categories is not asked about.
 
 Legacy source labels should be preserved in `source_label` for audit and later cleanup.
 
@@ -87,7 +93,9 @@ Adjustments should compare date or period, account, amount, reason, and source l
 
 Refunds should compare date, account, amount, linked expense ids when present, merchant or source label, and refund subtype.
 
-Duplicate handling options are skip, keep separate, merge into draft, or link to existing. V1 must not destructively overwrite official records during import.
+A clean export lists a transfer fee both on the transfer and as its own expense. The expense row counts as a duplicate of the transfer row, because importing the transfer writes the fee.
+
+Duplicate handling options are leaving the row out, importing it as a separate entry, or keeping it as a draft. Rows that are ready are imported together with one action, which can be undone. V1 must not destructively overwrite official records during import.
 
 ## Import Limits
 

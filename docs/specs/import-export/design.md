@@ -9,15 +9,15 @@ Recommended flow:
 3. App previews headers.
 4. App maps fields using built-in mappings.
 5. App validates rows and detects duplicates.
-6. App creates review groups.
-7. User confirms, skips, edits, links, or keeps separate.
-8. Confirmed rows create official records through ledger rules.
+6. App sorts rows into ready, possible duplicate, and needs attention.
+7. User creates missing accounts, settles unclear categories, and decides on duplicates; the groups are derived again after each answer.
+8. Ready rows create official records through ledger rules in one step, which can be undone.
 
 ## Supported Formats
 
 V1 required:
 
-- CSV, UTF-8 or UTF-8 with BOM
+- CSV, UTF-8, UTF-8 with BOM, or Big5
 
 V1 optional:
 

@@ -22,7 +22,7 @@ This spec does not cover government cloud invoice sync, bank API sync, full medi
 ## Import Requirements
 
 WHEN the user imports data in V1
-THE SYSTEM SHALL support CSV files encoded as UTF-8 or UTF-8 with BOM.
+THE SYSTEM SHALL support CSV files encoded as UTF-8, UTF-8 with BOM, or Big5.
 
 WHEN the user imports `.xlsx`
 THE SYSTEM SHALL support it only if a reliable parser is included; otherwise the UI shall ask the user to export CSV first.
@@ -57,8 +57,17 @@ THE SYSTEM SHALL create a linked fee expense rather than hiding the fee in the t
 WHEN an import row is incomplete or ambiguous
 THE SYSTEM SHALL create a draft/review item, not an official ledger record.
 
-WHEN an import row is valid and user-confirmed
-THE SYSTEM SHALL create official ledger records.
+WHEN import rows are valid and need no decision
+THE SYSTEM SHALL import them together with one confirmation, and let the user undo that import.
+
+WHEN the reject policy for negative balances is on and an import would leave an account below zero
+THE SYSTEM SHALL import none of its rows and say why.
+
+WHEN rows name accounts that do not exist
+THE SYSTEM SHALL list each account once and offer to create it, then re-validate the waiting rows.
+
+WHEN an expense row lacks either the merchant or the item name
+THE SYSTEM SHALL record the missing one as 不詳, and ask only when both are missing.
 
 ## Deduplication Requirements
 
@@ -69,7 +78,7 @@ WHEN imported rows match existing records by business heuristics
 THE SYSTEM SHALL warn the user before confirmation.
 
 WHEN duplicate candidates exist
-THE SYSTEM SHALL offer skip, keep separate, merge into draft, or link to existing.
+THE SYSTEM SHALL offer leaving the row out, importing it as a separate entry, or keeping it as a draft.
 
 WHEN importing transfers
 THE SYSTEM SHALL use transfer-specific duplicate fields including source account, target account, source amount, target amount, date, and source label.

@@ -458,18 +458,21 @@ describe("App shell draft flow", () => {
     renderWorkspace();
 
     await openWorkspace(user);
+    await createExpenseRecord(user);
     await user.click(screen.getByRole("button", { name: "設定" }));
     await user.click(screen.getByRole("tab", { name: "資料" }));
 
-    expect(screen.getByRole("button", { name: "匯出 CSV" })).toHaveClass("primary-action");
+    expect(screen.getByText("共 1 筆明細，不含照片。")).toBeInTheDocument();
     expect(screen.getByLabelText("匯出格式")).toHaveValue("csv");
-    await user.click(screen.getByRole("button", { name: "匯出 CSV" }));
-    expect(screen.getByText("CSV 匯出已下載,未包含圖片內容。")).toBeInTheDocument();
+    const downloaded = (format: string) => `已下載 mealledger-${testLocalDate()}.${format}。`;
+    await user.click(screen.getByRole("button", { name: "匯出" }));
+    expect(await screen.findByText(downloaded("csv"))).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("匯出格式"), "json");
-    await user.click(screen.getByRole("button", { name: "匯出 JSON" }));
-    expect(screen.getByText("JSON 匯出已下載,未包含圖片內容。")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "匯出" }));
+    expect(await screen.findByText(downloaded("json"))).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("匯出格式"), "zip");
-    await user.click(screen.getByRole("button", { name: "匯出 ZIP" }));
+    await user.click(screen.getByRole("button", { name: "匯出" }));
+    expect(await screen.findByText(downloaded("zip"))).toBeInTheDocument();
 
     expect(createObjectURL).toHaveBeenCalledTimes(3);
     expect(revokeObjectURL).toHaveBeenCalledTimes(3);
@@ -479,102 +482,94 @@ describe("App shell draft flow", () => {
     Object.defineProperty(window.URL, "revokeObjectURL", { configurable: true, value: originalRevokeObjectURL });
   });
 
-  test("validates a CSV selection without writing ledger records", async () => {
+  const importCsv = async (user: ReturnType<typeof userEvent.setup>, lines: string[]) => {
+    await user.click(screen.getByRole("button", { name: "設定" }));
+    await user.click(screen.getByRole("tab", { name: "資料" }));
+    await user.upload(screen.getByLabelText("CSV 匯入檔案"), new File([`${lines.join("\n")}\n`], "ledger.csv", { type: "text/csv" }));
+  };
+  const storedRecords = () => JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<Record<string, unknown>>;
+
+  test("shows what a CSV holds before anything is written, and creates the account it names", async () => {
     const user = userEvent.setup();
     renderWorkspace();
 
     await openWorkspace(user);
-    await user.click(screen.getByRole("button", { name: "設定" }));
-    await user.click(screen.getByRole("tab", { name: "資料" }));
-    const file = new File([`date,account,amount\n${testLocalDate()},Cash,417\n`], "ledger.csv", { type: "text/csv" });
-    await user.upload(screen.getByLabelText("CSV 匯入檔案"), file);
+    await importCsv(user, ["日期,帳戶,店家,名稱,種類,金額", `${testLocalDate()},皮夾,全聯,香蕉,日用,417`, `${testLocalDate()},皮夾,,咖啡,飲料,60`]);
 
-    expect(await screen.findByText("CSV 已就緒待審核:1 列、3 欄。已對應:date, account, amount。可直接匯入:0 列;需審核:1 列。尚未建立任何記錄。")).toBeInTheDocument();
-    expect(window.localStorage.getItem("mealledger.manual-ledger.records")).toBe("[]");
+    expect(await screen.findByText("ledger.csv：讀到 2 筆")).toBeInTheDocument();
+    expect(screen.getByText("有 2 筆用到「皮夾」，但你還沒有這個帳戶。")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "匯入 2 筆" })).not.toBeInTheDocument();
+    expect(storedRecords()).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "建立「皮夾」（TWD）" }));
+    await user.click(screen.getByRole("button", { name: "匯入 2 筆" }));
+    expect(screen.getByText("已匯入 2 筆到明細。")).toBeInTheDocument();
+    expect(storedRecords()).toEqual([
+      expect.objectContaining({ kind: "expense", counterparty: "全聯", counterpartyMissing: false }),
+      expect.objectContaining({ kind: "expense", itemName: "咖啡", counterpartyMissing: true }),
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "開啟明細" }));
+    expect(screen.getByText("香蕉")).toBeInTheDocument();
+    expect(screen.getByText("咖啡")).toBeInTheDocument();
   });
 
-  test("confirms a valid CSV row into the local ledger through review", async () => {
+  test("takes back an import and can bring the same rows in again", async () => {
     const user = userEvent.setup();
     renderWorkspace();
 
     await openWorkspace(user);
     await addAccount(user, "Daily wallet");
-    await user.click(screen.getByRole("button", { name: "設定" }));
-    await user.click(screen.getByRole("tab", { name: "資料" }));
-    const file = new File([
-      `date,kind,account,amount,currency,merchant,item_name,category\n${testLocalDate()},expense,Daily wallet,417,TWD,全聯,香蕉,日用\n`,
-    ], "ledger.csv", { type: "text/csv" });
-    await user.upload(screen.getByLabelText("CSV 匯入檔案"), file);
+    const before = storedRecords().length;
+    await importCsv(user, ["date,kind,account,amount,merchant,item_name,category", `${testLocalDate()},支出,Daily wallet,417,全聯,香蕉,日用`]);
 
-    await user.click(await screen.findByRole("button", { name: "確認匯入第 2 列" }));
-    expect(screen.getByText("第 2 列已匯入本機明細。")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /^明細/u }));
-
-    expect(screen.getByText("全聯")).toBeInTheDocument();
-    expect(screen.getByText("TWD 417")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "匯入 1 筆" }));
+    expect(storedRecords()).toHaveLength(before + 1);
+    await user.click(screen.getByRole("button", { name: "復原" }));
+    expect(storedRecords()).toHaveLength(before);
+    await user.click(screen.getByRole("button", { name: "匯入 1 筆" }));
+    expect(storedRecords()).toHaveLength(before + 1);
   });
 
-  test("blocks a CSV row that duplicates an existing active ledger record", async () => {
+  test("keeps possible duplicates out until each one is settled", async () => {
     const user = userEvent.setup();
     renderWorkspace();
 
     await openWorkspace(user);
     await createExpenseRecord(user);
-    await user.click(screen.getByRole("button", { name: "設定" }));
-    await user.click(screen.getByRole("tab", { name: "資料" }));
-    const file = new File([
-      `date,kind,account,amount,currency,merchant,item_name,category\n${testLocalDate()},expense,Daily wallet,417,TWD,全聯,香蕉,日用\n`,
-    ], "duplicate.csv", { type: "text/csv" });
-    await user.upload(screen.getByLabelText("CSV 匯入檔案"), file);
+    const row = `${testLocalDate()},expense,Daily wallet,417,TWD,全聯,香蕉,日用`;
+    await importCsv(user, ["date,kind,account,amount,currency,merchant,item_name,category", row, row, row]);
 
-    expect(await screen.findByText(/重複候選:record-/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "確認匯入第 2 列" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "略過第 2 列" })).toBeEnabled();
-  });
+    expect(await screen.findByText("可能重複的 3 筆")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^匯入 \d+ 筆$/u })).not.toBeInTheDocument();
+    expect(screen.getAllByText("明細裡已經有「香蕉」。")).toHaveLength(3);
 
-  test("supports keeping a duplicate separate and linking another duplicate", async () => {
-    const user = userEvent.setup();
-    renderWorkspace();
+    await user.click(screen.getAllByRole("button", { name: "不是同一筆，匯入" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "放到草稿" })[0]);
+    await user.click(screen.getByRole("button", { name: "是同一筆，不匯入" }));
+    expect(storedRecords()).toHaveLength(2);
+    expect(screen.queryByText(/可能重複的/u)).not.toBeInTheDocument();
 
-    await openWorkspace(user);
-    await createExpenseRecord(user);
-    await user.click(screen.getByRole("button", { name: "設定" }));
-    await user.click(screen.getByRole("tab", { name: "資料" }));
-    const file = new File([
-      `date,kind,account,amount,currency,merchant,item_name,category\n${testLocalDate()},expense,Daily wallet,417,TWD,全聯,香蕉,日用\n${testLocalDate()},expense,Daily wallet,417,TWD,全聯,香蕉,日用\n`,
-    ], "duplicate-actions.csv", { type: "text/csv" });
-    await user.upload(screen.getByLabelText("CSV 匯入檔案"), file);
-
-    await user.click(await screen.findByRole("button", { name: "保留為獨立第 2 列" }));
-    await user.click(screen.getByRole("button", { name: "連結現有第 3 列" }));
-    expect(screen.getByText("狀態:kept-separate")).toBeInTheDocument();
-    expect(screen.getByText("狀態:linked")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /^明細/u }));
-    expect(screen.getAllByText("全聯")).toHaveLength(2);
-  });
-
-  test("moves a duplicate into the persisted local draft queue", async () => {
-    const user = userEvent.setup();
-    renderWorkspace();
-
-    await openWorkspace(user);
-    await createExpenseRecord(user);
-    await user.click(screen.getByRole("button", { name: "設定" }));
-    await user.click(screen.getByRole("tab", { name: "資料" }));
-    const file = new File([
-      `date,kind,account,amount,currency,merchant,item_name,category\n${testLocalDate()},expense,Daily wallet,417,TWD,全聯,香蕉,日用\n`,
-    ], "duplicate-draft.csv", { type: "text/csv" });
-    await user.upload(screen.getByLabelText("CSV 匯入檔案"), file);
-
-    await user.click(await screen.findByRole("button", { name: "合併為草稿第 2 列" }));
-    await user.click(screen.getByRole("button", { name: /^明細/u }));
+    await user.click(screen.getByRole("button", { name: "開啟明細" }));
     expect(screen.getByText("1 筆本機草稿")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^明細/u }).querySelector(".nav-badge")).toHaveTextContent("1");
     await user.click(screen.getByRole("button", { name: "確認寫入明細" }));
-    expect(screen.getByText("草稿已確認寫入本機明細。")).toBeInTheDocument();
-    expect(screen.queryByText("1 筆本機草稿")).not.toBeInTheDocument();
-    expect(JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]")).toHaveLength(2);
+    expect(storedRecords()).toHaveLength(3);
+  });
+
+  test("asks once about an unclear category and applies it to every row", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await openWorkspace(user);
+    await addAccount(user, "Daily wallet");
+    const before = storedRecords().length;
+    await importCsv(user, ["日期,帳戶,店家,種類,金額", `${testLocalDate()},Daily wallet,甲,特殊,10`, `${testLocalDate()},Daily wallet,乙,特殊,20`]);
+
+    expect(await screen.findByText("需要處理的 2 筆")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("「特殊」改成哪一類"), "手續費");
+    await user.click(screen.getByRole("button", { name: "匯入 2 筆" }));
+    expect(storedRecords().slice(before).map((record) => record.category)).toEqual(["手續費", "手續費"]);
   });
 
   test("offers cancel choices and persists an incomplete manual entry as a local draft", async () => {
@@ -823,8 +818,8 @@ describe("App shell draft flow", () => {
     await user.click(screen.getByRole("tab", { name: "資料" }));
     await user.upload(screen.getByLabelText("CSV 匯入檔案"), new File(["unknown,other\nvalue\n"], "invalid.csv", { type: "text/csv" }));
 
-    const rejectionMessage = await screen.findByText(/CSV 已拒絕:/);
-    expect(rejectionMessage).toHaveTextContent("CSV 標題未包含受支援的明細欄位。");
+    const rejectionMessage = await screen.findByText(/^這個檔案沒辦法匯入：/u);
+    expect(rejectionMessage).toHaveTextContent("找不到認得的欄位。第一列要有日期、帳戶、金額這類名稱。");
     expect(window.localStorage.getItem("mealledger.manual-ledger.records")).toBe("[]");
   });
 
