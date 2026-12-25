@@ -59,8 +59,8 @@ merchant and account · category on the second. It used to switch between one, t
 and three lines at 450px and 300px; a date column, a status badge, and two icon
 buttons were what made one line impossible on a phone. The day heading now
 carries the date, unsynced records are marked only when others are synced, and
-the row itself is the button that opens it, so one layout fits from 240px up.
-Below 240px the tile gives its room to the words.
+the row itself is the button that opens it, so one layout fits every phone from
+320px up. In a container under 260px the tile gives its room to the words.
 
 The merchant gives way first: the account · category line may take everything
 except the room five characters need (`max-width: calc(100% - 5em)`).

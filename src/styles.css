@@ -2638,8 +2638,8 @@ h2 {
   outline-offset: -2px;
 }
 
-/* Narrower than any supported phone: the tile's room goes to the words. */
-@container ledger-rows (max-width: 239px) {
+/* Narrower than a 320px phone leaves it: the tile's room goes to the words. */
+@container ledger-rows (max-width: 259px) {
   .ledger-record-card {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
