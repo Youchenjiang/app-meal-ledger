@@ -2348,7 +2348,7 @@ function LedgerPage({
       />
       {editingRecord ? (
         <EditorDialog
-          title={t("ledger.editRecordTitle", { name: recordDisplayName(editingRecord) })}
+          title={t("ledger.editRecordTitle", { name: recordTitle(editingRecord) })}
           onClose={() => setEditingRecordId(null)}
         >
           <RecordEditor
@@ -2720,8 +2720,8 @@ function RecordEditor({
 }>) {
   const [amount, setAmount] = useState(record.amount);
   const [category, setCategory] = useState(record.category);
-  const [counterparty, setCounterparty] = useState(record.counterparty);
-  const [itemName, setItemName] = useState(record.itemName);
+  const [counterparty, setCounterparty] = useState(record.counterpartyMissing ? "" : record.counterparty);
+  const [itemName, setItemName] = useState(record.itemNameMissing ? "" : record.itemName);
   const [reason, setReason] = useState(record.reason);
   const [note, setNote] = useState(record.note);
   const [localDate, setLocalDate] = useState(record.localDate);
@@ -2754,9 +2754,12 @@ function RecordEditor({
   const amountModeLabel = recurrenceAmountMode === "variable" ? t("ledger.variableAmount") : t("ledger.fixedAmount");
 
   return (
-    <form className="record-editor" aria-label={t("ledger.editRecordTitle", { name: recordDisplayName(record) })} onSubmit={(event) => {
+    <form className="record-editor" aria-label={t("ledger.editRecordTitle", { name: recordTitle(record) })} onSubmit={(event) => {
       event.preventDefault();
-      const patch: Partial<EditableRecordFields> = { amount, category, counterparty, itemName, reason, note };
+      const patch: Partial<EditableRecordFields> = { amount, category, reason, note };
+      // An unknown name left blank stays exactly as it was stored.
+      if (counterparty || !record.counterpartyMissing) patch.counterparty = counterparty;
+      if (itemName || !record.itemNameMissing) patch.itemName = itemName;
       if (hasDay && localDate) patch.localDate = localDate;
       const account = accountChoices.find((choice) => choice.id === accountId);
       if (account && account.id !== record.accountId) {

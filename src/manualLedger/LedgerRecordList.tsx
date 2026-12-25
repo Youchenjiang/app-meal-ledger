@@ -5,7 +5,7 @@ import { CategoryTile } from "../taxonomy/CategoryTile";
 import { formatAccountBalance } from "./balances";
 import { formatAmountString } from "./money";
 import type { LocalLedgerRecord } from "./records";
-import { recordTitle } from "./recordDisplay";
+import { recordMerchant, recordTitle } from "./recordDisplay";
 import { flowTotals, groupByDay, groupByMonth, isMoneyIn, ledgerDateKey, type CurrencyTotal, type LedgerGroup } from "./ledgerGroups";
 
 // Rows drawn before 顯示更早的記錄 is needed. Years of entries should not make
@@ -120,12 +120,13 @@ function LedgerRecordRow({ record, today, showDate, markLocal, onEdit }: Readonl
   // an ellipsis, and an ellipsis changes what is painted, not what exists: the
   // full value goes in a title so a clipped name is still readable.
   const itemName = recordTitle(record);
-  const merchant = record.itemName && !record.itemNameMissing ? record.counterparty || record.reason : "";
+  const party = recordMerchant(record) || record.reason;
+  const merchant = party === itemName ? "" : party;
   const metaLine = accountLine(record, t);
   const date = periodLabel(record, today) || (showDate ? friendlyDate(ledgerDateKey(record), today) : "");
   return (
     <article className={`ledger-record-card ${isVoided ? "voided-record" : ""}`}>
-      <CategoryTile category={record.category} kind={record.kind} />
+      <CategoryTile category={record.category} kind={record.kind} size={36} />
       <span className="record-name">
         <strong className="record-item" id={titleId} title={itemName}>{itemName}</strong>
       </span>

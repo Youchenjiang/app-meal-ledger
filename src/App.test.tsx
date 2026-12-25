@@ -327,7 +327,8 @@ describe("App shell draft flow", () => {
     expect(screen.getByText("記錄已存入本機明細。")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "開啟明細" }));
 
-    expect(screen.getByText("商家不詳")).toBeInTheDocument();
+    // The labels are stored, but the ledger names the entry by its category.
+    expect(document.querySelector(".record-item")).toHaveTextContent("日用");
     expect(JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]")).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -1649,7 +1650,7 @@ describe("ledger days and filters", () => {
       { id: "acc-yen", name: "日圓", currency: "JPY" },
     ].map((account) => ({ ...account, type: "editable", allowNegativeBalance: true, status: "active", createdAt: "2026-08-01T00:00:00.000Z", updatedAt: "2026-08-01T00:00:00.000Z" }))));
     await seedLedger(user, [
-      seedRecord({ id: "r1", localDate: "2025-08-17", itemName: "", itemNameMissing: true }),
+      seedRecord({ id: "r1", localDate: "2025-08-17", itemName: "品項不詳", itemNameMissing: true }),
       seedRecord({ id: "fee", localDate: "2025-08-17", itemName: "手續費", linkedRecordId: "r1" }),
     ]);
 
@@ -1659,6 +1660,7 @@ describe("ledger days and filters", () => {
     expect(within(dialog.getByLabelText("帳戶")).getAllByRole("option").map((option) => option.textContent)).toEqual(["錢包", "銀行"]);
     await user.selectOptions(dialog.getByLabelText("帳戶"), "銀行");
     fireEvent.change(dialog.getByLabelText("日期"), { target: { value: "2025-08-15" } });
+    expect(dialog.getByLabelText("品項名稱")).toHaveValue("");
     await user.type(dialog.getByLabelText("品項名稱"), "牛奶");
     await user.click(dialog.getByRole("button", { name: "儲存變更" }));
 
@@ -1666,6 +1668,14 @@ describe("ledger days and filters", () => {
     expect(days()).toEqual(["2025/8/15（五）: 牛奶, 手續費"]);
     const stored = JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as LocalLedgerRecord[];
     expect(stored[0]).toMatchObject({ localDate: "2025-08-15", accountId: "acc-bank", accountName: "銀行", itemNameMissing: false, version: 2 });
+  });
+
+  test("names an entry by its category when nothing else is known", async () => {
+    const user = userEvent.setup();
+    await seedLedger(user, [seedRecord({ id: "r1", itemName: "品項不詳", itemNameMissing: true, counterparty: "商家不詳", counterpartyMissing: true })]);
+
+    expect(document.querySelector(".record-item")).toHaveTextContent("日用");
+    expect(screen.queryByText(/不詳/)).not.toBeInTheDocument();
   });
 
   test("marks unsynced rows only when others are synced", async () => {

@@ -32,7 +32,13 @@ export function recordDisplayName(record: LocalLedgerRecord): string {
 export function recordTitle(record: LocalLedgerRecord): string {
   if (record.itemName && !record.itemNameMissing) return record.itemName;
   if (record.kind === "transfer") return kindLabel(record.kind);
-  return recordDisplayName(record);
+  // "商家不詳" names nothing, so the category stands in for it.
+  return recordMerchant(record) || record.reason || record.category || kindLabel(record.kind);
+}
+
+/** The merchant or source when it is known, and nothing when it is 不詳. */
+export function recordMerchant(record: LocalLedgerRecord): string {
+  return record.counterpartyMissing ? "" : record.counterparty.trim();
 }
 
 // Opening balances (期初餘額) are the account's starting point, not a

@@ -2500,8 +2500,6 @@ h2 {
 
 .ledger-record-card .category-tile {
   grid-area: tile;
-  width: 36px;
-  height: 36px;
 }
 
 .ledger-record-card .record-name {
@@ -2598,6 +2596,28 @@ h2 {
   color: var(--amber-strong);
 }
 
+.icon-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.icon-action:hover {
+  color: var(--text-primary);
+}
+
+.editor-panel-header .icon-action {
+  margin: -8px -10px -8px 0;
+}
+
 /* The whole row opens the entry. */
 .record-open {
   position: absolute;
@@ -2648,6 +2668,7 @@ h2 {
 }
 
 .ledger-month-heading h2 {
+  margin: 0;
   font-size: 20px;
 }
 
@@ -2682,6 +2703,7 @@ h2 {
 }
 
 .ledger-section-heading h3 {
+  margin: 0;
   font-size: 15px;
 }
 
@@ -4659,4 +4681,14 @@ button.action-card.unavailable {
   /* A green drop shadow disappears against the near-black nav bar, so the raised
      look leans on a lighter brand ring plus a deeper shadow cast on the page. */
   --fab-shadow: 0 0 0 2px var(--brand-border-strong), 0 8px 18px rgba(0, 0, 0, 0.6);
+}
+
+/* iOS zooms the page in when a field smaller than 16px gets focus, and leaves
+   it zoomed. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
