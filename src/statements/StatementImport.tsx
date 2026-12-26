@@ -140,13 +140,13 @@ function PasswordForm({ name, error, busy, onOpen, onCancel }: Readonly<{ name: 
   };
   return (
     <form className="statement-password" autoComplete="off" onSubmit={submit}>
-      <label htmlFor="statement-password">{t("statement.passwordLabel", { file: name })}</label>
+      <label htmlFor="statement-password">{t("statement.lockedFile", { file: name })}</label>
       <div>
         <input ref={box} id="statement-password" type="password" autoFocus autoComplete="off" autoCapitalize="characters" spellCheck={false} disabled={busy} aria-describedby="statement-password-help" />
         <button className="primary-action" type="submit" disabled={busy}>{busy ? t("statement.reading") : t("statement.open")}</button>
       </div>
       {error ? <p className="quick-account-error" role="alert">{error}</p> : null}
-      <p className="field-help" id="statement-password-help">{t("statement.passwordHelp")}</p>
+      <p className="field-help" id="statement-password-help">{t("statement.lockedHelp")}</p>
       <button className="quiet-action" type="button" disabled={busy} onClick={onCancel}>{t("ai.cancel")}</button>
     </form>
   );
