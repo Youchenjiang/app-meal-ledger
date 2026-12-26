@@ -44,6 +44,14 @@ describe("buildLedgerSystemPrompt", () => {
     expect(prompt).toContain("明確說出");
   });
 
+  test("tells the model which way money goes, as the on-device reader does", () => {
+    const prompt = buildLedgerSystemPrompt(context);
+    expect(prompt).toContain("2026-08-08(星期六)");
+    expect(prompt).toContain("別人還我");
+    expect(prompt).toContain("儲值悠遊卡");
+    expect(prompt).toContain("「三個便當各80」是 240");
+  });
+
   test("restricts accounts and categories to the lists under the existing policy", () => {
     const prompt = buildLedgerSystemPrompt(context);
     expect(prompt).toContain("account 只能從這些帳戶選");
