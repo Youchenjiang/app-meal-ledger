@@ -9,7 +9,12 @@
         try {
           var stored = localStorage.getItem("mealledger.locale");
           var locale = stored === "en-US" ? "en-US" : stored === "zh-TW" ? "zh-TW" : null;
-          if (!locale) locale = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh-TW" : "en-US";
+          // The same rule as detectBrowserLocale in src/i18n/index.ts.
+          if (!locale) {
+            var languages = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""];
+            var chinese = languages.some(function (language) { return language.toLowerCase().startsWith("zh"); });
+            locale = chinese || Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Taipei" ? "zh-TW" : "en-US";
+          }
           document.documentElement.lang = locale === "zh-TW" ? "zh-Hant" : "en";
         } catch (error) {
           // No storage access: keep the zh-Hant default from the markup.

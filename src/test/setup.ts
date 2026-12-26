@@ -13,6 +13,10 @@ if (typeof navigator !== "undefined") {
     configurable: true,
     get: () => "zh-TW",
   });
+  Object.defineProperty(navigator, "languages", {
+    configurable: true,
+    get: () => ["zh-TW"],
+  });
 }
 
 // The i18n store is module-level, so a test that switches locale (e.g. the
