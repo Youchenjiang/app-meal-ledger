@@ -2935,8 +2935,7 @@ button.spending-category-name:focus-visible::after {
   margin: 0 5px;
 }
 
-.ledger-record-card .record-status,
-.ledger-record-card .record-state-label {
+.ledger-record-card .record-status {
   flex: none;
   margin-left: 8px;
   font-style: normal;
@@ -3001,6 +3000,13 @@ button.spending-category-name:focus-visible::after {
 
   .ledger-record-card .category-tile {
     display: none;
+  }
+
+  .ledger-record-card.voided-record {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "name amount restore"
+      "meta meta restore";
   }
 }
 
@@ -3492,9 +3498,8 @@ button.spending-category-name:focus-visible::after {
 /* One-line entry points inside the form (turn a record recurring / complete
    details for unresolved expenses); expand into the full controls. */
 .set-recurrence-toggle {
-  grid-column: 1 / -1;
   justify-self: start;
-  min-height: 34px;
+  min-height: 40px;
   padding: 0 10px;
   border: 1px dashed var(--border-strong);
   border-radius: 6px;
@@ -3654,11 +3659,58 @@ button.spending-category-name:focus-visible::after {
   accent-color: var(--brand);
 }
 
-.voided-record {
-  opacity: 0.62;
+.voided-record .record-item,
+.voided-record .record-amount {
+  color: var(--text-muted);
 }
 
-.record-state-label,
+.voided-record {
+  grid-template-areas:
+    "tile name amount restore"
+    "tile meta meta restore";
+  grid-template-columns: 36px minmax(0, 1fr) auto auto;
+}
+
+.record-restore {
+  grid-area: restore;
+}
+
+.voided-records {
+  padding: 4px 16px;
+  container: ledger-rows / inline-size;
+}
+
+.voided-records > summary {
+  min-height: 44px;
+  color: var(--text-muted);
+  line-height: 44px;
+  cursor: pointer;
+}
+
+.undo-toast {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--nav-height) + var(--fab-overhang) + 12px + env(safe-area-inset-bottom, 0px));
+  left: 16px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 6px 8px 6px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  box-shadow: 0 8px 28px rgb(36 35 33 / 22%);
+}
+
+.undo-toast > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .danger-action {
   color: var(--danger-text);
   font-weight: 700;

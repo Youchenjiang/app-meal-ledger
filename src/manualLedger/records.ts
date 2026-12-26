@@ -412,3 +412,23 @@ export function voidOfficialRecord(
     auditEvent: auditEvent(voidedRecord, "record-voided", ["recordState"], updatedAt),
   };
 }
+
+/** Brings a voided record back, so a mistaken delete costs nothing. */
+export function restoreOfficialRecord(
+  record: LocalLedgerRecord,
+  updatedAt: string,
+): { record: LocalLedgerRecord; auditEvent: LocalAuditEvent } {
+  const restoredRecord = {
+    ...record,
+    recordState: "active" as const,
+    status: "local-only" as const,
+    version: record.version + 1,
+    idempotencyKey: nextRecordActionKey(record, record.version + 1),
+    updatedAt,
+  };
+
+  return {
+    record: restoredRecord,
+    auditEvent: auditEvent(restoredRecord, "record-updated", ["recordState"], updatedAt),
+  };
+}

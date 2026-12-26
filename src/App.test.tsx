@@ -1293,12 +1293,17 @@ describe("App shell draft flow", () => {
     await user.click(screen.getByRole("button", { name: "編輯" }));
     await user.click(screen.getByRole("button", { name: "作廢" }));
     await user.click(screen.getByRole("button", { name: "確認" }));
-    expect(screen.getByText("已作廢")).toBeInTheDocument();
+    expect(screen.getByText("「香蕉」已作廢。")).toBeInTheDocument();
+    expect(screen.getByText("已作廢的 1 筆")).toBeInTheDocument();
 
     const storedRecords = JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<{ recordState: string; version: number }>;
     const storedAuditEvents = JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.audit-events") ?? "[]") as Array<{ eventType: string }>;
     expect(storedRecords[0]).toMatchObject({ recordState: "voided", version: 3 });
     expect(storedAuditEvents.map((event) => event.eventType)).toEqual(["record-created", "record-updated", "record-voided"]);
+
+    await user.click(within(screen.getByText("「香蕉」已作廢。").closest("output") as HTMLElement).getByRole("button", { name: "復原" }));
+    expect(screen.queryByText(/已作廢/u)).not.toBeInTheDocument();
+    expect(screen.getByText("支出 TWD 500", { selector: ".ledger-section-heading span" })).toBeInTheDocument();
   });
 
   test("hard-delete mode removes the record and its audit history entirely", async () => {
@@ -1916,7 +1921,13 @@ describe("ledger days and filters", () => {
     await user.click(within(screen.getByText("轉帳").closest("article") as HTMLElement).getByRole("button", { name: "編輯" }));
     await user.click(screen.getByRole("button", { name: "作廢" }));
     await user.click(screen.getByRole("button", { name: "確認" }));
-    expect(screen.getAllByText("已作廢")).toHaveLength(2);
+    const states = () => (JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<{ recordState: string }>).map((record) => record.recordState);
+    expect(states()).toEqual(["voided", "voided"]);
+
+    // They come back together too, and only the transfer is listed for it.
+    await user.click(screen.getByText("已作廢的 1 筆"));
+    await user.click(screen.getByRole("button", { name: "復原", description: "轉帳" }));
+    expect(states()).toEqual(["active", "active"]);
   });
 
   test("marks unsynced rows only when others are synced", async () => {

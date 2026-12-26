@@ -210,7 +210,8 @@ export const enUS: Record<string, string> = {
 
   // --- ledger page ---
   "ledger.startRecord": "Start a record",
-  "ledger.voided": "Voided",
+  "ledger.voidedCount": "{count} voided",
+  "ledger.voidedMessage": "“{name}” is voided.",
   "ledger.localOnly": "This device only",
   "ledger.completeDetails": "Complete details",
   "ledger.backToEdit": "Back to edit",
@@ -228,7 +229,7 @@ export const enUS: Record<string, string> = {
   "ledger.currentCycleOnlyHint": "This record applies to the current cycle only and will not repeat.",
   "ledger.edit": "Edit",
   "ledger.void": "Void",
-  "ledger.voidConfirm": "Void this record? It stays in history but leaves the current balance.",
+  "ledger.voidConfirm": "Void this record? It leaves the balance and spending, and you can bring it back later.",
   "ledger.delete": "Delete",
   "ledger.deleteConfirm": "Permanently delete this record? This cannot be undone.",
   "ledger.saveChanges": "Save changes",
@@ -455,7 +456,7 @@ export const enUS: Record<string, string> = {
   "settings.ledgerEyebrow": "Ledger",
   "settings.deleteBehaviorTitle": "Delete behavior",
   "settings.deleteVoid": "Void",
-  "settings.deleteVoidHint": "Stays in the ledger marked as voided, and no longer counts toward balances or spending.",
+  "settings.deleteVoidHint": "Moves to Voided at the end of the ledger, no longer counts, and can be brought back.",
   "settings.deleteHard": "Hard delete",
   "settings.deleteHardHint": "Removed from the ledger together with a transfer's fee. This cannot be undone.",
   "settings.deleteActionLegend": "Delete action",

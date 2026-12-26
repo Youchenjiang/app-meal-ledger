@@ -76,6 +76,32 @@ export function LedgerRecordList({ records, today, byDay, onEdit, showOnlyMonth 
   );
 }
 
+/** Voided records, out of the way of the ledger but one tap from coming back. */
+export function VoidedRecords({ records, today, onRestore }: Readonly<{
+  records: readonly LocalLedgerRecord[];
+  today: string;
+  onRestore: (id: string) => void;
+}>) {
+  const { t } = useI18n();
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  if (records.length === 0) return null;
+  return (
+    <details className="voided-records">
+      <summary>{t("ledger.voidedCount", { count: records.length })}</summary>
+      <div className="ledger-section-rows">
+        {records.slice(0, limit).map((record) => (
+          <LedgerRecordRow key={record.id} record={record} today={today} showDate markLocal={false} onRestore={() => onRestore(record.id)} />
+        ))}
+      </div>
+      {records.length > limit ? (
+        <button className="quiet-action ledger-more" type="button" onClick={() => setLimit((current) => current + PAGE_SIZE)}>
+          {t("ledger.showMore", { count: records.length - limit })}
+        </button>
+      ) : null}
+    </details>
+  );
+}
+
 // Glue each code to its amount with a non-breaking space. The summary wraps
 // once a day holds several currencies, and a normal space lets the break land
 // inside a total, leaving "JPY" stranded above its own number.
@@ -108,12 +134,13 @@ function periodLabel(record: LocalLedgerRecord, today: string): string {
   return `${friendlyDate(periodStart, today)} – ${friendlyDate(periodEnd, today)}`;
 }
 
-function LedgerRecordRow({ record, today, showDate, markLocal, onEdit }: Readonly<{
+function LedgerRecordRow({ record, today, showDate, markLocal, onEdit, onRestore }: Readonly<{
   record: LocalLedgerRecord;
   today: string;
   showDate: boolean;
   markLocal: boolean;
-  onEdit: () => void;
+  onEdit?: () => void;
+  onRestore?: () => void;
 }>) {
   const { t } = useI18n();
   const titleId = useId();
@@ -139,12 +166,12 @@ function LedgerRecordRow({ record, today, showDate, markLocal, onEdit }: Readonl
         {date ? <span className="record-date" title={ledgerDateKey(record)}>{date}</span> : null}
         {merchant ? <span className="record-merchant" title={merchant}>{merchant}</span> : null}
         <span className="record-detail-line" title={metaLine}>{metaLine}</span>
-        {isVoided ? <em className="record-state-label">{t("ledger.voided")}</em> : null}
-        {markLocal && record.status === "local-only" && !isVoided ? <em className="record-status">{t("ledger.localOnly")}</em> : null}
+        {markLocal && record.status === "local-only" ? <em className="record-status">{t("ledger.localOnly")}</em> : null}
       </span>
       {/* Covers the row, so the whole entry is the target instead of a 22px
           icon. Deleting lives in the editor, one deliberate step away. */}
-      {isVoided ? null : <button className="record-open" type="button" aria-label={t("ledger.edit")} aria-describedby={titleId} onClick={onEdit} />}
+      {onRestore ? <button className="quiet-action record-restore" type="button" aria-describedby={titleId} onClick={onRestore}>{t("ai.undo")}</button> : null}
+      {onEdit ? <button className="record-open" type="button" aria-label={t("ledger.edit")} aria-describedby={titleId} onClick={onEdit} /> : null}
     </article>
   );
 }

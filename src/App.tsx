@@ -50,8 +50,8 @@ import { formatAmountString } from "./manualLedger/money";
 import { RefundPicker } from "./manualLedger/RefundPicker";
 import { leftToRefund } from "./manualLedger/refunds";
 import { keepStorage } from "./pwa/install";
-import { FlowSummary, LedgerRecordList } from "./manualLedger/LedgerRecordList";
-import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecordBundle, refundedIds, updateOfficialRecord, voidOfficialRecord, type EditableRecordFields, type LocalAuditEvent, type LocalLedgerRecord, type UnresolvedExpenseConversion } from "./manualLedger/records";
+import { FlowSummary, LedgerRecordList, VoidedRecords } from "./manualLedger/LedgerRecordList";
+import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecordBundle, refundedIds, restoreOfficialRecord, updateOfficialRecord, voidOfficialRecord, type EditableRecordFields, type LocalAuditEvent, type LocalLedgerRecord, type UnresolvedExpenseConversion } from "./manualLedger/records";
 import { isOpeningBalance, kindLabel, recordDisplayName, recordMerchant, recordTitle } from "./manualLedger/recordDisplay";
 import { SpendingOverview } from "./overview/SpendingOverview";
 import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
@@ -138,7 +138,7 @@ function refundDraftFor(expense: LocalLedgerRecord, records: LocalLedgerRecord[]
     amount: left > 0 ? String(left) : "",
     currency: expense.currency,
     category: expense.category,
-    counterparty: recordMerchant(expense),
+    counterparty: recordMerchant(expense) || recordTitle(expense),
     refundLinkedRecordId: expense.id,
     refundLinkedRecordIds: [expense.id],
   };
@@ -1785,6 +1785,23 @@ function renderRoute({
     setAuditEvents((current) => [...current, ...results.map((result) => result.auditEvent)]);
   };
 
+  // Brings back a voided record and the fee that went with it.
+  const restoreRecord = (id: string): string | null => {
+    const record = records.find((item) => item.id === id);
+    if (record?.recordState !== "voided") return null;
+    const now = new Date().toISOString();
+    const results = records
+      .filter((item) => item.id === id || (item.linkedRecordId === id && item.updatedAt === record.updatedAt && item.recordState === "voided"))
+      .map((item) => restoreOfficialRecord(item, now));
+    const restored = new Map(results.map((result) => [result.record.id, result.record]));
+    const after = records.map((item) => restored.get(item.id) ?? item);
+    const reason = negativeBalancePolicy === "reject" ? belowZeroReason(accounts, records, after) : null;
+    if (reason) return reason;
+    setRecords((current) => current.map((item) => restored.get(item.id) ?? item));
+    setAuditEvents((current) => [...current, ...results.map((result) => result.auditEvent)]);
+    return null;
+  };
+
   switch (route) {
     case "overview":
       return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} accountReports={calculateAccountReports(accounts, records)} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} />;
@@ -1808,6 +1825,7 @@ function renderRoute({
             setDraftToEdit(draft);
             navigate(navItemFor("zone"));
           }}
+          onRestoreRecord={restoreRecord}
           onRefund={(record) => {
             setDraftToEdit(refundDraftFor(record, records));
             navigate(navItemFor("zone"));
@@ -2354,6 +2372,7 @@ function LedgerPage({
   onUpdateRecord,
   onConvertUnresolved,
   onDeleteRecord,
+  onRestoreRecord,
   onRefund,
   deleteAction,
   preset,
@@ -2371,6 +2390,7 @@ function LedgerPage({
   onUpdateRecord: (id: string, patch: Partial<EditableRecordFields>) => string | null;
   onConvertUnresolved: (id: string, fields: UnresolvedExpenseConversion) => boolean;
   onDeleteRecord: (id: string) => void;
+  onRestoreRecord: (id: string) => string | null;
   onRefund: (record: LocalLedgerRecord) => void;
   deleteAction: DeleteAction;
 }>) {
@@ -2384,6 +2404,14 @@ function LedgerPage({
   const editingUnresolved = editingUnresolvedId ? records.find((item) => item.id === editingUnresolvedId) ?? null : null;
   const deleteConfirmRecord = deleteConfirmRecordId ? records.find((item) => item.id === deleteConfirmRecordId) ?? null : null;
   const hardDelete = deleteAction === "hard-delete";
+  // The record just voided, for 復原 right where the user is looking.
+  const [lastVoidedId, setLastVoidedId] = useState<string | null>(null);
+  const [restoreProblem, setRestoreProblem] = useState<string | null>(null);
+  const lastVoided = records.find((item) => item.id === lastVoidedId && item.recordState === "voided");
+  const restore = (id: string) => {
+    setRestoreProblem(onRestoreRecord(id));
+    setLastVoidedId(null);
+  };
   return (
     <div className="route-stack ledger-page">
       <LedgerRecordsView
@@ -2397,8 +2425,16 @@ function LedgerPage({
         onDiscardDraft={onDiscardDraft}
         onBeginEditRecord={setEditingRecordId}
         onReportDraftMessage={setDraftMessage}
+        onRestore={restore}
         preset={preset}
       />
+      {lastVoided || restoreProblem ? (
+        <output className="undo-toast">
+          <span>{restoreProblem ?? t("ledger.voidedMessage", { name: lastVoided ? recordTitle(lastVoided) : "" })}</span>
+          {lastVoided ? <button className="quiet-action" type="button" onClick={() => restore(lastVoided.id)}>{t("ai.undo")}</button> : null}
+          <button className="icon-button" type="button" aria-label={t("common.close")} onClick={() => { setLastVoidedId(null); setRestoreProblem(null); }}><X size={18} aria-hidden="true" /></button>
+        </output>
+      ) : null}
       {editingRecord ? (
         <EditorDialog
           title={t("ledger.editRecordTitle", { name: recordTitle(editingRecord) })}
@@ -2458,7 +2494,12 @@ function LedgerPage({
           title={hardDelete ? t("ledger.delete") : t("ledger.void")}
           message={hardDelete ? t("ledger.deleteConfirm") : t("ledger.voidConfirm")}
           onCancel={() => setDeleteConfirmRecordId(null)}
-          onConfirm={() => { onDeleteRecord(deleteConfirmRecord.id); setDeleteConfirmRecordId(null); }}
+          onConfirm={() => {
+            onDeleteRecord(deleteConfirmRecord.id);
+            setLastVoidedId(deleteConfirmRecord.id);
+            setRestoreProblem(null);
+            setDeleteConfirmRecordId(null);
+          }}
         />
       ) : null}
     </div>
@@ -2476,6 +2517,7 @@ function LedgerRecordsView({
   onDiscardDraft,
   onBeginEditRecord,
   onReportDraftMessage,
+  onRestore,
   preset,
 }: Readonly<{
   preset: LedgerPreset | null;
@@ -2489,6 +2531,7 @@ function LedgerRecordsView({
   onDiscardDraft: (id: string) => void;
   onBeginEditRecord: (id: string) => void;
   onReportDraftMessage: (message: string) => void;
+  onRestore: (id: string) => void;
 }>) {
   const { t } = useI18n();
   const [filters, setFilters] = useState<LedgerFilters>(() => ({ ...defaultLedgerFilters, month: preset?.month ?? null, category: preset?.category || null }));
@@ -2497,6 +2540,7 @@ function LedgerRecordsView({
   const buildOptions = useCallback((pick: (record: LocalLedgerRecord) => string | null) => {
     const counts = new Map<string, number>();
     for (const record of ledgerEntries) {
+      if (record.recordState === "voided") continue;
       const name = pick(record);
       if (!name) continue;
       counts.set(name, (counts.get(name) ?? 0) + 1);
@@ -2522,7 +2566,7 @@ function LedgerRecordsView({
     [buildOptions],
   );
 
-  const visibleRecords = useMemo(() => {
+  const matchingRecords = useMemo(() => {
     let list = ledgerEntries;
     if (filters.month) list = list.filter((record) => ledgerDateKey(record).startsWith(filters.month ?? ""));
     if (filters.accountName) list = list.filter((record) => record.accountName === filters.accountName);
@@ -2535,6 +2579,10 @@ function LedgerRecordsView({
     }
     return [...list].sort((a, b) => compareLedgerRecords(a, b, filters.sort));
   }, [filters, ledgerEntries]);
+  const visibleRecords = matchingRecords.filter((record) => record.recordState !== "voided");
+  // A fee voided with its transfer comes back with it, so only the transfer is listed.
+  const voidedIds = new Set(ledgerEntries.filter((record) => record.recordState === "voided").map((record) => record.id));
+  const voidedRecords = matchingRecords.filter((record) => voidedIds.has(record.id) && !voidedIds.has(record.linkedRecordId ?? ""));
   const isFiltered = Boolean(filters.query.trim() || filters.month || filters.accountName || filters.category || filters.merchant);
 
   return (
@@ -2572,7 +2620,7 @@ function LedgerRecordsView({
             onChange={setFilters}
           />
           {visibleRecords.length === 0 ? (
-            <p className="table-empty">{t("ledger.filterEmpty")}</p>
+            <p className="table-empty">{isFiltered ? t("ledger.filterEmpty") : t("draft.emptyConfirmed")}</p>
           ) : null}
           {isFiltered && visibleRecords.length > 0 ? (
             <output className="ledger-result"><strong>{t("ledger.filterResult", { count: visibleRecords.length })}</strong><span><FlowSummary records={visibleRecords} /></span></output>
@@ -2584,6 +2632,7 @@ function LedgerRecordsView({
             onEdit={onBeginEditRecord}
             showOnlyMonth={!isFiltered}
           />
+          <VoidedRecords records={voidedRecords} today={localToday()} onRestore={onRestore} />
         </section>
       ) : null}
       {ledgerEntries.length === 0 ? <section className="workspace-empty"><ReceiptText size={32} aria-hidden="true" /><p>{t("draft.emptyConfirmed")}</p><button className="primary-action" type="button" onClick={() => navigate(navItemFor("capture"))}><Plus size={18} aria-hidden="true" />{t("ledger.startRecord")}</button></section> : null}
@@ -4417,13 +4466,13 @@ function CapturePage({
       category: current.category || chosen[0]?.category || "",
       // An amount the user typed stays; one that was filled in follows the choice.
       amount: !current.amount || Number(current.amount) === before ? suggested : current.amount,
-      counterparty: current.counterparty || (current.refundSubtype === "refund" && chosen[0] ? recordMerchant(chosen[0]) : ""),
+      counterparty: current.counterparty || (current.refundSubtype === "refund" && chosen[0] ? recordMerchant(chosen[0]) || recordTitle(chosen[0]) : ""),
     }));
   };
 
   // A shop gives back its own sale, but a friend is someone else.
   const setRefundSubtype = (refundSubtype: DraftForm["refundSubtype"]) => {
-    const shop = selectedRefundRecords[0] ? recordMerchant(selectedRefundRecords[0]) : "";
+    const shop = selectedRefundRecords[0] ? recordMerchant(selectedRefundRecords[0]) || recordTitle(selectedRefundRecords[0]) : "";
     setForm((current) => {
       const cleared = current.counterparty === shop ? "" : current.counterparty;
       return { ...current, refundSubtype, counterparty: refundSubtype === "payback" ? cleared : current.counterparty || shop };
