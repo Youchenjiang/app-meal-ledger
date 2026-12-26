@@ -44,7 +44,7 @@ const kindNames: Record<string, ManualRecordKind> = {
 // mean in one way is filled in: a second account is a transfer, a shop or an
 // item is an expense. A source alone could be income or a top-up, so it stays
 // blank and is asked for.
-function kindOf(row: NormalizedImportRow): string {
+export function importKindOf(row: NormalizedImportRow): string {
   const written = text(row, "kind");
   if (written) return kindNames[written] ?? written.toLocaleLowerCase();
   if (text(row, "target_account")) return "transfer";
@@ -137,7 +137,7 @@ export function validateImportRows(rows: NormalizedImportRow[], accounts: Import
 function validateImportRow(input: NormalizedImportRow, index: number, accounts: ImportAccount[]): ImportRowValidation {
   const normalized: NormalizedImportRow = Object.fromEntries(Object.entries(input).map(([key, value]) => [key, value?.trim() ?? ""])) as NormalizedImportRow;
   const errors: string[] = [];
-  const kind = kindOf(normalized) as ManualRecordKind;
+  const kind = importKindOf(normalized) as ManualRecordKind;
   normalized.kind = kind;
   const account = validateAccount(normalized, accounts, errors);
   const amount = normalizeImportAmount(normalized, kind, account, errors);
@@ -192,9 +192,8 @@ function validateKindFields(normalized: NormalizedImportRow, kind: ManualRecordK
 
 function validateExpenseFields(normalized: NormalizedImportRow, errors: string[]): void {
   validateDateAndRequired(normalized, "category", t("field.category"), errors);
-  // One of the two names the expense; the other is recorded as 不詳, the same
-  // as when it is typed in by hand.
-  if (!text(normalized, "merchant") && !text(normalized, "item_name")) errors.push(t("validation.merchantOrItem"));
+  // A blank merchant or item is recorded as 不詳, the same as in manual entry:
+  // many sheets only keep the date, the category, and the amount.
 }
 
 function validateIncomeFields(normalized: NormalizedImportRow, errors: string[]): void {

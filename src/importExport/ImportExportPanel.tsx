@@ -9,7 +9,7 @@ import { kindLabel, recordTitle } from "../manualLedger/recordDisplay";
 import type { LocalLedgerRecord } from "../manualLedger/records";
 import { validateCsvBytes } from "./csv";
 import { toImportedTransactionDraft } from "./recordDraft";
-import { readImportFile, reviewImport, type ImportFile, type ImportItem } from "./review";
+import { readImportFile, reviewImport, type ImportChoices, type ImportFile, type ImportItem } from "./review";
 import type { NormalizedImportRow } from "./rowValidation";
 
 export type ImportEntry = { importId: string; row: NormalizedImportRow };
@@ -109,11 +109,11 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
   const [file, setFile] = useState<ImportFile | null>(null);
   const [error, setError] = useState("");
   const [decisions, setDecisions] = useState<ReadonlyMap<number, Decision>>(new Map());
-  const [categoryChoices, setCategoryChoices] = useState<Readonly<Record<string, string>>>({});
+  const [choices, setChoices] = useState<ImportChoices>({});
   const [lastImport, setLastImport] = useState<string[]>([]);
   const review = useMemo(
-    () => file ? reviewImport(file, accounts, categories, categoryChoices) : null,
-    [accounts, categories, categoryChoices, file],
+    () => file ? reviewImport(file, accounts, categories, choices) : null,
+    [accounts, categories, choices, file],
   );
   const open = review?.items.filter((item) => !decisions.has(item.rowNumber)) ?? [];
   const group = (name: ImportItem["group"]) => open.filter((item) => item.group === name);
@@ -129,7 +129,7 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
     // Fixing the file and choosing it again must count as a new choice.
     input.value = "";
     setDecisions(new Map());
-    setCategoryChoices({});
+    setChoices({});
     setLastImport([]);
     setError(csv.ok ? "" : t("import.rejected", { errors: csv.errors.slice(0, 3).join(" ") }));
     setFile(csv.ok ? readImportFile(chosen.name, newImportId(), csv, records) : null);
@@ -194,6 +194,15 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
       {file && file.unusedHeaders.length > 0 ? <p className="field-help">{t("import.unused", { fields: file.unusedHeaders.join("、") })}</p> : null}
       {review ? (
         <>
+          {review.unknownKinds > 0 ? (
+            <div className="import-question">
+              <span>{t("import.unknownKinds", { count: review.unknownKinds })}</span>
+              <div className="import-answers">
+                <button className="secondary-action" type="button" onClick={() => setChoices((current) => ({ ...current, kind: "expense" }))}>{t("import.allExpenses")}</button>
+                <button className="secondary-action" type="button" onClick={() => setChoices((current) => ({ ...current, kind: "income" }))}>{t("import.allIncome")}</button>
+              </div>
+            </div>
+          ) : null}
           {review.missingAccounts.map(({ name, currency, count }) => (
             <div className="import-question" key={name}>
               <span>{t("import.missingAccount", { name, count })}</span>
@@ -203,7 +212,7 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
           {review.unclearCategories.map(({ label, count, reason }) => (
             <label className="import-question" key={label}>
               <span>{t("import.unclearCategory", { label, count })}<small>{reason}</small></span>
-              <select aria-label={t("import.categoryFor", { label })} value="" onChange={(event) => setCategoryChoices((current) => ({ ...current, [label]: event.target.value }))}>
+              <select aria-label={t("import.categoryFor", { label })} value="" onChange={(event) => setChoices((current) => ({ ...current, categories: { ...current.categories, [label]: event.target.value } }))}>
                 <option value="" disabled>{t("capture.selectCategory")}</option>
                 {categories.map((category) => <option key={category}>{category}</option>)}
               </select>

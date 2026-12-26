@@ -45,9 +45,9 @@ V1 should provide a default mapping for the user's existing spreadsheet headers,
 
 For the existing expense layout, `種類` maps to the expense `category`, while transaction kind maps from `kind` or `類型`. Transfer `原帳戶` and `後帳戶` map to the source and target account fields.
 
-`kind` accepts the exported names and the Chinese names `支出`, `收入`, `轉帳`, `退款`, `初始資金`, `餘額調整`, and `缺漏支出`. A row without a kind is a `transfer` when it names a target account, and an `expense` when it names a merchant or item and no source. Any other row without a kind stays in review.
+`kind` accepts the exported names and the Chinese names `支出`, `收入`, `轉帳`, `退款`, `初始資金`, `餘額調整`, and `缺漏支出`. A row without a kind is a `transfer` when it names a target account, and an `expense` when it names a merchant or item and no source. The review asks once whether the remaining rows without a kind are all spending or all income.
 
-An expense needs a merchant or an item name. The one that is missing is recorded as 不詳, the same as in manual entry.
+A missing merchant or item name on an expense is recorded as 不詳, the same as in manual entry.
 
 Accounts the file names but the user does not have are listed once each, with a button that creates the account. Creating it re-validates every row that was waiting for it.
 

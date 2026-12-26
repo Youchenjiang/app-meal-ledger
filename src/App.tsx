@@ -3361,11 +3361,14 @@ function CaptureStartPanel({
   selectedCaptureAction,
   actionIcons,
   onSelectIntent,
+  waiting,
 }: Readonly<{
   captureIntent: CaptureIntent;
   selectedCaptureAction: (typeof captureIntents)[number];
   actionIcons: Record<CaptureIntent, LucideIcon>;
   onSelectIntent: (intent: CaptureIntent) => void;
+  /** Photos that still wait for their entry, so the badge on 專區 can be followed. */
+  waiting: Partial<Record<CaptureIntent, number>>;
 }>) {
   const { t } = useI18n();
   return (
@@ -3390,6 +3393,7 @@ function CaptureStartPanel({
             >
               <Icon size={18} aria-hidden="true" />
               <span>{t(action.labelKey)}</span>
+              {waiting[action.id] ? <strong className="capture-intent-count" aria-label={t("scan.waitingCount", { count: waiting[action.id] ?? 0 })}>{waiting[action.id]}</strong> : null}
             </button>
           );
         })}
@@ -3422,6 +3426,8 @@ type ManualLedgerFormProps = {
   showCancelChoices: boolean;
   formError: string | null;
   savedMessage: string;
+  onUndoSaved: (() => void) | null;
+  onOpenLedger: () => void;
   quickAccountField: QuickAccountField | null;
   quickAccountProps: React.ComponentProps<typeof QuickAccountSetup>;
   isAddingCategory: boolean;
@@ -3769,7 +3775,7 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
     needsCounterparty, counterpartyLabel, sourceOptions, refundableRecords, selectedRefundIds,
     selectedRefundHasDifferentCurrency, refundDifferenceNeedsClassification, refundDifferenceLabel,
     merchantSuggestions, itemSuggestions, supportsRecurrence, autoRecordAllowed, hasUnsavedChanges,
-    showCancelChoices, formError, savedMessage, quickAccountField, quickAccountProps, isAddingCategory, quickCategoryName,
+    showCancelChoices, formError, savedMessage, onUndoSaved, onOpenLedger, quickAccountField, quickAccountProps, isAddingCategory, quickCategoryName,
     quickCategoryError, isAddingSource, quickSourceName,
      quickSourceError, setForm, setFormError, setSavedMessage, updateForm, handleSubmit, beginQuickAccountSetup, setTimePrecision, setMonthRange,
     selectSourceAccount, selectDestinationAccount, selectFeeAccount, setTransferMode, setRecordKind,
@@ -3831,7 +3837,9 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                 </div>
               )}
               {supportsRecurrence && hasSelectedAccount ? (
-                <fieldset className="recurrence-control full-span" aria-label={t("capture.nextCycleLegend")}>
+                <details className="recurrence-details full-span" open={form.recurrenceChoice !== "current-cycle-only" || undefined}>
+                <summary>{t("capture.repeatsMonthly")}</summary>
+                <fieldset className="recurrence-control" aria-label={t("capture.nextCycleLegend")}>
                   <legend>
                     {t("capture.nextCycleLegend")}
                     {form.recurrenceChoice !== "current-cycle-only" && (form.date || form.periodStart) ? (
@@ -3883,9 +3891,20 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                     <p className="field-help">{t("capture.autoRecordHint")}</p>
                   ) : null}
                 </fieldset>
+                </details>
               ) : null}
               {formError ? <p className="form-error full-span" role="alert">{formError}</p> : null}
-              {savedMessage ? <p className="form-success full-span" aria-live="polite">{savedMessage}</p> : null}
+              {savedMessage ? (
+                <div className="form-success full-span" role="status">
+                  <span>{savedMessage}</span>
+                  {onUndoSaved ? (
+                    <>
+                      <button className="quiet-action" type="button" onClick={onUndoSaved}>{t("ai.undo")}</button>
+                      <button className="quiet-action" type="button" onClick={onOpenLedger}>{t("capture.openLedger")}</button>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
               {hasSelectedAccount ? (
                 <>
                   {showCancelChoices ? (
@@ -4130,7 +4149,10 @@ function CapturePage({
   } = useMealCapture(onSaveMeal, onQueueUploads);
   const { scanError, addScans } = useScanCapture(captureIntent, onSaveScans, onQueueUploads);
   // The receipt being typed in by hand, shown above the form until it is saved.
+  // The entry just saved and what the form held, for 復原.
+  const [lastSaved, setLastSaved] = useState<{ id: string; form: DraftForm } | null>(null);
   const [referenceScanId, setReferenceScanId] = useState<string | null>(null);
+  const waitingScans = (intent: CaptureIntent) => scans.filter((scan) => scan.intent === intent && (scan.state === "temporary" || scan.state === "retained")).length;
   const referenceScan = scans.find((scan) => scan.id === referenceScanId && (scan.state === "temporary" || scan.state === "retained")) ?? null;
   const removeScan = (scan: TemporaryScan) => {
     onUpdateScan(discardTemporaryScan(scan));
@@ -4385,6 +4407,7 @@ function CapturePage({
     if (referenceScan?.state === "temporary") removeScan(referenceScan);
     setReferenceScanId(null);
     setSavedMessage(t("ledger.savedMessage"));
+    setLastSaved({ id: nextDraft.id, form });
     setForm(nextCleanForm);
     setCleanForm(nextCleanForm);
     if (draftToEdit) {
@@ -4394,12 +4417,21 @@ function CapturePage({
     setShowCancelChoices(false);
   };
 
+  const undoSaved = () => {
+    if (!lastSaved) return;
+    onUndoSave([lastSaved.id]);
+    setForm(lastSaved.form);
+    setLastSaved(null);
+    setSavedMessage(t("ai.undone"));
+  };
+
   const resetEntry = () => {
     const nextForm = emptyForm();
     setForm(nextForm);
     setCleanForm(nextForm);
     setFormError(null);
     setSavedMessage(t("ledger.cancelledMessage"));
+    setLastSaved(null);
     setShowCancelChoices(false);
   };
 
@@ -4528,6 +4560,8 @@ function CapturePage({
     showCancelChoices,
     formError,
     savedMessage,
+    onUndoSaved: savedMessage && lastSaved ? undoSaved : null,
+    onOpenLedger: () => navigate(navItemFor("ledger")),
     quickAccountField,
     quickAccountProps,
     isAddingCategory,
@@ -4571,6 +4605,7 @@ function CapturePage({
         selectedCaptureAction={selectedCaptureAction}
         actionIcons={actionIcons}
         onSelectIntent={setCaptureIntent}
+        waiting={{ "scan-invoice": waitingScans("scan-invoice"), "scan-receipt": waitingScans("scan-receipt") }}
       />
       {captureIntent === "manual-ledger" && referenceScan ? <ReferencePhoto scan={referenceScan} url={mediaPreviewUrls[referenceScan.id]} onClose={() => setReferenceScanId(null)} /> : null}
       <CaptureIntentPanel
@@ -4639,7 +4674,6 @@ function CapturePage({
           },
         }}
        />
-      {captureIntent === "manual-ledger" ? <SavedRecordPanel recordCount={records.length} navigate={navigate} /> : null}
     </section>
   );
 }
@@ -4734,19 +4768,6 @@ function FeeFields({
 function FeeAccountField({ form, accounts, quickAccountField, quickAccountProps, onBeginQuickAccountSetup, onSelectFeeAccount }: Readonly<{ form: DraftForm; accounts: LocalAccount[]; quickAccountField: QuickAccountField | null; quickAccountProps: React.ComponentProps<typeof QuickAccountSetup>; onBeginQuickAccountSetup: (field: QuickAccountField) => void; onSelectFeeAccount: (name: string) => void }>) {
   const { t } = useI18n();
   return <div className="form-field"><label htmlFor="entry-fee-account"><span>{t("field.feeAccount")}</span></label><div className="field-control-row"><select id="entry-fee-account" value={form.feeAccount} onChange={(event) => onSelectFeeAccount(event.target.value)}><option value="">{t("capture.selectFeeAccount")}</option>{accounts.map((account) => <option key={account.id} value={account.name}>{account.name} ({account.currency})</option>)}</select><button className="icon-button" type="button" aria-label={t("capture.addFeeAccount")} title={t("capture.addFeeAccount")} onClick={() => onBeginQuickAccountSetup("feeAccount")}><Plus size={18} aria-hidden="true" /></button></div>{quickAccountField === "feeAccount" ? <QuickAccountSetup {...quickAccountProps} /> : null}</div>;
-}
-
-function SavedRecordPanel({ recordCount, navigate }: Readonly<{ recordCount: number; navigate: (item: NavItem) => void }>) {
-  const { t } = useI18n();
-  if (recordCount === 0) return null;
-  return (
-    <Panel title={t("capture.savedRecordsPanel")} eyebrow={t("capture.savedRecordsEyebrow")}>
-      <p className="panel-copy">{t("capture.savedRecordsCopy", { count: recordCount })}</p>
-      <button className="secondary-action align-start" type="button" onClick={() => navigate(navItemFor("ledger"))}>
-        {t("capture.openLedger")}
-      </button>
-    </Panel>
-  );
 }
 
 type AccountSetupPanelProps = {

@@ -58,9 +58,22 @@ describe("import review", () => {
     expect(asked.unclearCategories).toMatchObject([{ label: "特殊", count: 1 }]);
     expect(asked.items.map((item) => item.group)).toEqual(["problem", "ready"]);
 
-    const settled = review(csv, { choices: { 特殊: "日用" } });
+    const settled = review(csv, { choices: { categories: { 特殊: "日用" } } });
     expect(settled.unclearCategories).toEqual([]);
     expect(settled.items[0]).toMatchObject({ group: "ready", normalized: { category: "日用" } });
+  });
+
+  test("settles the kind once for a sheet that only keeps dates, categories, and amounts", () => {
+    const csv = "日期,帳戶,種類,金額\n2026/7/1,現金,日用,80\n2026/7/2,現金,飲料,60\n";
+
+    const asked = review(csv);
+    expect(asked.unknownKinds).toBe(2);
+    expect(asked.items.map((item) => item.group)).toEqual(["problem", "problem"]);
+
+    const settled = review(csv, { choices: { kind: "expense" } });
+    expect(settled.unknownKinds).toBe(0);
+    expect(settled.items.map((item) => item.group)).toEqual(["ready", "ready"]);
+    expect(toImportedTransactionDraft(settled.items[0].normalized, "x")).toMatchObject({ counterpartyMissing: true, itemNameMissing: true });
   });
 
   test("mentions unread columns, but not the ones only our own export writes", () => {

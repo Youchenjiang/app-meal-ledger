@@ -66,8 +66,11 @@ THE SYSTEM SHALL import none of its rows and say why.
 WHEN rows name accounts that do not exist
 THE SYSTEM SHALL list each account once and offer to create it, then re-validate the waiting rows.
 
-WHEN an expense row lacks either the merchant or the item name
-THE SYSTEM SHALL record the missing one as 不詳, and ask only when both are missing.
+WHEN an expense row lacks the merchant or the item name
+THE SYSTEM SHALL record the missing one as 不詳.
+
+WHEN rows could be spending or income
+THE SYSTEM SHALL ask once for the whole file.
 
 ## Deduplication Requirements
 

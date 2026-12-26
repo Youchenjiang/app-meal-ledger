@@ -28,7 +28,7 @@ describe("import row validation", () => {
     const [result] = validateImportRows([{ date: "2026-07-13", account: "Cash", amount: "70" }], accounts);
 
     expect(result.ok).toBe(false);
-    expect(result.errors).toContain("類型為必填,且必須是受支援的明細類型。");
+    expect(result.errors).toContain("看不出是支出、收入還是轉帳，請補上「類型」。");
   });
 
   test("validates same-currency and cross-currency transfer fields", () => {

@@ -496,7 +496,7 @@ describe("App shell draft flow", () => {
     await openWorkspace(user);
     await importCsv(user, ["日期,帳戶,店家,名稱,種類,金額", `${testLocalDate()},皮夾,全聯,香蕉,日用,417`, `${testLocalDate()},皮夾,,咖啡,飲料,60`]);
 
-    expect(await screen.findByText("ledger.csv：讀到 2 筆")).toBeInTheDocument();
+    expect(await screen.findByText("讀到 2 筆：ledger.csv")).toBeInTheDocument();
     expect(screen.getByText("有 2 筆用到「皮夾」，但你還沒有這個帳戶。")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "匯入 2 筆" })).not.toBeInTheDocument();
     expect(storedRecords()).toEqual([]);
@@ -570,6 +570,29 @@ describe("App shell draft flow", () => {
     await user.selectOptions(screen.getByLabelText("「特殊」改成哪一類"), "手續費");
     await user.click(screen.getByRole("button", { name: "匯入 2 筆" }));
     expect(storedRecords().slice(before).map((record) => record.category)).toEqual(["手續費", "手續費"]);
+  });
+
+  test("takes back an entry saved by hand and puts it back in the form", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await openWorkspace(user);
+    await createExpenseRecord(user);
+    const saved = storedRecords().length;
+
+    await user.click(screen.getByRole("button", { name: "專區" }));
+    await user.selectOptions(screen.getByLabelText("類別"), "日用");
+    await user.type(screen.getByLabelText("商家"), "書店");
+    await user.type(screen.getByLabelText("品項名稱"), "筆");
+    await user.type(screen.getByLabelText("金額"), "45");
+    await user.click(screen.getByRole("button", { name: "儲存記錄" }));
+    expect(storedRecords().filter((record) => record.recordState === "active")).toHaveLength(saved + 1);
+
+    await user.click(screen.getByRole("button", { name: "復原" }));
+    expect(storedRecords().filter((record) => record.recordState === "active")).toHaveLength(saved);
+    expect(screen.getByLabelText("商家")).toHaveValue("書店");
+    expect(screen.getByLabelText("金額")).toHaveValue(45);
+    expect(screen.queryByRole("button", { name: "復原" })).not.toBeInTheDocument();
   });
 
   test("offers cancel choices and persists an incomplete manual entry as a local draft", async () => {

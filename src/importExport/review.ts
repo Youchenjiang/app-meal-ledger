@@ -4,7 +4,7 @@ import { unclearCategoryReason } from "./aliases";
 import type { CsvValidationResult } from "./csv";
 import { detectImportDuplicates, type ImportDuplicate } from "./duplicates";
 import { mapImportHeaders, mapImportRow } from "./mapping";
-import { validateImportRows, type ImportAccount, type ImportRowValidation, type NormalizedImportRow } from "./rowValidation";
+import { importKindOf, validateImportRows, type ImportAccount, type ImportRowValidation, type NormalizedImportRow } from "./rowValidation";
 
 export type ImportFile = {
   /** Unique per chosen file, so importing the same file twice is two imports. */
@@ -24,9 +24,17 @@ export type ImportItem = ImportRowValidation & {
   duplicates: ImportDuplicate[];
 };
 
+/** What the user answered about the file. */
+export type ImportChoices = Readonly<{
+  categories?: Readonly<Record<string, string>>;
+  kind?: "expense" | "income";
+}>;
+
 export type ImportReview = {
   items: ImportItem[];
   missingAccounts: Array<{ name: string; currency: string; count: number }>;
+  /** Rows that could be spending or income, asked about once for the whole file. */
+  unknownKinds: number;
   unclearCategories: Array<{ label: string; count: number; reason: string }>;
 };
 
@@ -60,7 +68,7 @@ export function reviewImport(
   file: ImportFile,
   accounts: ImportAccount[],
   knownCategories: readonly string[],
-  categoryChoices: Readonly<Record<string, string>>,
+  choices: ImportChoices = {},
 ): ImportReview {
   const accountNames = new Set(accounts.map((account) => account.name));
   const known = new Set(knownCategories);
@@ -69,8 +77,9 @@ export function reviewImport(
   const unclearRows = new Set<number>();
 
   const settled = file.rows.map((row) => {
-    const choice = categoryChoices[row.category?.trim() ?? ""];
-    return choice ? { ...row, category: choice } : row;
+    const kind = importKindOf(row) || choices.kind;
+    const category = choices.categories?.[row.category?.trim() ?? ""];
+    return { ...row, ...(kind ? { kind } : {}), ...(category ? { category } : {}) };
   });
   const validated = validateImportRows(settled, accounts);
   const duplicates = detectImportDuplicates(validated, file.recordsBefore);
@@ -102,6 +111,7 @@ export function reviewImport(
       const waiting = rowDuplicates.length > 0 ? "duplicate" : "ready";
       return { ...row, importId: `${file.id}-${row.rowNumber}`, duplicates: rowDuplicates, group: blocked ? "problem" : waiting };
     }),
+    unknownKinds: validated.filter(({ normalized }) => !normalized.kind).length,
     missingAccounts: [...missingAccounts.values()],
     unclearCategories: [...unclearCategories.values()],
   };

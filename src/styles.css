@@ -598,21 +598,33 @@ a {
   overflow-wrap: anywhere;
 }
 
+/* Stays in view while the form scrolls under it, and scrolls on its own: a
+   photo scaled down to fit is too small to read the prices from. */
 .reference-photo {
+  position: sticky;
+  z-index: 2;
+  top: 8px;
   display: grid;
   gap: 8px;
   margin: 0;
-  padding: 12px;
+  padding: 8px 12px;
   border: 1px solid var(--border-soft);
   border-radius: 12px;
   background: var(--bg-surface);
 }
 
-.reference-photo img {
-  width: 100%;
-  max-height: 60vh;
+.reference-photo-view {
+  max-height: 34vh;
+  overflow: auto;
+  overscroll-behavior: contain;
   border-radius: 8px;
-  object-fit: contain;
+}
+
+.reference-photo img {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  margin-inline: auto;
 }
 
 .reference-photo figcaption {
@@ -1136,6 +1148,7 @@ h2 {
   border-radius: 0;
   padding: 0;
   background: transparent;
+  box-shadow: none;
 }
 .settings-content .export-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .export-actions select { min-height: 44px; padding: 8px 12px; font: inherit; color: var(--text-primary); background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: 6px; }
@@ -1272,6 +1285,12 @@ h2 {
   gap: 2px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.import-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .import-question small {
@@ -2042,6 +2061,16 @@ h2 {
   white-space: nowrap;
 }
 
+.capture-intent-count {
+  flex: none;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  color: var(--brand-text);
+  background: var(--brand-tint-2);
+  font-size: 12px;
+}
+
 .capture-intent-button:hover,
 .capture-intent-button:focus-visible,
 .capture-intent-button.selected {
@@ -2108,6 +2137,10 @@ h2 {
 }
 
 .form-success {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
   margin: 0;
   color: var(--brand-strong);
   font-weight: 700;
@@ -2326,6 +2359,15 @@ h2 {
   padding: 6px 0 0;
   border: 0;
   border-top: 1px solid var(--border);
+}
+
+.recurrence-details > summary {
+  min-height: 44px;
+  align-content: center;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .recurrence-control legend {
@@ -2590,7 +2632,7 @@ h2 {
   order: 1;
 }
 
-.draft-form > .recurrence-control,
+.draft-form > .recurrence-details,
 .draft-form > .form-error,
 .draft-form > .form-success,
 .draft-form > .cancel-choice,
