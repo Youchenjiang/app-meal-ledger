@@ -1707,12 +1707,12 @@ describe("App shell draft flow", () => {
 
     await user.type(screen.getByLabelText("金額"), "60");
     await user.type(screen.getByLabelText("商家"), "全");
-    await user.click(within(screen.getByRole("region", { name: "商家歷史建議" })).getByRole("button", { name: "全聯 · 香蕉 · 日用" }));
+    await user.click(within(screen.getByRole("region", { name: "以前記過的" })).getByRole("button", { name: "香蕉 · 全聯 · 日用" }));
     expect(screen.getByLabelText("商家")).toHaveValue("全聯");
     expect(screen.getByLabelText("品項名稱")).toHaveValue("香蕉");
     expect(screen.getByLabelText("類別")).toHaveValue("日用");
     expect(screen.getByLabelText("金額")).toHaveValue(60);
-    expect(screen.queryByRole("region", { name: /歷史建議/u })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "以前記過的" })).not.toBeInTheDocument();
   });
 
   test("does not place official records in the draft review queue", async () => {

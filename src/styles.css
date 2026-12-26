@@ -2830,7 +2830,13 @@ button.spending-category-name:focus-visible::after {
 }
 
 /* A category stands on its own, so the shop and the item share a row. */
-.draft-form.account-last .entry-details > .form-field:nth-child(2) {
+.draft-form.account-last .entry-details {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.draft-form.account-last .entry-details > .form-field:nth-child(2),
+.draft-form.account-last .entry-details > .form-field:nth-child(3):last-child,
+.entry-details > .history-suggestions {
   grid-column: 1 / -1;
 }
 

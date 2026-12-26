@@ -3231,18 +3231,17 @@ function RecordEditor({
 }
 
 /** What to fill in from an earlier entry, spelled out so one tap holds no surprise. */
-function HistorySuggestions({ suggestions, source, onApply }: Readonly<{
+function HistorySuggestions({ suggestions, onApply }: Readonly<{
   suggestions: readonly HistorySuggestion[];
-  source: "merchant" | "item";
   onApply: (patch: HistorySuggestion["patch"]) => void;
 }>) {
   const { t } = useI18n();
   if (suggestions.length === 0) return null;
   return (
-    <section className="history-suggestions" aria-label={source === "merchant" ? t("ledger.merchantSuggestionsAria") : t("ledger.itemSuggestionsAria")}>
+    <section className="history-suggestions" aria-label={t("ledger.historyAria")}>
       {suggestions.map(({ id, patch }) => (
         <button key={id} type="button" onClick={() => onApply(patch)}>
-          <span>{(source === "merchant" ? [patch.counterparty, patch.itemName] : [patch.itemName, patch.counterparty]).concat(patch.category, patch.account).filter(Boolean).join(" · ")}</span>
+          <span>{[patch.itemName, patch.counterparty, patch.category, patch.account].filter(Boolean).join(" · ")}</span>
           {patch.amount ? <strong>{formatAmountString(patch.amount, patch.currency ?? "TWD")}</strong> : null}
         </button>
       ))}
@@ -3832,12 +3831,10 @@ function ManualLedgerPartyFields({
           form={form}
           counterpartyLabel={counterpartyLabel}
           sourceOptions={sourceOptions}
-          merchantSuggestions={merchantSuggestions}
           isAddingSource={isAddingSource}
           quickSourceName={quickSourceName}
           quickSourceError={quickSourceError}
           updateForm={updateForm}
-          applySuggestion={applySuggestion}
           setIsAddingSource={setIsAddingSource}
           setQuickSourceName={setQuickSourceName}
           setQuickSourceError={setQuickSourceError}
@@ -3854,22 +3851,22 @@ function ManualLedgerPartyFields({
         <div className="form-field entry-item-name-field">
           <label htmlFor="entry-item-name"><span>{t("field.itemName")}</span></label>
           <input id="entry-item-name" placeholder={t("capture.optional")} value={form.itemName} onChange={(event) => updateForm("itemName", event.target.value)} />
-          <HistorySuggestions suggestions={itemSuggestions} source="item" onApply={applySuggestion} />
         </div>
       ) : null}
+      <HistorySuggestions suggestions={itemSuggestions.length > 0 ? itemSuggestions : merchantSuggestions} onApply={applySuggestion} />
     </>
   );
 }
 
 type ManualLedgerCounterpartyFieldProps = Pick<ManualLedgerPartyFieldsProps,
-  | "form" | "counterpartyLabel" | "sourceOptions" | "merchantSuggestions" | "isAddingSource"
-  | "quickSourceName" | "quickSourceError" | "updateForm" | "applySuggestion"
+  | "form" | "counterpartyLabel" | "sourceOptions" | "isAddingSource"
+  | "quickSourceName" | "quickSourceError" | "updateForm"
   | "setIsAddingSource" | "setQuickSourceName" | "setQuickSourceError" | "addQuickSource"
 >;
 
 function ManualLedgerCounterpartyField({
-  form, counterpartyLabel, sourceOptions, merchantSuggestions, isAddingSource, quickSourceName, quickSourceError,
-  updateForm, applySuggestion, setIsAddingSource, setQuickSourceName, setQuickSourceError,
+  form, counterpartyLabel, sourceOptions, isAddingSource, quickSourceName, quickSourceError,
+  updateForm, setIsAddingSource, setQuickSourceName, setQuickSourceError,
   addQuickSource,
 }: Readonly<ManualLedgerCounterpartyFieldProps>) {
   const { t } = useI18n();
@@ -3906,7 +3903,6 @@ function ManualLedgerCounterpartyField({
     <div className="form-field">
       <label htmlFor="entry-counterparty"><span>{counterpartyLabel}</span></label>
       <input id="entry-counterparty" {...(form.kind === "expense" ? { placeholder: t("capture.optional") } : { required: true, pattern: String.raw`.*\S.*`, title: t("capture.enterMerchantTitle", { label: counterpartyLabel }) })} value={form.counterparty} onChange={(event) => updateForm("counterparty", event.target.value)} />
-      <HistorySuggestions suggestions={merchantSuggestions} source="merchant" onApply={applySuggestion} />
     </div>
   );
 }
