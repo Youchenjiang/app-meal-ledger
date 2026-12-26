@@ -181,7 +181,6 @@ export const enUS: Record<string, string> = {
   "overview.todayCount": "{count} entries",
   "overview.todayNone": "Nothing spent today",
   "overview.monthSpent": "Spent",
-  "overview.monthPickerAria": "Choose a month",
   "overview.nextMonth": "Next month",
   "overview.previousMonth": "Previous month",
   "overview.thisMonth": "this month",

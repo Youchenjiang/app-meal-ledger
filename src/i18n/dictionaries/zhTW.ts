@@ -182,7 +182,6 @@ export const zhTW: Record<string, string> = {
   "overview.todayCount": "{count} 筆",
   "overview.todayNone": "今天還沒有支出",
   "overview.monthSpent": "花了",
-  "overview.monthPickerAria": "選月份",
   "overview.nextMonth": "下個月",
   "overview.previousMonth": "上個月",
   "overview.thisMonth": "這個月",
