@@ -66,6 +66,23 @@ describe("StatementImport", () => {
     expect(props.onUndoImport).toHaveBeenCalledWith([entries[0].importId]);
   });
 
+  test("gives the other rows of a shop the category chosen for one of them", async () => {
+    const more = [...lines.slice(0, 3), line(90, ["115/11/05", 40], ["金融卡消費", 120], ["40", 260], ["610", 412], ["阿明的店", 500]),
+      line(110, ["115/11/06", 40], ["金融卡消費", 120], ["50", 260], ["560", 412], ["阿明的店", 500]), line(130, ["115/11/07", 40], ["金融卡消費", 120], ["60", 260], ["500", 412], ["別家", 500])];
+    vi.mocked(openStatement).mockResolvedValue({ kind: "lines", lines: more });
+    const user = userEvent.setup();
+    show();
+    choose();
+    const [first, second] = await screen.findAllByLabelText("「阿明的店」的類別");
+    expect(second).toHaveValue("其他");
+    await user.selectOptions(first, "早餐");
+    expect(second).toHaveValue("早餐");
+    expect(screen.getByLabelText("「別家」的類別")).toHaveValue("其他");
+    // One that was chosen by hand stays.
+    await user.selectOptions(second, "日用");
+    expect(first).toHaveValue("早餐");
+  });
+
   test("saves nothing when the ledger refuses, and says why", async () => {
     vi.mocked(openStatement).mockResolvedValue({ kind: "lines", lines });
     const user = userEvent.setup();

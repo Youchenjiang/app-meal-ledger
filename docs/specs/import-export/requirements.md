@@ -86,6 +86,9 @@ THE SYSTEM SHALL list its purchases for review, choose them beforehand, and save
 WHEN a row looks like an entry the ledger already has (the same amount within a few days)
 THE SYSTEM SHALL say which entry, and leave the row out until the user picks it. One entry answers for one row.
 
+WHEN the user gives a row its category
+THE SYSTEM SHALL give it to the other rows of the same shop that have none better than the fallback, and keep the ones chosen by hand.
+
 WHEN a row is a transfer, a withdrawal, or income
 THE SYSTEM SHALL list it apart and leave it out until the user picks it. A withdrawal is a transfer to the cash account, never spending.
 

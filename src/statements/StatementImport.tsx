@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { FALLBACK_EXPENSE_CATEGORY } from "../ai/localParse";
 import { banksIn } from "../ai/bankText";
 import { captureHistory } from "../ai/captureDefaults";
 import { friendlyDate, localToday } from "../appShell/dates";
@@ -188,6 +189,15 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
   const isPicked = (choice: StatementChoice) => choice.kind !== null
     && (picked.get(choice.entry.id) ?? (choice.entry.purpose === "purchase" && !choice.recorded));
   const categoryOf = (choice: StatementChoice) => corrected.get(choice.entry.id) ?? choice.category;
+  /** The other rows of the same shop follow, as long as nothing better than 其他 is known for them. */
+  const correct = (choice: StatementChoice, category: string) => setCorrected((current) => {
+    const next = new Map(current).set(choice.entry.id, category);
+    for (const other of choices) {
+      const undecided = !current.has(other.entry.id) && (!other.category || other.category === FALLBACK_EXPENSE_CATEGORY);
+      if (undecided && other.kind === choice.kind && choice.entry.party && other.entry.party === choice.entry.party) next.set(other.entry.id, category);
+    }
+    return next;
+  });
   const currency = account?.currency ?? "TWD";
   const chosen = choices.filter(isPicked);
   const purchases = choices.filter(({ entry, recorded }) => entry.purpose === "purchase" && !recorded);
@@ -236,7 +246,7 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
       category={categoryOf(choice)}
       categories={categories}
       onPick={(value) => setPicked((current) => new Map(current).set(choice.entry.id, value))}
-      onCategory={(value) => setCorrected((current) => new Map(current).set(choice.entry.id, value))}
+      onCategory={(value) => correct(choice, value)}
     />
   );
 
