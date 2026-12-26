@@ -218,6 +218,8 @@ export const enUS: Record<string, string> = {
   "balance.onlyBalance": "Only correct the balance",
   "balance.onlyBalanceHint": "Does not count as spending.",
   "balance.more": "There is {amount} more.",
+  "balance.asOpening": "Set it as the starting money",
+  "balance.asOpeningHint": "This account never said how much it held before you started.",
   "balance.moreHint": "Does not count as income. If you forgot an income, record it as one instead.",
   "balance.reason": "Balance check",
   "balance.fixed": "The balance of {name} is correct now.",

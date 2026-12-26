@@ -2015,15 +2015,9 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
   const closeCheck = useCallback(() => setCheckingId(null), []);
   const fixBalance = (account: AccountReport, { kind, amount }: BalanceFix): string | null => {
     const id = `balance-${crypto.randomUUID()}`;
-    const reason = onFixBalance({
-      ...createEmptyDraftForm(),
-      id,
-      kind,
-      account: account.name,
-      amount,
-      currency: account.currency,
-      reason: kind === "adjustment" ? t("balance.reason") : "",
-    });
+    const facts = { account: account.name, amount, currency: account.currency };
+    const opening = kind === "fund-addition" ? createInitialFundingDraft({ ...facts, date: localToday() }, id) : null;
+    const reason = onFixBalance(opening ?? { ...createEmptyDraftForm(), ...facts, id, kind, reason: kind === "adjustment" ? t("balance.reason") : "" });
     if (reason === null) {
       setCheckingId(null);
       setLastFix({ id, account: account.name });

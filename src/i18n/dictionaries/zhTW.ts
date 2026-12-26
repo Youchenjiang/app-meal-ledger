@@ -219,6 +219,8 @@ export const zhTW: Record<string, string> = {
   "balance.onlyBalance": "只把餘額改對",
   "balance.onlyBalanceHint": "不算進花費。",
   "balance.more": "實際多了 {amount}。",
+  "balance.asOpening": "當成一開始就有的錢",
+  "balance.asOpeningHint": "這個帳戶還沒填開始記帳前有多少，補上就對了。",
   "balance.moreHint": "不算收入。如果是忘了記的收入，請直接記一筆收入。",
   "balance.reason": "核對餘額",
   "balance.fixed": "「{name}」的餘額已經改對了。",

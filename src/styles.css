@@ -2064,6 +2064,7 @@ button.spending-category-name:focus-visible::after {
 
 .account-overview-identity .quiet-action {
   justify-self: start;
+  margin-left: -10px;
 }
 
 .balance-check {
@@ -2077,6 +2078,12 @@ button.spending-category-name:focus-visible::after {
 
 .balance-check .field-help {
   margin-top: -6px;
+}
+
+.balance-check .form-field input {
+  margin-top: 6px;
+  min-height: 44px;
+  font-size: 18px;
 }
 
 .balance-gap {
@@ -3650,7 +3657,8 @@ button.spending-category-name:focus-visible::after {
   gap: 8px;
 }
 
-.record-editor label {
+.record-editor label,
+.balance-check label {
   display: grid;
   gap: 6px;
   color: var(--text-subtle);
@@ -3658,6 +3666,7 @@ button.spending-category-name:focus-visible::after {
   font-weight: 700;
 }
 
+.balance-check input,
 .record-editor input,
 .record-editor select,
 .record-editor textarea {

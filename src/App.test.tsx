@@ -1852,6 +1852,18 @@ describe("ledger days and filters", () => {
     expect(stored()[3]).toMatchObject({ kind: "adjustment", amount: "50", reason: "核對餘額" });
   });
 
+  test("offers the starting money for an account that never had any", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-wallet", name: "錢包", currency: "TWD" }]));
+    await seedLedger(user, [seedRecord({ id: "r1", amount: "100" })]);
+    await user.click(screen.getByRole("button", { name: "概覽" }));
+    await user.click(screen.getByRole("button", { name: "核對「錢包」的餘額" }));
+    await user.type(screen.getByLabelText("實際上有多少？"), "500");
+    await user.click(screen.getByRole("button", { name: "當成一開始就有的錢" }));
+    expect(screen.getByText("「錢包」的餘額已經改對了。")).toBeInTheDocument();
+    expect(document.querySelector(".account-overview-metrics")?.textContent?.replace(/\u00A0/g, " ")).toContain("餘額TWD 500期初餘額TWD 600");
+  });
+
   test("opens an account from the overview with the transfers that came into it", async () => {
     const user = userEvent.setup();
     window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-wallet", name: "錢包", currency: "TWD" }, { id: "acc-bank", name: "銀行", currency: "TWD" }]));
