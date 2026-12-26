@@ -783,6 +783,7 @@ export const zhTW: Record<string, string> = {
   "ai.saveMany": "全部存入（{count} 筆）",
   "ai.savedTotal": "已存入 {count} 筆，共 {total}",
   "ai.savedCount": "已存入 {count} 筆",
+  "ai.usual": "常記的",
   "ai.undo": "復原",
   "ai.undone": "已經復原，改好再存一次就行。",
   "ai.openLedger": "看明細",

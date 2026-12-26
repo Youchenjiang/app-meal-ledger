@@ -72,7 +72,7 @@ import { enqueueRecordSync, retryCloudSyncItem, type CloudSyncQueueItem } from "
 import { enqueueLocalChanges, mergeSyncedItems, mergeSyncedQueue, mergeSyncedScans, syncLocalChanges } from "./cloudPersistence/syncService";
 import { rebindLocalWorkspace } from "./cloudPersistence/workspaceHandoff";
 import { AiLedgerPanel, AiModeSwitch } from "./ai/AiLedgerPanel";
-import { captureHistory, defaultCaptureAccount } from "./ai/captureDefaults";
+import { captureHistory, defaultCaptureAccount, usualEntries } from "./ai/captureDefaults";
 import { readAiEntityPolicy, writeAiEntityPolicy, type AiEntityPolicy, type AiEntityPolicyOption } from "./ai/entityPolicy";
 import { buildPrefillForm, type NewEntityCarrier } from "./ai/parse";
 
@@ -4224,6 +4224,7 @@ function VoiceCapturePage({
     [customCategories],
   );
   const history = useMemo(() => captureHistory(records), [records]);
+  const usual = useMemo(() => usualEntries(records, accounts, localToday()), [records, accounts]);
 
   const resolveNewEntities = (suggestion: NewEntityCarrier): LocalAccount[] | false =>
     resolveNewEntitiesFor(suggestion, accounts, customCategories, setCustomCategories, onAddAccount);
@@ -4239,6 +4240,7 @@ function VoiceCapturePage({
         categories={categories}
         defaultAccount={starting ? t("capture.starterAccount") : defaultCaptureAccount(accounts, records)}
         history={history}
+        usual={usual}
         onOpenLedger={onOpenLedger}
         entityPolicy={starting ? { ...entityPolicy, account: "auto" } : entityPolicy}
         mode={mode}

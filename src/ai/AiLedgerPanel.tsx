@@ -6,7 +6,8 @@ import { localToday } from "../appShell/dates";
 import type { TransactionDraft } from "../appShell/drafts";
 import type { LocalAccount } from "../manualLedger/accounts";
 import { formatAmountString, minorUnitsToMajorNumber, parseMinorUnits } from "../manualLedger/money";
-import { withCaptureDefaults } from "./captureDefaults";
+import { withCaptureDefaults, type UsualEntry } from "./captureDefaults";
+import { CategoryTile } from "../taxonomy/CategoryTile";
 import { isAiConfigured } from "./config";
 import { aiIsResting, noteAiResult } from "./availability";
 import { requestAiJson } from "./client";
@@ -35,6 +36,8 @@ export type AiLedgerPanelProps = Readonly<{
   defaultAccount?: string;
   // Past entries, newest first, so a repeated item keeps its category.
   history?: readonly LocalParseHistoryEntry[];
+  // What the user keeps buying, offered as one-tap entries.
+  usual?: readonly UsualEntry[];
   // Creates the not-yet-existing accounts/categories a suggestion carries
   // (account with TWD like the default wallet, category appended to custom
   // categories). Called only for ask/auto policies, right before the confirmed
@@ -102,7 +105,7 @@ export function AiLedgerPanel(props: AiLedgerPanelProps) {
 type Notice = { tone: "error" | "info" | "saved"; text: string; undo?: readonly AiDraftSuggestion[] };
 
 // Mode A: say or type a whole sentence, check the entries, save them together.
-function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, history, onResolveNewEntities, onSaveRecord, onSaveDraft, onUndoSave, onApplyToForm, onOpenLedger }: AiLedgerPanelProps & Readonly<{ entityPolicy: AiEntityPolicy }>) {
+function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, history, usual = [], onResolveNewEntities, onSaveRecord, onSaveDraft, onUndoSave, onApplyToForm, onOpenLedger }: AiLedgerPanelProps & Readonly<{ entityPolicy: AiEntityPolicy }>) {
   const { t } = useI18n();
   const suggestionFrom = (input: AiSuggestionInput, id?: string) =>
     parseDraftSuggestion(input, accounts, categories, localToday(), entityPolicy, id);
@@ -123,6 +126,11 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
     setOpenId(null);
     setInputText("");
     setImage(null);
+  };
+  const addUsual = (entry: UsualEntry) => {
+    setSuggestions((current) => [...current, suggestionFrom({ ...entry.input, date: localToday() })]);
+    setOpenId(null);
+    setNotice(null);
   };
   const { loading, submit } = useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, history, receive, setNotice });
 
@@ -215,6 +223,21 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
         onImageChange={(next) => { setImage(next); setNotice(null); }}
         onSubmit={() => void submit(inputText, image?.dataUrl)}
       />
+
+      {usual.length > 0 ? (
+        <section className="usual-entries" aria-label={t("ai.usual")}>
+          <h2>{t("ai.usual")}</h2>
+          <div>
+            {usual.map((entry) => (
+              <button key={entry.name} type="button" onClick={() => addUsual(entry)}>
+                <CategoryTile category={entry.category} size={28} />
+                <span>{entry.name}</span>
+                <strong>{formatAmountString(entry.amount, entry.currency)}</strong>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
     </>
   );
 }

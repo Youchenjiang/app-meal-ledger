@@ -35,6 +35,70 @@ export function defaultCaptureAccount(
   return accounts.find((account) => account.id === lastUsed?.accountId)?.name ?? accounts[0]?.name ?? "";
 }
 
+const USUAL_DAYS = 60;
+const USUAL_LIMIT = 4;
+
+export type UsualEntry = Readonly<{
+  name: string;
+  category: string;
+  amount: string;
+  currency: string;
+  input: AiSuggestionInput;
+}>;
+
+/**
+ * What the user keeps buying: expenses with the same name on two or more days of
+ * the last 60, the most frequent first. Each carries the last price, shop, and
+ * account, so an ordinary coffee is a tap instead of a sentence. Fees and
+ * recurring entries stay out, because the app writes those itself.
+ */
+export function usualEntries(
+  records: readonly LocalLedgerRecord[],
+  accounts: ReadonlyArray<{ id: string; name: string }>,
+  today: string,
+): UsualEntry[] {
+  const since = new Date(`${today}T00:00:00Z`);
+  since.setUTCDate(since.getUTCDate() - USUAL_DAYS);
+  const sinceDate = since.toISOString().slice(0, 10);
+  const groups = new Map<string, { last: LocalLedgerRecord; days: Set<string> }>();
+  for (const record of newestFirst(records)) {
+    if (record.kind !== "expense" || record.linkedRecordId || record.recurrenceChoice !== "current-cycle-only") continue;
+    if (record.localDate < sinceDate || record.localDate > today) continue;
+    const name = usualName(record);
+    if (!name) continue;
+    const group = groups.get(name.toLocaleLowerCase());
+    if (!group) {
+      groups.set(name.toLocaleLowerCase(), { last: record, days: new Set([record.localDate]) });
+      continue;
+    }
+    group.days.add(record.localDate);
+    if (record.localDate > group.last.localDate) group.last = record;
+  }
+  return [...groups.values()]
+    .filter(({ last, days }) => days.size >= 2 && accounts.some((account) => account.id === last.accountId))
+    .sort((a, b) => b.days.size - a.days.size || b.last.localDate.localeCompare(a.last.localDate))
+    .slice(0, USUAL_LIMIT)
+    .map(({ last }) => ({
+      name: usualName(last),
+      category: last.category,
+      amount: last.amount,
+      currency: last.currency,
+      input: {
+        kind: "expense",
+        account: accounts.find((account) => account.id === last.accountId)?.name,
+        category: last.category,
+        counterparty: last.counterpartyMissing ? "" : last.counterparty,
+        itemName: last.itemNameMissing ? "" : last.itemName,
+        amount: last.amount,
+        currency: last.currency,
+      },
+    }));
+}
+
+function usualName(record: LocalLedgerRecord): string {
+  return (record.itemNameMissing ? "" : record.itemName.trim()) || (record.counterpartyMissing ? "" : record.counterparty.trim());
+}
+
 function isBlank(value: unknown): boolean {
   return value === undefined || value === null || String(value).trim() === "";
 }

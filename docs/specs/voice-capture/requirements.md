@@ -70,6 +70,11 @@ WHEN several entries are waiting
 THE SYSTEM SHALL save all complete entries with one confirmation, stop at the
 first entry that cannot be saved, and keep the rest on screen.
 
+WHEN the same item (or shop, without an item) was bought on two or more days of
+the last 60
+THE SYSTEM SHALL offer it under 常記的, at most four, with its last price, and add
+it as an entry for today on one tap. Fees and recurring entries are left out.
+
 WHEN the user leaves 新增 with unsaved entries or typed text
 THE SYSTEM SHALL keep them on the device, with the dates they were said on, and
 show them again when the user returns.

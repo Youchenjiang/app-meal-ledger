@@ -4338,6 +4338,54 @@ button.action-card.unavailable {
   font-size: 18px;
 }
 
+.usual-entries {
+  display: grid;
+  gap: 10px;
+}
+
+.usual-entries h2 {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.usual-entries > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.usual-entries button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 6px 14px 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: inherit;
+  background: var(--bg-surface);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.usual-entries button:hover {
+  border-color: var(--brand-focus);
+}
+
+.usual-entries button span:not(.category-tile) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usual-entries button strong {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
 .capture-typing {
   display: flex;
   align-items: flex-end;

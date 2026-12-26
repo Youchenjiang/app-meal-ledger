@@ -2,6 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { localToday } from "../appShell/dates";
 import { LanguageProvider } from "../i18n/react";
 import { AiLedgerPanel } from "./AiLedgerPanel";
 
@@ -393,6 +394,21 @@ describe("AiLedgerPanel", () => {
     await user.click(await screen.findByRole("button", { name: "存入" }));
 
     expect(onSaveRecord.mock.calls[0][0]).toMatchObject({ account: "Daily wallet", category: "其他" });
+  });
+});
+
+describe("AiLedgerPanel usual entries", () => {
+  test("adds a usual entry for today with one tap, without asking the AI", async () => {
+    const onSaveRecord = vi.fn((_draft: { itemName: string; date: string }) => null);
+    const user = userEvent.setup();
+    const input = { kind: "expense", account: "Daily wallet", category: "午餐", counterparty: "", itemName: "便當", amount: "110", currency: "TWD" };
+    renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} usual={[{ name: "便當", category: "午餐", amount: "110", currency: "TWD", input }]} onSaveRecord={onSaveRecord} onSaveDraft={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: /便當/u }));
+    await user.click(screen.getByRole("button", { name: "存入" }));
+
+    expect(onSaveRecord.mock.calls[0][0]).toMatchObject({ itemName: "便當", date: localToday() });
+    expect(requestAiJson).not.toHaveBeenCalled();
   });
 });
 
