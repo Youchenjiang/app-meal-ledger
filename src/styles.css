@@ -1986,7 +1986,8 @@ button.spending-category-name:focus-visible::after {
   gap: 14px;
 }
 
-.repeats-due .import-result > span {
+.repeats-due .import-result > span,
+.repeats-recorded {
   flex: 1 1 200px;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -1998,6 +1999,19 @@ button.spending-category-name:focus-visible::after {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.repeats-due .repeats-recorded {
+  display: grid;
+  gap: 4px;
+}
+
+.repeats-recorded > span {
+  font-weight: 700;
+}
+
+.repeats-due .repeats-recorded ul {
+  gap: 2px;
 }
 
 .repeats-due form {

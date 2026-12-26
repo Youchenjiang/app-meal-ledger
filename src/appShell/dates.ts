@@ -10,6 +10,14 @@ export function localToday(now = new Date()): string {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
+/** Month/day, with the year only when it is not the current one. */
+export function shortDate(date: string, today: string): string {
+  const [year, month, day] = date.split("-");
+  if (!day) return date;
+  const monthDay = `${Number(month)}/${Number(day.slice(0, 2))}`;
+  return year === today.slice(0, 4) ? monthDay : `${year}/${monthDay}`;
+}
+
 const WEEKDAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 
 /**
@@ -25,9 +33,7 @@ export function friendlyDate(date: string, today: string): string {
   if (difference === 0) return t("date.today");
   if (difference === 1) return t("date.yesterday");
   if (difference === 2) return t("date.dayBefore");
-  const monthDay = `${Number(match[2])}/${Number(match[3])}`;
-  const day = match[1] === today.slice(0, 4) ? monthDay : `${match[1]}/${monthDay}`;
-  return t("date.withWeekday", { day, weekday: t(`date.weekday.${WEEKDAY_KEYS[target.getDay()]}`) });
+  return t("date.withWeekday", { day: shortDate(date, today), weekday: t(`date.weekday.${WEEKDAY_KEYS[target.getDay()]}`) });
 }
 
 /** 12 月, with the year only when it is not the current one. */

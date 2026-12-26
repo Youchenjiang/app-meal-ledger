@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./App";
-import { localToday, shiftMonth } from "./appShell/dates";
+import { localToday, shiftMonth, shortDate } from "./appShell/dates";
 import { readList, writeList } from "./appShell/listStorage";
 import { LanguageProvider } from "./i18n/react";
 import type { LocalLedgerRecord } from "./manualLedger/records";
@@ -2282,6 +2282,7 @@ describe("ledger days and filters", () => {
 
   describe("monthly entries that came due", () => {
     const lastMonth = shiftMonth(localToday().slice(0, 7), -1);
+    const firstOfMonth = `${Number(localToday().slice(5, 7))}/1`;
     const rent = (overrides: Partial<LocalLedgerRecord> = {}) => seedRecord({
       id: "rent", localDate: `${lastMonth}-01`, amount: "12000", counterparty: "房東", itemName: "房租",
       recurrenceChoice: "auto-record-next-cycle", recurrenceAmountMode: "fixed", recurrenceStatus: "active",
@@ -2299,13 +2300,35 @@ describe("ledger days and filters", () => {
     test("records one by itself, says so, and undo leaves this month out", async () => {
       const user = userEvent.setup();
       await openOverview(user, [rent()]);
-      expect(await screen.findByText("每月的帳記好了：房租 $12,000")).toBeInTheDocument();
+      expect(await screen.findByText(`每月的帳記好了：房租 $12,000（${firstOfMonth}）`)).toBeInTheDocument();
       expect(stored()).toHaveLength(2);
       expect(stored()[1]).toMatchObject({ localDate: `${localToday().slice(0, 7)}-01`, amount: "12000", recurrenceStatus: "active" });
 
       await user.click(screen.getByRole("button", { name: "復原" }));
-      expect(screen.queryByText("每月的帳記好了：房租 $12,000")).not.toBeInTheDocument();
+      expect(screen.queryByText(/每月的帳記好了/)).not.toBeInTheDocument();
       expect(stored().map((record) => [record.recordState, record.recurrenceStatus])).toEqual([["active", "active"], ["voided", "inactive"]]);
+    });
+
+    test("says which months it filled in after a long time away, and takes them all back at once", async () => {
+      const user = userEvent.setup();
+      const month = (back: number) => `${shiftMonth(localToday().slice(0, 7), -back)}-01`;
+      await openOverview(user, [
+        rent({ localDate: month(3), repeatNext: month(2) }),
+        rent({ id: "music", itemName: "音樂", amount: "149", localDate: month(1) }),
+      ]);
+      expect(await screen.findByText("每月的帳記好了 4 筆")).toBeInTheDocument();
+      const said = within(screen.getByRole("status")).getAllByRole("listitem").map((line) => line.textContent);
+      expect(said).toEqual([
+        `房租 $12,000（${[2, 1, 0].map((back) => shortDate(month(back), localToday())).join("、")}）`,
+        `音樂 $149（${firstOfMonth}）`,
+      ]);
+
+      await user.click(screen.getByRole("button", { name: "全部復原" }));
+      expect(stored().filter((record) => record.recordState === "active").map((record) => [record.id, record.recurrenceStatus, record.repeatNext])).toEqual([
+        ["rent", "active", `${shiftMonth(localToday().slice(0, 7), 1)}-01`],
+        ["music", "active", `${shiftMonth(localToday().slice(0, 7), 1)}-01`],
+      ]);
+      expect(screen.queryByRole("button", { name: "全部復原" })).not.toBeInTheDocument();
     });
 
     test("asks for a bill whose amount changes, and records what was typed", async () => {
@@ -2316,7 +2339,7 @@ describe("ledger days and filters", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("先填這次的金額。");
       await user.type(screen.getByRole("textbox", { name: "「電費」這次的金額" }), "1230");
       await user.click(screen.getByRole("button", { name: "記下「電費」" }));
-      expect(await screen.findByText("每月的帳記好了：電費 $1,230")).toBeInTheDocument();
+      expect(await screen.findByText(`每月的帳記好了：電費 $1,230（${firstOfMonth}）`)).toBeInTheDocument();
       expect(screen.queryByText("這些要記下嗎？")).not.toBeInTheDocument();
       expect(stored()[1]).toMatchObject({ amount: "1230", recurrenceStatus: "active" });
     });

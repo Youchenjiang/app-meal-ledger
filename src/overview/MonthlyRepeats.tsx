@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { X } from "lucide-react";
-import { friendlyDate } from "../appShell/dates";
+import { friendlyDate, shortDate } from "../appShell/dates";
 import { useI18n } from "../i18n/react";
 import { formatAmountString } from "../manualLedger/money";
 import { recordTitle } from "../manualLedger/recordDisplay";
@@ -9,7 +9,18 @@ import { isRepeating, nextRepeatDate, type DueRepeat } from "../manualLedger/rep
 import type { Repeats } from "../manualLedger/useRepeats";
 import { CategoryTile } from "../taxonomy/CategoryTile";
 
-const NAMES_IN_MESSAGE = 3;
+/** More days than this are said as the first and the last one. */
+const DAYS_IN_MESSAGE = 4;
+
+/** One line per entry and amount with the days it was recorded for, so months that were filled in are not a surprise. */
+function recordedLines(recorded: readonly LocalLedgerRecord[], today: string): { text: string; days: string[] }[] {
+  const byText = new Map<string, string[]>();
+  for (const record of recorded) {
+    const text = `${recordTitle(record)} ${formatAmountString(record.amount, record.currency)}`;
+    byText.set(text, [...(byText.get(text) ?? []), record.localDate]);
+  }
+  return [...byText].map(([text, dates]) => ({ text, days: dates.sort((a, b) => a.localeCompare(b)).map((date) => shortDate(date, today)) }));
+}
 
 /** What came due this month: what was recorded, and what still needs a word. */
 export function RepeatsDue({ repeats, today, onUndo }: Readonly<{
@@ -20,18 +31,25 @@ export function RepeatsDue({ repeats, today, onUndo }: Readonly<{
   const { t } = useI18n();
   const { due, recorded } = repeats;
   if (due.length === 0 && recorded.length === 0) return null;
-  const names = recorded.slice(0, NAMES_IN_MESSAGE).map((record) => `${recordTitle(record)} ${formatAmountString(record.amount, record.currency)}`).join(t("repeat.nameSeparator"));
+  const said = recordedLines(recorded, today).map(({ text, days }) => days.length > DAYS_IN_MESSAGE
+    ? t("repeat.recordedRange", { text, count: days.length, first: days[0], last: days[days.length - 1] })
+    : t("repeat.recordedDays", { text, days: days.join(t("repeat.daySeparator")) }));
 
   return (
     <section className="repeats-due" aria-label={t("repeat.dueAria")}>
       {recorded.length > 0 ? (
         <output className="import-result">
-          <span>{t(recorded.length > NAMES_IN_MESSAGE ? "repeat.recordedMore" : "repeat.recorded", { names, count: recorded.length })}</span>
+          {said.length === 1 ? <span>{t("repeat.recorded", { entry: said[0] })}</span> : (
+            <div className="repeats-recorded">
+              <span>{t("repeat.recordedMore", { count: recorded.length })}</span>
+              <ul>{said.map((line) => <li key={line}>{line}</li>)}</ul>
+            </div>
+          )}
           <button className="quiet-action" type="button" onClick={() => {
             // The latest one carries the repeat, so it goes first.
             onUndo(recorded.map((record) => record.id).reverse());
             repeats.dismiss();
-          }}>{t("ai.undo")}</button>
+          }}>{t(recorded.length > 1 ? "repeat.undoAll" : "ai.undo")}</button>
           <button className="icon-button" type="button" aria-label={t("common.close")} onClick={repeats.dismiss}><X size={18} aria-hidden="true" /></button>
         </output>
       ) : null}
