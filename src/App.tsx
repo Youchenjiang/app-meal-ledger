@@ -36,7 +36,7 @@ import { alreadyRegisteredMessage, type LinkedIdentity, type OAuthProvider } fro
 import googleG from "./assets/google-g.svg";
 import facebookF from "./assets/facebook-f.svg";
 import type { AppLocation, AppRoute, AuthState, NavItem } from "./types";
-import { canAutoRecordNextCycle, createTransactionDraft, draftKinds, missingCounterpartyLabel, missingItemNameLabel, monthToPeriodRange, normalizeDraftForm, type DraftForm, type RecurrenceAmountMode, type RecurrenceChoice, type TransactionDraft } from "./appShell/drafts";
+import { canAutoRecordNextCycle, createTransactionDraft, draftKinds, monthToPeriodRange, normalizeDraftForm, withBlankNames, type DraftForm, type RecurrenceAmountMode, type RecurrenceChoice, type TransactionDraft } from "./appShell/drafts";
 import { applyResolvedTheme, readStoredTheme, resolveTheme, writeStoredTheme, type ThemeMode } from "./appShell/theme";
 import { t } from "./i18n";
 import { useI18n } from "./i18n/react";
@@ -160,13 +160,6 @@ function refundDraftFor(expense: LocalLedgerRecord, records: LocalLedgerRecord[]
 function selectedRefundIdsFor(form: DraftForm): string[] {
   if (form.refundLinkedRecordIds?.length) return form.refundLinkedRecordIds;
   return form.refundLinkedRecordId ? [form.refundLinkedRecordId] : [];
-}
-
-function missingExpenseFieldPatch(field: "counterparty" | "itemName", missing: boolean): Partial<DraftForm> {
-  if (field === "counterparty") {
-    return { counterpartyMissing: missing, counterparty: missing ? missingCounterpartyLabel : "" };
-  }
-  return { itemNameMissing: missing, itemName: missing ? missingItemNameLabel : "" };
 }
 
 let draftSequence = 0;
@@ -2853,10 +2846,8 @@ function UnresolvedExpenseEditor({
 }>) {
   const [localDate, setLocalDate] = useState(record.localDate || record.periodStart);
   const [category, setCategory] = useState(record.category);
-  const [counterparty, setCounterparty] = useState(record.counterparty);
-  const [counterpartyMissing, setCounterpartyMissing] = useState(record.counterpartyMissing);
-  const [itemName, setItemName] = useState(record.itemName);
-  const [itemNameMissing, setItemNameMissing] = useState(record.itemNameMissing);
+  const [counterparty, setCounterparty] = useState(record.counterpartyMissing ? "" : record.counterparty);
+  const [itemName, setItemName] = useState(record.itemNameMissing ? "" : record.itemName);
   const [error, setError] = useState("");
   const { t } = useI18n();
 
@@ -2867,9 +2858,7 @@ function UnresolvedExpenseEditor({
       localDate,
       category,
       counterparty,
-      counterpartyMissing,
       itemName,
-      itemNameMissing,
     });
 
     if (!converted) {
@@ -2890,27 +2879,11 @@ function UnresolvedExpenseEditor({
         </label>
         <div className="form-field">
           <label htmlFor={`unresolved-merchant-${record.id}`}>{t("field.merchant")}</label>
-          <input id={`unresolved-merchant-${record.id}`} required pattern=".*\S.*" disabled={counterpartyMissing} value={counterparty} onChange={(event) => setCounterparty(event.target.value)} />
-          <label className="checkbox-field inline-checkbox">
-            <input type="checkbox" checked={counterpartyMissing} onChange={(event) => {
-              const missing = event.target.checked;
-              setCounterpartyMissing(missing);
-              setCounterparty(missing ? missingCounterpartyLabel : "");
-            }} />
-            <span>{t("field.merchantMissing")}</span>
-          </label>
+          <input id={`unresolved-merchant-${record.id}`} placeholder={t("capture.optional")} value={counterparty} onChange={(event) => setCounterparty(event.target.value)} />
         </div>
         <div className="form-field">
           <label htmlFor={`unresolved-item-${record.id}`}>{t("field.itemName")}</label>
-          <input id={`unresolved-item-${record.id}`} required pattern=".*\S.*" disabled={itemNameMissing} value={itemName} onChange={(event) => setItemName(event.target.value)} />
-          <label className="checkbox-field inline-checkbox">
-            <input type="checkbox" checked={itemNameMissing} onChange={(event) => {
-              const missing = event.target.checked;
-              setItemNameMissing(missing);
-              setItemName(missing ? missingItemNameLabel : "");
-            }} />
-            <span>{t("field.itemNameMissing")}</span>
-          </label>
+          <input id={`unresolved-item-${record.id}`} placeholder={t("capture.optional")} value={itemName} onChange={(event) => setItemName(event.target.value)} />
         </div>
         {error ? <p className="form-error full-span" role="alert">{error}</p> : null}
       </div>
@@ -3770,7 +3743,6 @@ type ManualLedgerFormProps = {
   selectFeeAccount: (name: string) => void;
   setTransferMode: (mode: DraftForm["transferMode"]) => void;
   setRecordKind: (kind: DraftForm["kind"]) => void;
-  setMissingExpenseField: (field: "counterparty" | "itemName", missing: boolean) => void;
   applySuggestion: (field: "counterparty" | "itemName" | "amount" | "account" | "category" | "currency", value: string) => void;
   setIsAddingCategory: Dispatch<SetStateAction<boolean>>;
   setQuickCategoryName: Dispatch<SetStateAction<string>>;
@@ -3817,7 +3789,6 @@ type ManualLedgerDetailsProps = Pick<ManualLedgerFormProps,
   | "selectDestinationAccount"
   | "selectFeeAccount"
   | "setTransferMode"
-  | "setMissingExpenseField"
   | "applySuggestion"
   | "setIsAddingCategory"
   | "setQuickCategoryName"
@@ -3833,7 +3804,7 @@ type ManualLedgerPartyFieldsProps = Pick<ManualLedgerDetailsProps,
   | "form" | "needsCategory" | "categoryOptions" | "needsCounterparty" | "counterpartyLabel" | "sourceOptions"
   | "refundableRecords" | "selectRefunded" | "setRefundSubtype" | "selectedRefundIds" | "merchantSuggestions" | "itemSuggestions" | "isAddingCategory"
   | "quickCategoryName" | "quickCategoryError" | "isAddingSource" | "quickSourceName" | "quickSourceError"
-  | "setForm" | "updateForm" | "setMissingExpenseField" | "applySuggestion" | "setIsAddingCategory"
+  | "setForm" | "updateForm" | "applySuggestion" | "setIsAddingCategory"
   | "setQuickCategoryName" | "setQuickCategoryError" | "addQuickCategory" | "setIsAddingSource"
   | "setQuickSourceName" | "setQuickSourceError" | "addQuickSource"
 >;
@@ -3841,7 +3812,7 @@ type ManualLedgerPartyFieldsProps = Pick<ManualLedgerDetailsProps,
 function ManualLedgerPartyFields({
   form, needsCategory, categoryOptions, needsCounterparty, counterpartyLabel, sourceOptions, refundableRecords, selectRefunded, setRefundSubtype,
   selectedRefundIds, merchantSuggestions, itemSuggestions, isAddingCategory, quickCategoryName, quickCategoryError,
-  isAddingSource, quickSourceName, quickSourceError, setForm, updateForm, setMissingExpenseField, applySuggestion,
+  isAddingSource, quickSourceName, quickSourceError, setForm, updateForm, applySuggestion,
   setIsAddingCategory, setQuickCategoryName, setQuickCategoryError, addQuickCategory, setIsAddingSource,
   setQuickSourceName, setQuickSourceError, addQuickSource,
 }: Readonly<ManualLedgerPartyFieldsProps>) {
@@ -3882,7 +3853,6 @@ function ManualLedgerPartyFields({
           quickSourceName={quickSourceName}
           quickSourceError={quickSourceError}
           updateForm={updateForm}
-          setMissingExpenseField={setMissingExpenseField}
           applySuggestion={applySuggestion}
           setIsAddingSource={setIsAddingSource}
           setQuickSourceName={setQuickSourceName}
@@ -3899,9 +3869,8 @@ function ManualLedgerPartyFields({
       {form.kind === "expense" ? (
         <div className="form-field entry-item-name-field">
           <label htmlFor="entry-item-name"><span>{t("field.itemName")}</span></label>
-          <input id="entry-item-name" required pattern=".*\S.*" disabled={form.itemNameMissing} value={form.itemName} onChange={(event) => updateForm("itemName", event.target.value)} />
-          <label className="checkbox-field inline-checkbox"><input type="checkbox" checked={form.itemNameMissing} onChange={(event) => setMissingExpenseField("itemName", event.target.checked)} /><span>{t("field.itemNameMissing")}</span></label>
-          {itemSuggestions.length > 0 && !form.itemNameMissing ? <HistorySuggestions records={itemSuggestions} source="item" onApply={applySuggestion} /> : null}
+          <input id="entry-item-name" placeholder={t("capture.optional")} value={form.itemName} onChange={(event) => updateForm("itemName", event.target.value)} />
+          {itemSuggestions.length > 0 ? <HistorySuggestions records={itemSuggestions} source="item" onApply={applySuggestion} /> : null}
         </div>
       ) : null}
     </>
@@ -3910,13 +3879,13 @@ function ManualLedgerPartyFields({
 
 type ManualLedgerCounterpartyFieldProps = Pick<ManualLedgerPartyFieldsProps,
   | "form" | "counterpartyLabel" | "sourceOptions" | "merchantSuggestions" | "isAddingSource"
-  | "quickSourceName" | "quickSourceError" | "updateForm" | "setMissingExpenseField" | "applySuggestion"
+  | "quickSourceName" | "quickSourceError" | "updateForm" | "applySuggestion"
   | "setIsAddingSource" | "setQuickSourceName" | "setQuickSourceError" | "addQuickSource"
 >;
 
 function ManualLedgerCounterpartyField({
   form, counterpartyLabel, sourceOptions, merchantSuggestions, isAddingSource, quickSourceName, quickSourceError,
-  updateForm, setMissingExpenseField, applySuggestion, setIsAddingSource, setQuickSourceName, setQuickSourceError,
+  updateForm, applySuggestion, setIsAddingSource, setQuickSourceName, setQuickSourceError,
   addQuickSource,
 }: Readonly<ManualLedgerCounterpartyFieldProps>) {
   const { t } = useI18n();
@@ -3952,9 +3921,8 @@ function ManualLedgerCounterpartyField({
   return (
     <div className="form-field">
       <label htmlFor="entry-counterparty"><span>{counterpartyLabel}</span></label>
-      <input id="entry-counterparty" required pattern=".*\S.*" title={t("capture.enterMerchantTitle", { label: counterpartyLabel })} value={form.counterparty} disabled={form.kind === "expense" && form.counterpartyMissing} onChange={(event) => updateForm("counterparty", event.target.value)} />
-      {form.kind === "expense" ? <label className="checkbox-field inline-checkbox"><input type="checkbox" checked={form.counterpartyMissing} onChange={(event) => setMissingExpenseField("counterparty", event.target.checked)} /><span>{t("field.merchantMissing")}</span></label> : null}
-      {form.kind === "expense" && merchantSuggestions.length > 0 && !form.counterpartyMissing ? <HistorySuggestions records={merchantSuggestions} source="merchant" onApply={applySuggestion} /> : null}
+      <input id="entry-counterparty" {...(form.kind === "expense" ? { placeholder: t("capture.optional") } : { required: true, pattern: String.raw`.*\S.*`, title: t("capture.enterMerchantTitle", { label: counterpartyLabel }) })} value={form.counterparty} onChange={(event) => updateForm("counterparty", event.target.value)} />
+      {form.kind === "expense" && merchantSuggestions.length > 0 ? <HistorySuggestions records={merchantSuggestions} source="merchant" onApply={applySuggestion} /> : null}
     </div>
   );
 }
@@ -4100,7 +4068,7 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
     quickCategoryError, isAddingSource, quickSourceName,
      quickSourceError, setForm, setFormError, setSavedMessage, updateForm, handleSubmit, beginQuickAccountSetup, setTimePrecision, setMonthRange,
     selectSourceAccount, selectDestinationAccount, selectFeeAccount, setTransferMode, setRecordKind,
-    setMissingExpenseField, applySuggestion, setIsAddingCategory, setQuickCategoryName, setQuickCategoryError,
+    applySuggestion, setIsAddingCategory, setQuickCategoryName, setQuickCategoryError,
     addQuickCategory, setIsAddingSource, setQuickSourceName, setQuickSourceError, addQuickSource, resetEntry,
     keepEntryAsDraft, setShowCancelChoices,
   } = props;
@@ -4142,7 +4110,6 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                   selectDestinationAccount={selectDestinationAccount}
                   selectFeeAccount={selectFeeAccount}
                   setTransferMode={setTransferMode}
-                  setMissingExpenseField={setMissingExpenseField}
                   applySuggestion={applySuggestion}
                   setIsAddingCategory={setIsAddingCategory}
                   setQuickCategoryName={setQuickCategoryName}
@@ -4431,7 +4398,7 @@ function CapturePage({
     return account ? { ...empty, account: account.name, currency: account.currency } : empty;
   };
   const [cameWithDraft] = useState(draftToEdit !== null);
-  const initialForm: DraftForm = draftToEdit ? { ...draftToEdit } : emptyForm();
+  const initialForm: DraftForm = draftToEdit ? withBlankNames(draftToEdit) : emptyForm();
   const [form, setForm] = useState<DraftForm>(initialForm);
   const [cleanForm, setCleanForm] = useState<DraftForm>(initialForm);
   const [formError, setFormError] = useState<string | null>(null);
@@ -4698,15 +4665,6 @@ function CapturePage({
     updateForm(field, value);
   };
 
-  const setMissingExpenseField = (field: "counterparty" | "itemName", missing: boolean) => {
-    setFormError(null);
-    setSavedMessage("");
-    setForm((current) => ({
-      ...current,
-      ...missingExpenseFieldPatch(field, missing),
-    }));
-  };
-
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError(null);
@@ -4941,7 +4899,6 @@ function CapturePage({
     selectFeeAccount,
     setTransferMode,
     setRecordKind,
-    setMissingExpenseField,
     applySuggestion,
     setIsAddingCategory,
     setQuickCategoryName,

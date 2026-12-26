@@ -11,6 +11,7 @@ import { DEFAULT_AI_ENTITY_POLICY, type AiEntityPolicy } from "./entityPolicy";
 import {
   buildFieldCorrectionSystemPrompt,
   buildModeBDraft,
+  canSkipField,
   localToday,
   modeBFieldLabel,
   modeBFieldPrompt,
@@ -278,7 +279,7 @@ function useModeBCapture({
 
   const confirmField = () => {
     const value = inputValue.trim();
-    if (!value) {
+    if (!value && !canSkipField(currentField, values.kind)) {
       setError(t("ai.fieldBlank"));
       return;
     }
@@ -449,6 +450,7 @@ export function ModeBPanel({
           correcting={speech.correcting}
           micNote={micNote}
           inputValue={capture.inputValue}
+          canSkip={canSkipField(capture.currentField, capture.values.kind)}
           onToggleListening={speech.toggleListening}
           onInputChange={capture.setInputValue}
           onRetry={() => {
@@ -499,7 +501,7 @@ function ModeBProgress({
         {steps.slice(0, step).map((field) => (
           <span className="mode-b-chip" key={field}>
             <span>{modeBFieldLabel(field)}</span>
-            <b>{values[field]}</b>
+            <b>{values[field] || t("ai.leftBlank")}</b>
           </span>
         ))}
       </div>
@@ -542,6 +544,7 @@ function ModeBStage({
   correcting,
   micNote,
   inputValue,
+  canSkip,
   onToggleListening,
   onInputChange,
   onRetry,
@@ -557,6 +560,7 @@ function ModeBStage({
   correcting: boolean;
   micNote: string;
   inputValue: string;
+  canSkip: boolean;
   onToggleListening: () => void;
   onInputChange: (value: string) => void;
   onRetry: () => void;
@@ -590,6 +594,7 @@ function ModeBStage({
         listening={listening}
         correcting={correcting}
         inputValue={inputValue}
+        canSkip={canSkip}
         onRetry={onRetry}
         onConfirm={onConfirm}
       />
@@ -676,6 +681,7 @@ function ModeBStageActions({
   listening,
   correcting,
   inputValue,
+  canSkip,
   onRetry,
   onConfirm,
 }: Readonly<{
@@ -683,6 +689,7 @@ function ModeBStageActions({
   listening: boolean;
   correcting: boolean;
   inputValue: string;
+  canSkip: boolean;
   onRetry: () => void;
   onConfirm: () => void;
 }>) {
@@ -692,8 +699,8 @@ function ModeBStageActions({
       <button className="secondary-action" type="button" onClick={onRetry} disabled={!hasTranscript || listening}>
         {t("ai.sayAgain")}
       </button>
-      <button className="primary-action" type="button" onClick={onConfirm} disabled={!inputValue.trim() || listening || correcting}>
-        {t("ai.fillField")}
+      <button className="primary-action" type="button" onClick={onConfirm} disabled={(!inputValue.trim() && !canSkip) || listening || correcting}>
+        {t(inputValue.trim() || !canSkip ? "ai.fillField" : "ai.skipField")}
       </button>
     </div>
   );
@@ -720,7 +727,7 @@ function ModeBSummaryView({
         {steps.map((field) => (
           <div className="mode-b-s-row" key={field}>
             <dt>{modeBFieldLabel(field)}</dt>
-            <dd>{values[field]}</dd>
+            <dd>{values[field] || t("ai.leftBlank")}</dd>
           </div>
         ))}
       </div>

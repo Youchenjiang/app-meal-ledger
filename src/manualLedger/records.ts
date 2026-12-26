@@ -1,5 +1,5 @@
 import type { LocalAccount } from "./accounts";
-import { canCreateManualDraft, type DraftAccount, type DraftKind, type RecurrenceChoice, type TransactionDraft } from "../appShell/drafts";
+import { canCreateManualDraft, withUnknownNames, type DraftAccount, type DraftKind, type RecurrenceChoice, type TransactionDraft } from "../appShell/drafts";
 
 export type LocalRecordStatus = "local-only" | "synced";
 export type LocalRecordState = "active" | "voided";
@@ -108,7 +108,7 @@ export type EditableRecordFields = Pick<
 
 export type UnresolvedExpenseConversion = Pick<
   LocalLedgerRecord,
-  "localDate" | "category" | "counterparty" | "counterpartyMissing" | "itemName" | "itemNameMissing"
+  "localDate" | "category" | "counterparty" | "itemName"
 >;
 
 /** The expenses a refund gives back; older records only kept the first one. */
@@ -221,7 +221,7 @@ export function createOfficialRecordBundle(
     return null;
   }
 
-  const record = createRecord(draft, accounts, options);
+  const record = createRecord(withUnknownNames(draft), accounts, options);
   if (!record) {
     return null;
   }
@@ -344,16 +344,16 @@ export function convertUnresolvedExpense(
     return null;
   }
 
-  const draft: TransactionDraft = {
+  const draft: TransactionDraft = withUnknownNames({
     id: record.id,
     date: fields.localDate.trim(),
     account: record.accountName,
     kind: "expense",
     category: fields.category,
     counterparty: fields.counterparty,
-    counterpartyMissing: fields.counterpartyMissing,
+    counterpartyMissing: false,
     itemName: fields.itemName,
-    itemNameMissing: fields.itemNameMissing,
+    itemNameMissing: false,
     transferAccount: "",
     transferMode: "same-currency",
     amount: record.amount,
@@ -376,7 +376,7 @@ export function convertUnresolvedExpense(
     periodStart: "",
     periodEnd: "",
     note: record.note,
-  };
+  });
 
   if (!canCreateManualDraft(draft, asDraftAccounts(accounts))) {
     return null;

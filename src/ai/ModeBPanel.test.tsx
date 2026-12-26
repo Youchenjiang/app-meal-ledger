@@ -89,7 +89,33 @@ describe("ModeBPanel", () => {
     await user.type(screen.getByLabelText("類型"), "轉帳");
     await next();
     await next();
-    expect(screen.getByLabelText("轉帳目標")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("轉帳目標"), "Daily wallet");
+    await next();
+    // Moving money between accounts has no shop and no item.
+    expect(screen.getByLabelText("金額")).toBeInTheDocument();
+  });
+
+  test("a shop or an item nobody knows can be skipped", async () => {
+    const onSaveRecord = vi.fn((_draft: unknown, _extra?: unknown[]) => null);
+    const user = userEvent.setup();
+    renderPanel(<ModeBPanel accounts={accounts} categories={categories} defaultAccount="Daily wallet" onSaveRecord={onSaveRecord} />);
+    const next = () => user.click(screen.getByRole("button", { name: /填入此欄/u }));
+    const skip = () => user.click(screen.getByRole("button", { name: "跳過，不填" }));
+
+    await next();
+    await next();
+    await next();
+    expect(screen.queryByRole("button", { name: "跳過，不填" })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("類別"), "午餐");
+    await next();
+    await skip();
+    await skip();
+    expect(screen.queryByRole("button", { name: "跳過，不填" })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("金額"), "120");
+    await next();
+    expect(screen.getAllByText("沒填").length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: "✓ 存入明細" }));
+    expect(onSaveRecord.mock.calls[0][0]).toMatchObject({ counterpartyMissing: true, itemNameMissing: true, amount: "120" });
   });
 
   test("walks the fields step by step and saves the assembled draft", async () => {

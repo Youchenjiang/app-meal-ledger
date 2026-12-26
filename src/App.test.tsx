@@ -476,7 +476,7 @@ describe("App shell draft flow", () => {
     expect(photoStore.size).toBe(0);
   });
 
-  test("saves explicit fixed labels when expense details are unavailable", async () => {
+  test("saves an expense without a shop or an item", async () => {
     const user = userEvent.setup();
     renderWorkspace();
 
@@ -485,8 +485,6 @@ describe("App shell draft flow", () => {
     await goToCapture(user);
     await user.selectOptions(screen.getByLabelText("帳戶"), "Daily wallet");
     await user.selectOptions(screen.getByLabelText("類別"), "日用");
-    await user.click(screen.getByRole("checkbox", { name: "商家不詳" }));
-    await user.click(screen.getByRole("checkbox", { name: "品項不詳" }));
     await user.clear(screen.getByLabelText("金額"));
     await user.type(screen.getByLabelText("金額"), "80");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
@@ -1341,8 +1339,8 @@ describe("App shell draft flow", () => {
     const merchant = screen.getByLabelText("商家");
     const itemName = screen.getByLabelText("品項名稱");
     const amount = screen.getByLabelText("金額");
-    expect(merchant).toBeInvalid();
-    expect(itemName).toBeInvalid();
+    expect(merchant).toBeValid();
+    expect(itemName).toBeValid();
     expect(amount).toBeInvalid();
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
 
@@ -1818,8 +1816,6 @@ describe("App shell draft flow", () => {
     expect(screen.getByLabelText("品項名稱")).toHaveValue("牛肉麵");
 
     await user.selectOptions(screen.getByLabelText("類別"), "日用");
-    await user.click(screen.getByLabelText("商家不詳"));
-    await user.clear(screen.getByLabelText("商家"));
     await user.type(screen.getByLabelText("商家"), "全聯");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
 

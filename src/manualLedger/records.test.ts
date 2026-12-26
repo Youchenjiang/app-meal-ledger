@@ -125,9 +125,7 @@ describe("local official ledger records", () => {
       localDate: "2026-07-12",
       category: "Daily",
       counterparty: "Store",
-      counterpartyMissing: false,
       itemName: "Tea",
-      itemNameMissing: false,
     }, accounts, "2026-07-12T13:00:00.000Z");
 
     expect(result?.record).toMatchObject({ id: "record-1", kind: "expense", localDate: "2026-07-12", version: 2, status: "local-only" });
@@ -155,9 +153,7 @@ describe("local official ledger records", () => {
       localDate: "2026-07-12",
       category: "",
       counterparty: "Store",
-      counterpartyMissing: false,
       itemName: "Tea",
-      itemNameMissing: false,
     }, accounts, "2026-07-12T13:00:00.000Z")).toBeNull();
   });
 

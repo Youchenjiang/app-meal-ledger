@@ -134,6 +134,32 @@ export function monthToPeriodRange(month: string): { periodStart: string; period
   };
 }
 
+/**
+ * An expense may leave out the shop or the item. The label then says so, and the
+ * flag always follows the name instead of being a second thing to keep right.
+ */
+export function withUnknownNames<Form extends DraftForm>(form: Form): Form {
+  if (form.kind !== "expense") return form;
+  const counterparty = form.counterparty.trim() || missingCounterpartyLabel;
+  const itemName = form.itemName.trim() || missingItemNameLabel;
+  return {
+    ...form,
+    counterparty,
+    counterpartyMissing: counterparty === missingCounterpartyLabel,
+    itemName,
+    itemNameMissing: itemName === missingItemNameLabel,
+  };
+}
+
+/** The same form to type in, where a name nobody knows is an empty field. */
+export function withBlankNames(form: DraftForm): DraftForm {
+  return {
+    ...form,
+    ...(form.counterparty === missingCounterpartyLabel ? { counterparty: "", counterpartyMissing: false } : {}),
+    ...(form.itemName === missingItemNameLabel ? { itemName: "", itemNameMissing: false } : {}),
+  };
+}
+
 function hasRequiredFields(form: DraftForm, fields: Array<keyof DraftForm>): boolean {
   return fields.every((field) => Boolean(form[field]));
 }
@@ -163,10 +189,8 @@ function hasValidFeeAccount(form: DraftForm, accounts: DraftAccount[]): boolean 
 }
 
 function validateExpenseDraft(form: DraftForm): boolean {
-  return hasRequiredFields(form, ["date", "account", "amount", "currency", "category", "counterparty", "itemName"])
-    && isPositiveMoney(form.amount, form.currency)
-    && (!form.counterpartyMissing || form.counterparty === missingCounterpartyLabel)
-    && (!form.itemNameMissing || form.itemName === missingItemNameLabel);
+  return hasRequiredFields(form, ["date", "account", "amount", "currency", "category"])
+    && isPositiveMoney(form.amount, form.currency);
 }
 
 function validateIncomeDraft(form: DraftForm): boolean {
@@ -262,7 +286,7 @@ export function canAutoRecordNextCycle(form: DraftForm, accounts: DraftAccount[]
 }
 
 export function createTransactionDraft(form: DraftForm, id: string, accounts: DraftAccount[]): TransactionDraft | null {
-  const normalized = normalizeDraftForm(form);
+  const normalized = withUnknownNames(normalizeDraftForm(form));
 
   if (!canCreateManualDraft(normalized, accounts)) {
     return null;
