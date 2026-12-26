@@ -259,7 +259,12 @@ test("keeps mobile navigation usable without horizontal overflow", async ({ page
   await page.getByRole("button", { name: "專區" }).click();
   await expect(page.getByRole("heading", { name: "專區", exact: true })).toBeVisible();
   await expect(page.locator(".capture-intent-button")).toHaveCount(6);
-  await expect(page.getByRole("heading", { name: "你要記錄什麼？" })).toBeVisible();
+  // On a phone the question is there for screen readers only, and the choices
+  // take two rows, so the form below them fits the screen.
+  await expect(page.getByRole("heading", { name: "你要記錄什麼？" })).toHaveCount(1);
+  await expect(page.getByRole("toolbar", { name: "記錄類型" })).toBeVisible();
+  const rows = await page.locator(".capture-intent-button").evaluateAll((buttons) => new Set(buttons.map((button) => Math.round(button.getBoundingClientRect().top))).size);
+  expect(rows).toBe(2);
   await page.getByRole("button", { name: "明細", exact: true }).click();
   await expect(page.getByRole("heading", { name: "明細", exact: true })).toBeVisible();
   await expectHorizontallyWithinViewport(page, "nav[aria-label='MealLedger 導覽'] .nav-item");
