@@ -2156,6 +2156,49 @@ describe("ledger days and filters", () => {
     expect(read()).toEqual([expect.objectContaining({ id: "r1", kind: "expense", amount: "8800" })]);
   });
 
+  test("taking a transfer back leaves one repeat, not one on the month before as well", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-wallet", name: "臺灣銀行", currency: "TWD" }, { id: "acc-card", name: "台新信用卡", currency: "TWD" }]));
+    const repeat = { itemName: "卡費", counterparty: "", counterpartyMissing: true, accountName: "臺灣銀行", recurrenceChoice: "auto-record-next-cycle", repeatDay: 5 } as const;
+    await seedLedger(user, [
+      seedRecord({ ...repeat, id: "r1", localDate: "2099-07-05", recurrenceStatus: "inactive" }),
+      seedRecord({ ...repeat, id: "r2", localDate: "2099-08-05", recurrenceStatus: "active", repeatOf: "r1", repeatNext: "2099-09-05" }),
+    ]);
+    await user.click(screen.getAllByRole("button", { name: /^編輯/u })[0]);
+    await user.click(screen.getByRole("button", { name: "其實是轉到自己的帳戶" }));
+    await user.click(screen.getByRole("button", { name: "改成轉帳" }));
+    await user.click(within(screen.getByText(/不算花費或收入/u).closest("output") as HTMLElement).getByRole("button", { name: "復原" }));
+    const stored = JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as LocalLedgerRecord[];
+    expect(stored.filter((record) => record.recordState === "active" && record.recurrenceStatus === "active").map(({ id }) => id)).toEqual(["r2"]);
+  });
+
+  test("does not save an amount that no balance could count", async () => {
+    const user = userEvent.setup();
+    await seedLedger(user, [seedRecord({ id: "r1", amount: "120" })]);
+    await user.click(screen.getByRole("button", { name: /^編輯/u }));
+    const amount = screen.getByRole("spinbutton", { name: "金額" });
+    await user.clear(amount);
+    await user.type(amount, "120.5");
+    await user.click(screen.getByRole("button", { name: "儲存變更" }));
+    expect(screen.getByText("$ 的金額要大於 0，小數最多 0 位，這樣才算得進餘額。")).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]")).toMatchObject([{ amount: "120" }]);
+  });
+
+  test("takes over what another window saved, instead of writing its older list over it", async () => {
+    const user = userEvent.setup();
+    const key = "mealledger.manual-ledger.records";
+    await seedLedger(user, [seedRecord({ id: "r1", itemName: "香蕉" })]);
+    window.localStorage.setItem(key, JSON.stringify([seedRecord({ id: "r1", itemName: "香蕉" }), seedRecord({ id: "r2", itemName: "別的分頁記的" })]));
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key })); });
+    expect(await screen.findByText("別的分頁記的")).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: /^編輯/u })[0]);
+    await user.type(screen.getByRole("textbox", { name: "備註" }), "好吃");
+    await user.click(screen.getByRole("button", { name: "儲存變更" }));
+    const stored = JSON.parse(window.localStorage.getItem(key) ?? "[]") as LocalLedgerRecord[];
+    expect(stored.map(({ id }) => id)).toEqual(["r1", "r2"]);
+    expect(stored.filter(({ note }) => note === "好吃")).toHaveLength(1);
+  });
+
   test("answers what an account holds, when something was last paid, and sets a budget", async () => {
     const user = userEvent.setup();
     window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-wallet", name: "台新信用卡", currency: "TWD" }]));

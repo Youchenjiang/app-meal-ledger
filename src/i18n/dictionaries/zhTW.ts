@@ -328,6 +328,7 @@ export const zhTW: Record<string, string> = {
   "ledger.saveChanges": "儲存變更",
   "ledger.cancel": "取消",
   "ledger.historyAria": "以前記過的",
+  "ledger.amountNotCounted": "{currency} 的金額要大於 0，小數最多 {precision} 位，這樣才算得進餘額。",
   "ledger.quickAdjustAria": "{label} 快速調整金額",
   "ledger.increase": "增加",
   "ledger.decrease": "減少",

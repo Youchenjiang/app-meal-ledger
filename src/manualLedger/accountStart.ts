@@ -4,6 +4,10 @@ import { isOpeningBalance } from "./recordDisplay";
 import type { LocalLedgerRecord } from "./records";
 
 type Start = Pick<LocalLedgerRecord, "localDate" | "amount" | "startKnownOn">;
+/** The day an entry is over: the end of the month or stretch when it has no day. */
+const endOf = (record: LocalLedgerRecord) => record.localDate || record.periodEnd || record.periodStart;
+const beginOf = (record: LocalLedgerRecord) => record.localDate || record.periodStart || record.periodEnd;
+
 export type EarlierStart = { recordId: string; account: string; currency: string; from: Start; to: Start };
 
 /**
@@ -20,14 +24,14 @@ export function earlierStarts(importIds: readonly string[], accounts: readonly L
     // A file that brings the start along has its own entries counted already.
     if (!start || starts.some(({ id }) => imported.has(id))) return [];
     const knownOn = start.startKnownOn ?? start.localDate;
-    const older = records.filter((record) => imported.has(record.id) && record.recordState !== "voided" && record.localDate < knownOn
+    const older = records.filter((record) => imported.has(record.id) && record.recordState !== "voided" && endOf(record) !== "" && endOf(record) < knownOn
       && (record.accountId === account.id || record.transferAccountId === account.id));
     if (older.length === 0) return [];
     const [{ balance }] = calculateAccountBalances([account], older);
     const amount = Number((Number(start.amount) - balance).toFixed(2));
     // An account cannot start with less than nothing; that needs the user's eye.
     if (!(amount > 0)) return [];
-    const localDate = older.reduce((first, record) => record.localDate < first ? record.localDate : first, start.localDate);
+    const localDate = older.reduce((first, record) => beginOf(record) < first ? beginOf(record) : first, start.localDate);
     return [{
       recordId: start.id,
       account: account.name,

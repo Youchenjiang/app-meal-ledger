@@ -9,7 +9,7 @@
 // overwrite the real one.
 
 const COMPACT_FROM = 500;
-const COMPACT_SUFFIX = ".compact";
+export const COMPACT_SUFFIX = ".compact";
 
 type Row = Record<string, unknown>;
 // 0: the column's usual value. 1: the entry does not have the field.

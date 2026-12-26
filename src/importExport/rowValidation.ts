@@ -249,7 +249,8 @@ function validateTransferFields(normalized: NormalizedImportRow, account: Import
     required(normalized, "target_currency", t("field.targetCurrency"), errors);
     if (targetCurrency && targetAccount && targetCurrency !== targetAccount.currency) errors.push(t("validation.targetCurrencyMismatch"));
   } else if (targetAccount) {
-    normalized.target_amount = text(normalized, "target_amount") || amount;
+    normalized.target_amount = text(normalized, "target_amount") ? positiveAmount(text(normalized, "target_amount"), t("field.targetAmount"), errors) : amount;
+    if (normalized.target_amount) validatePrecision(normalized.target_amount, targetAccount.currency, errors);
     normalized.target_currency = targetAccount.currency;
   }
 }

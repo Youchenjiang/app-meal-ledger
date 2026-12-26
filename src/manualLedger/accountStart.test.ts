@@ -13,6 +13,12 @@ describe("earlierStarts", () => {
     expect(move(records)).toEqual([["start", "2026-11-03", "12445"]]);
   });
 
+  it("reads an entry without a day by its month", () => {
+    const month = record("record-1", { localDate: "", periodStart: "2026-11-01", periodEnd: "2026-11-30", amount: "300" });
+    expect(move([start, month])).toEqual([["start", "2026-11-01", "12300"]]);
+    expect(move([start, { ...month, periodStart: "2026-12-01", periodEnd: "2026-12-31" }])).toEqual([]);
+  });
+
   it("still knows the day of the user's figure when a later month comes in after an earlier one", () => {
     const [october] = earlierStarts(["1"], accounts, [start, record("record-1", { localDate: "2026-10-05", amount: "100" })]);
     const moved = { ...start, ...october.to };

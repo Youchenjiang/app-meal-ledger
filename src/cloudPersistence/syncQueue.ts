@@ -116,12 +116,14 @@ export function enqueueRecordRemoval(
   current: CloudSyncQueueItem[],
   records: readonly LocalLedgerRecord[],
   now: string,
+  /** Signed in, an entry waiting its turn may be on its way at this moment. */
+  mayBeSending = false,
 ): CloudSyncQueueItem[] {
   const ids = new Set(records.map((record) => record.id));
   const mayBeThere = (record: LocalLedgerRecord) => {
     const prior = existing(current, "record", record.id);
     return record.status === "synced" || record.restoredVersion !== undefined
-      || (prior !== undefined && (prior.attempts > 0 || record.version > 1));
+      || (prior !== undefined && (mayBeSending || prior.attempts > 0 || record.version > 1));
   };
   return [
     ...current.filter((item) => item.target !== "record" || !ids.has(item.targetId)),

@@ -1,4 +1,4 @@
-import type { NormalizedImportRow } from "./rowValidation";
+import { importKindOf, type NormalizedImportRow } from "./rowValidation";
 
 // A ledger kept in another app comes out with that app's own habits: money out
 // and money in side by side, minus signs, a price written NT$1,200, an income
@@ -41,7 +41,8 @@ function isMoney(amount: string): boolean {
 function withAmount(row: NormalizedImportRow, cells: readonly string[], columns: MoreColumns): NormalizedImportRow {
   const cell = (column: MoreColumn) => plainAmount(cells[columns[column] ?? -1] ?? "");
   const [out, back] = [cell("out"), cell("in")];
-  if (row.amount) return { ...row, amount: plainAmount(row.amount) };
+  const others = Object.fromEntries((["target_amount", "fee_amount"] as const).flatMap((field) => row[field] ? [[field, plainAmount(row[field] ?? "")]] : []));
+  if (row.amount) return { ...row, ...others, amount: plainAmount(row.amount) };
   // A row with both, or with neither, does not say which way its money went.
   if (isMoney(out) === isMoney(back)) return row;
   const amount = isMoney(out) ? out : back;
@@ -63,7 +64,7 @@ export function settleOtherSheet(rows: readonly NormalizedImportRow[], cells: re
   return {
     rows: shaped.map((row) => {
       const minus = row.amount?.startsWith("-") ?? false;
-      if (row.kind === "adjustment" || row.kind === "餘額調整" || !row.amount) return row;
+      if (!row.amount || importKindOf(row) === "adjustment") return row;
       const kind = row.kind || (signed && !row.target_account ? (minus ? "expense" : "income") : "");
       return { ...row, ...(kind ? { kind } : {}), ...(minus && kind !== "收入" && kind !== "income" ? { amount: row.amount.slice(1) } : {}) };
     }),

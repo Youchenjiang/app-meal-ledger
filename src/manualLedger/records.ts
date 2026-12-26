@@ -325,10 +325,17 @@ export function updateOfficialRecord(
     ...(patch.itemName !== undefined && patch.itemName !== record.itemName ? { itemNameMissing: patch.itemName.trim() === "" } : {}),
     ...(patch.counterparty !== undefined && patch.counterparty !== record.counterparty ? { counterpartyMissing: patch.counterparty.trim() === "" } : {}),
   };
+  // An imported transfer names what arrived as well; when that was the same
+  // amount, it goes on being the same one.
+  const arrived = patch.amount !== undefined && record.kind === "transfer" && record.destinationAmount
+    && record.transferMode === "same-currency" && Number(record.destinationAmount) === Number(record.amount)
+    ? { destinationAmount: patch.amount }
+    : {};
   const updatedRecord = {
     ...record,
     ...patch,
     ...missingFlags,
+    ...arrived,
     status: "local-only" as const,
     version: record.version + 1,
     idempotencyKey: nextRecordActionKey(record, record.version + 1),
@@ -398,6 +405,10 @@ export function convertUnresolvedExpense(
     counterpartyMissing: draft.counterpartyMissing,
     itemName: draft.itemName,
     itemNameMissing: draft.itemNameMissing,
+    // It has a day now, instead of the month or the stretch it was somewhere in.
+    timePrecision: "day",
+    periodStart: "",
+    periodEnd: "",
     status: "local-only",
     version: record.version + 1,
     idempotencyKey: nextRecordActionKey(record, record.version + 1),

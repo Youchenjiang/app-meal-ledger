@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { TransactionDraft } from "../appShell/drafts";
 import type { LocalAccount } from "./accounts";
-import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecordBundle, updateOfficialRecord, voidOfficialRecord } from "./records";
+import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecordBundle, updateOfficialRecord, voidOfficialRecord, type LocalLedgerRecord } from "./records";
 
 const accounts: LocalAccount[] = [
   { id: "cash-id", name: "Cash", currency: "TWD" },
@@ -128,7 +128,7 @@ describe("local official ledger records", () => {
       itemName: "Tea",
     }, accounts, "2026-07-12T13:00:00.000Z");
 
-    expect(result?.record).toMatchObject({ id: "record-1", kind: "expense", localDate: "2026-07-12", version: 2, status: "local-only" });
+    expect(result?.record).toMatchObject({ id: "record-1", kind: "expense", localDate: "2026-07-12", timePrecision: "day", periodStart: "", periodEnd: "", version: 2, status: "local-only" });
     expect(result?.auditEvent).toMatchObject({ eventType: "record-updated", targetId: "record-1" });
   });
 
@@ -286,5 +286,14 @@ describe("local official ledger records", () => {
 
     expect(appendIdempotentRecords(bundle.records, bundle)).toHaveLength(1);
     expect(appendIdempotentRecords([], bundle)).toHaveLength(1);
+  });
+
+  test("a new amount of a transfer is what arrives too, unless something else arrived", () => {
+    const transfer = { id: "t", kind: "transfer", transferMode: "same-currency", amount: "1000", destinationAmount: "1000", version: 1 } as unknown as LocalLedgerRecord;
+    const change = (record: LocalLedgerRecord) => updateOfficialRecord(record, { amount: "1200" }, "2026-07-12T13:00:00.000Z").record.destinationAmount;
+    expect(change(transfer)).toBe("1200");
+    expect(change({ ...transfer, destinationAmount: "" })).toBe("");
+    expect(change({ ...transfer, destinationAmount: "985" })).toBe("985");
+    expect(change({ ...transfer, transferMode: "cross-currency" })).toBe("1000");
   });
 });

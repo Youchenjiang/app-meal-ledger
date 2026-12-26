@@ -327,6 +327,7 @@ export const enUS: Record<string, string> = {
   "ledger.saveChanges": "Save changes",
   "ledger.cancel": "Cancel",
   "ledger.historyAria": "From earlier entries",
+  "ledger.amountNotCounted": "An amount in {currency} has to be above 0, with at most {precision} decimals, or no balance can count it.",
   "ledger.quickAdjustAria": "Quick-adjust {label}",
   "ledger.increase": "Increase",
   "ledger.decrease": "Decrease",

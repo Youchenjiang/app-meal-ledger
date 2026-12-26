@@ -71,4 +71,13 @@ describe("a ledger from another app", () => {
   test("reads an amount the way people write it", () => {
     expect(["NT$1,200", "180 元", "－80", "(35)", "+12.50", "12.00", "五十"].map(plainAmount)).toEqual(["1200", "180", "-80", "-35", "12.50", "12", "五十"]);
   });
+
+  test("a correction keeps its minus, and what arrived is read like any price", () => {
+    const { review } = read([
+      "日期,帳戶,類型,金額,原因,後帳戶,目的金額",
+      "2026/7/1,現金,調整,-500,數錯,,",
+      "2026/7/2,銀行,轉帳,1000,,現金,$1000.00",
+    ].join("\n"));
+    expect(review.items.map(({ group, normalized: row }) => [group, row.kind, row.amount, row.target_amount || ""])).toEqual([["ready", "adjustment", "-500", ""], ["ready", "transfer", "1000", "1000"]]);
+  });
 });

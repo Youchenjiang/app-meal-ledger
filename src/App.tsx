@@ -52,7 +52,7 @@ import { calculateAccountBalances, formatAccountBalance } from "./manualLedger/b
 import { balanceMeaning } from "./manualLedger/balanceMeaning";
 import { calculateAccountReports, type AccountReport } from "./manualLedger/reports";
 import { ledgerDateKey } from "./manualLedger/ledgerGroups";
-import { currencyMark, formatAmountString } from "./manualLedger/money";
+import { currencyMark, currencyPrecision, formatAmountString, isNonZeroMoney, isPositiveMoney } from "./manualLedger/money";
 import { RefundPicker } from "./manualLedger/RefundPicker";
 import { draftAsTransfer, otherSides, sameRepeat } from "./manualLedger/asTransfer";
 import { leftToRefund } from "./manualLedger/refunds";
@@ -75,6 +75,7 @@ import { BackupReminder } from "./overview/BackupReminder";
 import { SpendingOverview } from "./overview/SpendingOverview";
 import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
 import { readList, writeList } from "./appShell/listStorage";
+import { usePersisted } from "./appShell/usePersisted";
 import { PrivacyPage } from "./appShell/PrivacyPage";
 import { ConfirmActionButton } from "./appShell/ConfirmActionButton";
 import { googleAddress, MailOffer } from "./gmail/MailOffer";
@@ -206,23 +207,6 @@ function draftId(): string {
 
 function writeJson(key: string, value: unknown): void {
   window.localStorage.setItem(key, JSON.stringify(value));
-}
-
-// Each part is written when it changes, not on every change of another one, and
-// the warning goes once the device takes it again.
-function usePersisted<T>(key: string, value: T, write: (key: string, value: T) => void, setUnsaved: Dispatch<SetStateAction<readonly string[]>>): void {
-  useEffect(() => {
-    let saved = true;
-    try {
-      write(key, value);
-    } catch {
-      saved = false;
-    }
-    setUnsaved((current) => {
-      if (current.includes(key) !== saved) return current;
-      return saved ? current.filter((name) => name !== key) : [...current, key];
-    });
-  }, [key, setUnsaved, value, write]);
 }
 
 function readStoredRecords(): LocalLedgerRecord[] {
@@ -944,7 +928,7 @@ function AuthenticatedApp() {
   const waitingScanCount = scans.filter((scan) => scan.state === "temporary" || scan.state === "retained").length;
   const recordCount = records.length;
 
-  usePersisted(draftsStorageKey, drafts, writeJson, setUnsaved);
+  usePersisted(draftsStorageKey, drafts, writeJson, setUnsaved, readStoredDrafts, setDrafts);
 
   useEffect(() => {
     writeAiEntityPolicy(aiEntityPolicy);
@@ -966,14 +950,14 @@ function AuthenticatedApp() {
     }
   }, [customCategories]);
 
-  usePersisted(recordsStorageKey, records, writeList, setUnsaved);
-  usePersisted(accountsStorageKey, accounts, writeJson, setUnsaved);
-  usePersisted(auditEventsStorageKey, auditEvents, writeList, setUnsaved);
-  usePersisted(onboardingStorageKey, onboardingCompleted, writeJson, setUnsaved);
-  usePersisted(mealsStorageKey, meals, writeJson, setUnsaved);
-  usePersisted(scansStorageKey, scans, writeJson, setUnsaved);
-  usePersisted(uploadQueueStorageKey, uploadQueue, writeJson, setUnsaved);
-  usePersisted(cloudSyncQueueStorageKey, cloudSyncQueue, writeList, setUnsaved);
+  usePersisted(recordsStorageKey, records, writeList, setUnsaved, readStoredRecords, setRecords);
+  usePersisted(accountsStorageKey, accounts, writeJson, setUnsaved, readStoredAccounts, setAccounts);
+  usePersisted(auditEventsStorageKey, auditEvents, writeList, setUnsaved, readStoredAuditEvents, setAuditEvents);
+  usePersisted(onboardingStorageKey, onboardingCompleted, writeJson, setUnsaved, readOnboardingCompleted, setOnboardingCompleted);
+  usePersisted(mealsStorageKey, meals, writeJson, setUnsaved, readStoredMeals, setMeals);
+  usePersisted(scansStorageKey, scans, writeJson, setUnsaved, readStoredScans, setScans);
+  usePersisted(uploadQueueStorageKey, uploadQueue, writeJson, setUnsaved, readStoredUploadQueue, setUploadQueue);
+  usePersisted(cloudSyncQueueStorageKey, cloudSyncQueue, writeList, setUnsaved, readStoredCloudSyncQueue, setCloudSyncQueue);
   useEffect(() => {
     const hasLocalData = accounts.length > 0 || records.length > 0 || drafts.length > 0 || meals.length > 0 || scans.length > 0 || uploadQueue.length > 0;
     const localWorkspace = authState !== "signed-in";
@@ -1760,6 +1744,8 @@ function renderRoute({
   const draftCount = drafts.length;
   const recordCount = records.length;
   const recordOwner = authState === "signed-in" && cloudDataOwnerMatches && userId !== "local-user" ? userId : "local-user";
+  // Signed in, an entry can be on its way to the cloud while it is deleted here.
+  const mayBeSending = recordOwner !== "local-user";
 
   // A draft that is discarded or confirmed into a record no longer exists
   // locally, so its cloud-sync entry has nothing left to sync. Drop it right
@@ -1845,7 +1831,7 @@ function renderRoute({
     const removed = (id: string) => ids.has(id) && !voided.has(id);
     setRecords((current) => current.filter((record) => !removed(record.id)).map((record) => changed.get(record.id) ?? record));
     setAuditEvents((current) => [...current.filter((event) => !removed(event.targetId)), ...[...voidedResults, ...startResults].map((result) => result.auditEvent)]);
-    setCloudSyncQueue((current) => current.filter((item) => item.target !== "record" || !removed(item.targetId)));
+    setCloudSyncQueue((current) => enqueueRecordRemoval(current, records.filter(({ id }) => removed(id)), now, mayBeSending));
   };
 
   // Gives each named record its new category; a voided one keeps what it had.
@@ -1865,6 +1851,10 @@ function renderRoute({
     const record = records.find((item) => item.id === id);
     if (!record || record.recordState === "voided") {
       return null;
+    }
+
+    if (patch.amount !== undefined && !(record.kind === "adjustment" ? isNonZeroMoney : isPositiveMoney)(patch.amount, record.currency)) {
+      return t("ledger.amountNotCounted", { currency: currencyMark(record.currency), precision: currencyPrecision(record.currency) });
     }
 
     const now = new Date().toISOString();
@@ -1898,7 +1888,8 @@ function renderRoute({
   };
 
   // Voids or removes a record, whichever the user chose in Settings (ADR 0007).
-  const deleteRecord = (id: string) => {
+  const deleteRecord = (id: string, repeatStays = false) => {
+    const passOn = (current: LocalLedgerRecord[]) => repeatStays ? current : returnRepeat(current, id);
     const record = records.find((item) => item.id === id);
     if (!record || record.recordState === "voided") {
       return;
@@ -1908,9 +1899,9 @@ function renderRoute({
       // 真正刪除 removes the record and its bundle children (ADR 0007).
       const deleted = records.filter((item) => item.id === id || item.linkedRecordId === id);
       const deletedIds = new Set(deleted.map((item) => item.id));
-      setRecords((current) => returnRepeat(current, id).filter((item) => !deletedIds.has(item.id)));
+      setRecords((current) => passOn(current).filter((item) => !deletedIds.has(item.id)));
       setAuditEvents((current) => current.filter((event) => !deletedIds.has(event.targetId)));
-      setCloudSyncQueue((current) => enqueueRecordRemoval(current, deleted, new Date().toISOString()));
+      setCloudSyncQueue((current) => enqueueRecordRemoval(current, deleted, new Date().toISOString(), mayBeSending));
       return;
     }
 
@@ -1920,7 +1911,7 @@ function renderRoute({
     const now = new Date().toISOString();
     const results = bundle.map((item) => voidOfficialRecord(item, now));
     const voided = new Map(results.map((result) => [result.record.id, result.record]));
-    setRecords((current) => returnRepeat(current, id).map((item) => {
+    setRecords((current) => passOn(current).map((item) => {
       const gone = voided.get(item.id);
       // A repeat that went back to the month before must not return with this one.
       return gone ? { ...gone, recurrenceStatus: item.recurrenceStatus } : item;
@@ -1974,7 +1965,8 @@ function renderRoute({
     const back = records.filter((item) => item.id !== `record-${transferId}`).map((item) => item.id === id ? restored : item);
     const reason = negativeBalancePolicy === "reject" ? belowZeroReason(accounts, records, back) : null;
     if (reason) return reason;
-    deleteRecord(`record-${transferId}`);
+    // The repeat goes back with the entry it came from, not to the month before.
+    deleteRecord(`record-${transferId}`, true);
     setRecords((current) => current.map((item) => item.id === id ? restored : item));
     setAuditEvents((current) => [...current, auditEvent]);
     return null;
@@ -1982,7 +1974,7 @@ function renderRoute({
 
   switch (route) {
     case "overview":
-      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} onImportStatement={() => { navigate(navItemFor("capture")); window.history.replaceState(null, "", "/capture#statement"); }} onSignIn={isSupabaseConfigured && authState !== "signed-in" ? () => navigate(navItemFor("settings")) : undefined} accountReports={calculateAccountReports(accounts, records)} closedAccountIds={new Set(accounts.filter((account) => account.closedAt).map((account) => account.id))} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} readCloudVersion={readCloudVersion} onKeepVersion={onKeepVersion} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} repeats={repeats} onUndoRepeats={(ids) => ids.forEach(deleteRecord)} />;
+      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} onImportStatement={() => { navigate(navItemFor("capture")); window.history.replaceState(null, "", "/capture#statement"); }} onSignIn={isSupabaseConfigured && authState !== "signed-in" ? () => navigate(navItemFor("settings")) : undefined} accountReports={calculateAccountReports(accounts, records)} closedAccountIds={new Set(accounts.filter((account) => account.closedAt).map((account) => account.id))} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} readCloudVersion={readCloudVersion} onKeepVersion={onKeepVersion} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} repeats={repeats} onUndoRepeats={(ids) => ids.forEach((id) => deleteRecord(id))} />;
     case "ledger":
       return (
         <LedgerPage
@@ -3553,7 +3545,9 @@ function adjustAmount(value: string, delta: number, allowNegative: boolean): str
     return delta > 0 || allowNegative ? String(delta) : "";
   }
 
-  return String(allowNegative ? current + delta : Math.max(0, current + delta));
+  // 64.1 - 10 is 54.099999999999994 to a computer.
+  const next = Number((current + delta).toFixed(2));
+  return String(allowNegative ? next : Math.max(0, next));
 }
 
 function AmountField({

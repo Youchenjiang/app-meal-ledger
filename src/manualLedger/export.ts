@@ -98,6 +98,21 @@ function activeRecords(records: LocalLedgerRecord[]): LocalLedgerRecord[] {
   return records.filter((record) => record.recordState === "active");
 }
 
+/**
+ * A transfer names its fee, which is an entry of its own. The entry can be
+ * changed or deleted later, so the transfer says what the entry says now. A fee
+ * moved to another day stands by itself, or an import would charge it twice.
+ */
+function withFeesOfToday(records: LocalLedgerRecord[]): LocalLedgerRecord[] {
+  const fees = new Map(records.filter((record) => record.kind === "expense" && record.linkedRecordId).map((record) => [record.linkedRecordId, record]));
+  return records.map((record) => {
+    if (record.kind !== "transfer" || !record.feeAmount) return record;
+    const found = fees.get(record.id);
+    const fee = found?.localDate === record.localDate ? found : undefined;
+    return { ...record, feeAccountName: fee?.accountName ?? "", feeAmount: fee?.amount ?? "", feeCurrency: fee?.currency ?? "", feeCategory: fee?.category ?? "" };
+  });
+}
+
 export function toCleanExportRow(record: LocalLedgerRecord): CleanLedgerExportRow {
   return {
     id: record.id,
@@ -155,11 +170,11 @@ function serializeRows<T extends string>(columns: readonly T[], rows: Array<Reco
 }
 
 export function serializeCleanCsv(records: LocalLedgerRecord[]): string {
-  return serializeRows(cleanExportColumns, activeRecords(records).map(toCleanExportRow));
+  return serializeRows(cleanExportColumns, withFeesOfToday(activeRecords(records)).map(toCleanExportRow));
 }
 
 export function serializeCleanJson(records: LocalLedgerRecord[]): string {
-  return JSON.stringify(activeRecords(records).map(toCleanExportRow), null, 2);
+  return JSON.stringify(withFeesOfToday(activeRecords(records)).map(toCleanExportRow), null, 2);
 }
 
 function recordsForKind(records: LocalLedgerRecord[], kind: LocalLedgerRecord["kind"]): LocalLedgerRecord[] {
@@ -361,7 +376,7 @@ export function createMultiTableExport(
   records: LocalLedgerRecord[],
   exportedAt = new Date().toISOString(),
 ): MultiTableExportBundle {
-  const active = activeRecords(records);
+  const active = withFeesOfToday(activeRecords(records));
   const byPath: Record<string, LocalLedgerRecord[]> = {
     "ledger/transactions.csv": active.filter((record) => record.kind === "expense" || record.kind === "income"),
     "ledger/transfers.csv": recordsForKind(records, "transfer"),

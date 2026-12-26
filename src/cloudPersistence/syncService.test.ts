@@ -250,6 +250,8 @@ describe("an entry deleted for good", () => {
 
   test("leaves no trace when the cloud never had it", () => {
     expect(enqueueRecordRemoval(enqueue({ records: [baseRecord] }), [baseRecord], syncNow)).toEqual([]);
+    // It may be on its way at this very moment.
+    expect(enqueueRecordRemoval(enqueue({ records: [baseRecord] }), [baseRecord], syncNow, true)).toMatchObject([{ target: "removal", targetId: baseRecord.id }]);
   });
 });
 
