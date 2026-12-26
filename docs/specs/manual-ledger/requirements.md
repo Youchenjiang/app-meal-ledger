@@ -169,6 +169,14 @@ THE SYSTEM SHALL show every value a tap would fill in.
 WHEN a suggestion includes amount, account, kind, recurrence, or official posting behavior
 THE SYSTEM SHALL require explicit user confirmation before save.
 
+## Changing Several Entries Together
+
+WHEN the user chooses several entries in the ledger
+THE SYSTEM SHALL give them one category in one step, change only entries the page shows, and offer one undo.
+
+WHEN an entry was changed again after that step
+THE SYSTEM SHALL keep the later change when the step is undone.
+
 ## Recurrence Intent
 
 WHEN saving income, expense, or transfer

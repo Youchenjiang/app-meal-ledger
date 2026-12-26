@@ -150,6 +150,40 @@ describe("App shell draft flow", () => {
     expect(document.documentElement.lang).toBe("zh-Hant");
   });
 
+  test("gives several entries one category at once, and takes it back without undoing a later change", async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderWorkspace();
+    await openWorkspace(user);
+    await createExpenseRecord(user);
+    const [record] = storedRecords();
+    const before = record.category;
+    unmount();
+    window.localStorage.setItem("mealledger.manual-ledger.records", JSON.stringify(["a", "b", "c"].map((id) => ({
+      ...record, id, idempotencyKey: id, itemName: `街口支付${id}`, itemNameMissing: false,
+    }))));
+    renderWorkspace("/ledger");
+    const categories = () => storedRecords().map(({ category }) => category);
+
+    await user.click(screen.getByRole("button", { name: "選取" }));
+    expect(screen.queryByRole("button", { name: "編輯" })).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "街口支付a" }));
+    await user.click(screen.getByRole("button", { name: "全選 3 筆" }));
+    await user.click(screen.getByRole("checkbox", { name: "街口支付c" }));
+    expect(screen.getByText("已選 2 筆")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("改成哪個類別"), "交通");
+    await user.click(screen.getByRole("button", { name: "改類別" }));
+    expect(screen.getByText("2 筆都改成「交通」了。")).toBeInTheDocument();
+    expect(categories()).toEqual(["交通", "交通", before]);
+
+    await user.click(screen.getAllByRole("button", { name: "編輯" })[0]);
+    const dialog = within(screen.getByRole("dialog"));
+    await user.selectOptions(dialog.getByLabelText("類別"), "娛樂");
+    await user.click(dialog.getByRole("button", { name: /儲存/u }));
+    await user.click(screen.getByRole("button", { name: "復原" }));
+    expect(categories().filter((category) => category === before)).toHaveLength(2);
+    expect(categories()).toContain("娛樂");
+  });
+
   test("renames an account with its entries and drafts, and deletes only an unused one", async () => {
     const user = userEvent.setup();
     renderWorkspace();

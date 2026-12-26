@@ -51,6 +51,7 @@ import { RefundPicker } from "./manualLedger/RefundPicker";
 import { leftToRefund } from "./manualLedger/refunds";
 import { keepStorage } from "./pwa/install";
 import { FlowSummary, LedgerRecordList, VoidedRecords } from "./manualLedger/LedgerRecordList";
+import { SelectionBar, takesCategory } from "./manualLedger/SelectionBar";
 import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecordBundle, refundedIds, restoreOfficialRecord, updateOfficialRecord, voidOfficialRecord, type EditableRecordFields, type LocalAuditEvent, type LocalLedgerRecord, type UnresolvedExpenseConversion } from "./manualLedger/records";
 import { isOpeningBalance, kindLabel, recordDisplayName, recordMerchant, recordTitle } from "./manualLedger/recordDisplay";
 import { AccountEditor } from "./manualLedger/AccountEditor";
@@ -1816,6 +1817,18 @@ function renderRoute({
     setCloudSyncQueue((current) => current.filter((item) => item.target !== "record" || !removed(item.targetId)));
   };
 
+  // Gives each named record its new category; a voided one keeps what it had.
+  const setCategories = (categories: ReadonlyMap<string, string>) => {
+    const now = new Date().toISOString();
+    const results = records.flatMap((record) => {
+      const category = categories.get(record.id);
+      return category === undefined || record.recordState === "voided" ? [] : [updateOfficialRecord(record, { category }, now)];
+    });
+    const changed = new Map(results.map((result) => [result.record.id, result.record]));
+    setRecords((current) => current.map((item) => changed.get(item.id) ?? item));
+    setAuditEvents((current) => [...current, ...results.map((result) => result.auditEvent)]);
+  };
+
   // Voids or removes a record, whichever the user chose in Settings (ADR 0007).
   const deleteRecord = (id: string) => {
     const record = records.find((item) => item.id === id);
@@ -1901,6 +1914,7 @@ function renderRoute({
             pruneDraftSyncItem(draft.id);
             return true;
           }}
+          onSetCategories={setCategories}
           onUpdateRecord={(id, patch) => {
             const record = records.find((item) => item.id === id);
             if (!record || record.recordState === "voided") {
@@ -2013,15 +2027,9 @@ function renderRoute({
           onNegativeBalancePolicyChange={setNegativeBalancePolicy}
           customCategories={customCategories}
           setCustomCategories={setCustomCategories}
-          onRenameCategory={(previous, name) => {
-            const now = new Date().toISOString();
-            const results = records
-              .filter((record) => record.category === previous && record.recordState !== "voided")
-              .map((record) => updateOfficialRecord(record, { category: name }, now));
-            const renamed = new Map(results.map((result) => [result.record.id, result.record]));
-            setRecords((current) => current.map((item) => renamed.get(item.id) ?? item));
-            setAuditEvents((current) => [...current, ...results.map((result) => result.auditEvent)]);
-          }}
+          onRenameCategory={(previous, name) => setCategories(new Map(records
+            .filter((record) => record.category === previous)
+            .map((record) => [record.id, name])))}
           authState={authState}
           authMessage={authMessage}
           cloudDataOwnerMatches={cloudDataOwnerMatches}
@@ -2435,7 +2443,9 @@ function LedgerFilterBar({
   merchantOptions,
   filters,
   onChange,
+  onSelect,
 }: Readonly<{
+  onSelect?: () => void;
   monthOptions: LedgerFilterDropdownItem[];
   accountOptions: LedgerFilterDropdownItem[];
   categoryOptions: LedgerFilterDropdownItem[];
@@ -2467,6 +2477,7 @@ function LedgerFilterBar({
             {t("ledger.clearFilters")}
           </button>
         ) : null}
+        {onSelect ? <button type="button" className="filter-clear" onClick={onSelect}>{t("ledger.select")}</button> : null}
       </div>
       <div className="ledger-filter-row">
         <LedgerFilterDropdown
@@ -2529,6 +2540,7 @@ function LedgerPage({
   onDeleteRecord,
   onRestoreRecord,
   onRefund,
+  onSetCategories,
   deleteAction,
   preset,
 }: Readonly<{
@@ -2547,6 +2559,8 @@ function LedgerPage({
   onDeleteRecord: (id: string) => void;
   onRestoreRecord: (id: string) => string | null;
   onRefund: (record: LocalLedgerRecord) => void;
+  // The new category of each record named by its id.
+  onSetCategories: (categories: ReadonlyMap<string, string>) => void;
   deleteAction: DeleteAction;
 }>) {
   const { t } = useI18n();
@@ -2562,11 +2576,30 @@ function LedgerPage({
   // The record just voided, for 復原 right where the user is looking.
   const [lastVoidedId, setLastVoidedId] = useState<string | null>(null);
   const [restoreProblem, setRestoreProblem] = useState<string | null>(null);
+  // The entries just given a category together, and what each had before.
+  const [recategorized, setRecategorized] = useState<{ category: string; count: number; before: ReadonlyMap<string, string> } | null>(null);
+  const setCategoryOf = (ids: readonly string[], category: string) => {
+    const chosen = new Set(ids);
+    const changing = records.filter((record) => chosen.has(record.id) && record.category !== category);
+    onSetCategories(new Map(changing.map((record) => [record.id, category])));
+    setRecategorized({ category, count: ids.length, before: new Map(changing.map((record) => [record.id, record.category])) });
+    setLastVoidedId(null);
+    setRestoreProblem(null);
+  };
+  const undoCategories = ({ category, before }: NonNullable<typeof recategorized>) => {
+    // An entry changed again since then keeps the later choice.
+    onSetCategories(new Map(records.flatMap((record) => {
+      const old = before.get(record.id);
+      return old !== undefined && record.category === category ? [[record.id, old] as const] : [];
+    })));
+    setRecategorized(null);
+  };
   const lastVoided = records.find((item) => item.id === lastVoidedId && item.recordState === "voided");
   const deleteNow = (id: string) => {
     onDeleteRecord(id);
     setLastVoidedId(id);
     setRestoreProblem(null);
+    setRecategorized(null);
   };
   const restore = (id: string) => {
     setRestoreProblem(onRestoreRecord(id));
@@ -2586,8 +2619,17 @@ function LedgerPage({
         onBeginEditRecord={setEditingRecordId}
         onReportDraftMessage={setDraftMessage}
         onRestore={restore}
+        categories={categories}
+        onSetCategory={setCategoryOf}
         preset={preset}
       />
+      {recategorized ? (
+        <output className="undo-toast">
+          <span>{t("ledger.categoryApplied", { count: recategorized.count, category: recategorized.category })}</span>
+          {recategorized.before.size > 0 ? <button className="quiet-action" type="button" onClick={() => undoCategories(recategorized)}>{t("ai.undo")}</button> : null}
+          <button className="icon-button" type="button" aria-label={t("common.close")} onClick={() => setRecategorized(null)}><X size={18} aria-hidden="true" /></button>
+        </output>
+      ) : null}
       {lastVoided || restoreProblem ? (
         <output className="undo-toast">
           <span>{restoreProblem ?? t("ledger.voidedMessage", { name: lastVoided ? recordTitle(lastVoided) : "" })}</span>
@@ -2678,8 +2720,12 @@ function LedgerRecordsView({
   onBeginEditRecord,
   onReportDraftMessage,
   onRestore,
+  categories,
+  onSetCategory,
   preset,
 }: Readonly<{
+  categories: readonly string[];
+  onSetCategory: (ids: readonly string[], category: string) => void;
   preset: LedgerPreset | null;
   records: LocalLedgerRecord[];
   drafts: TransactionDraft[];
@@ -2741,6 +2787,10 @@ function LedgerRecordsView({
   }, [filters, ledgerEntries]);
   const visibleRecords = matchingRecords.filter((record) => record.recordState !== "voided");
   // A fee voided with its transfer comes back with it, so only the transfer is listed.
+  const [selected, setSelected] = useState<ReadonlySet<string> | null>(null);
+  const selectable = visibleRecords.filter(takesCategory);
+  // Only what the page shows is ever changed, so an entry filtered out drops out.
+  const chosen = selectable.filter((record) => selected?.has(record.id)).map((record) => record.id);
   const voidedIds = new Set(ledgerEntries.filter((record) => record.recordState === "voided").map((record) => record.id));
   const voidedRecords = matchingRecords.filter((record) => voidedIds.has(record.id) && !voidedIds.has(record.linkedRecordId ?? ""));
   const isFiltered = Boolean(filters.query.trim() || filters.month || filters.accountName || filters.category || filters.merchant);
@@ -2778,6 +2828,7 @@ function LedgerRecordsView({
             merchantOptions={merchantOptions}
             filters={filters}
             onChange={setFilters}
+            onSelect={selectable.length > 1 && !selected ? () => setSelected(new Set()) : undefined}
           />
           {visibleRecords.length === 0 ? (
             <p className="table-empty">{isFiltered ? t("ledger.filterEmpty") : t("draft.emptyConfirmed")}</p>
@@ -2791,7 +2842,26 @@ function LedgerRecordsView({
             byDay={filters.sort === "date-desc" || filters.sort === "date-asc"}
             onEdit={onBeginEditRecord}
             showOnlyMonth={!isFiltered}
+            selected={selected}
+            onToggle={(id) => setSelected((current) => {
+              const next = new Set(current);
+              if (!next.delete(id)) next.add(id);
+              return next;
+            })}
           />
+          {selected ? (
+            <SelectionBar
+              count={chosen.length}
+              total={selectable.length}
+              categories={categories}
+              onSelectAll={() => setSelected(new Set(selectable.map((record) => record.id)))}
+              onApply={(category) => {
+                onSetCategory(chosen, category);
+                setSelected(null);
+              }}
+              onCancel={() => setSelected(null)}
+            />
+          ) : null}
           <VoidedRecords records={voidedRecords} today={localToday()} onRestore={onRestore} />
         </section>
       ) : null}

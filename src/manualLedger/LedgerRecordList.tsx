@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { CheckCircle2, Circle } from "lucide-react";
 import { useI18n } from "../i18n/react";
 import { friendlyDate, friendlyMonth } from "../appShell/dates";
 import { CategoryTile } from "../taxonomy/CategoryTile";
@@ -6,6 +7,7 @@ import { formatAccountBalance } from "./balances";
 import { formatAmountString } from "./money";
 import type { LocalLedgerRecord } from "./records";
 import { recordMerchant, recordTitle } from "./recordDisplay";
+import { takesCategory } from "./SelectionBar";
 import { flowTotals, groupByDay, groupByMonth, isMoneyIn, ledgerDateKey, type CurrencyTotal, type LedgerGroup } from "./ledgerGroups";
 
 // Rows drawn before 顯示更早的記錄 is needed. Years of entries should not make
@@ -21,10 +23,13 @@ type ListProps = Readonly<{
   onEdit: (id: string) => void;
   // Off while the page already states the total of a filtered list.
   showOnlyMonth: boolean;
+  // The entries chosen to be changed together, or null while not choosing.
+  selected: ReadonlySet<string> | null;
+  onToggle: (id: string) => void;
 }>;
 
 /** The confirmed records, read the way a day is remembered: by date, newest first. */
-export function LedgerRecordList({ records, today, byDay, onEdit, showOnlyMonth }: ListProps) {
+export function LedgerRecordList({ records, today, byDay, onEdit, showOnlyMonth, selected, onToggle }: ListProps) {
   const { t } = useI18n();
   const [limit, setLimit] = useState(PAGE_SIZE);
   // Totals always cover the whole day or month, never just the rows drawn.
@@ -34,7 +39,9 @@ export function LedgerRecordList({ records, today, byDay, onEdit, showOnlyMonth 
   // says it once. The mark returns when it tells two rows apart.
   const markLocal = records.some((record) => record.status !== "local-only");
   const rows = (list: readonly LocalLedgerRecord[], showDate: boolean) => list.map((record) => (
-    <LedgerRecordRow key={record.id} record={record} today={today} showDate={showDate} markLocal={markLocal} onEdit={() => onEdit(record.id)} />
+    <LedgerRecordRow key={record.id} record={record} today={today} showDate={showDate} markLocal={markLocal}
+      onEdit={selected ? undefined : () => onEdit(record.id)}
+      choice={selected ? { chosen: selected.has(record.id), onToggle: () => onToggle(record.id) } : undefined} />
   ));
   const months = byDay ? groupByMonth(records) : [];
 
@@ -136,17 +143,19 @@ function periodLabel(record: LocalLedgerRecord, today: string): string {
   return `${friendlyDate(periodStart, today)} – ${friendlyDate(periodEnd, today)}`;
 }
 
-function LedgerRecordRow({ record, today, showDate, markLocal, onEdit, onRestore }: Readonly<{
+function LedgerRecordRow({ record, today, showDate, markLocal, onEdit, onRestore, choice }: Readonly<{
   record: LocalLedgerRecord;
   today: string;
   showDate: boolean;
   markLocal: boolean;
   onEdit?: () => void;
   onRestore?: () => void;
+  choice?: Readonly<{ chosen: boolean; onToggle: () => void }>;
 }>) {
   const { t } = useI18n();
   const titleId = useId();
   const isVoided = record.recordState === "voided";
+  const ChoiceMark = choice?.chosen ? CheckCircle2 : Circle;
   // The title, merchant, and account · category line can all be shortened by
   // an ellipsis, and an ellipsis changes what is painted, not what exists: the
   // full value goes in a title so a clipped name is still readable.
@@ -157,7 +166,11 @@ function LedgerRecordRow({ record, today, showDate, markLocal, onEdit, onRestore
   const date = periodLabel(record, today) || (showDate ? friendlyDate(ledgerDateKey(record), today) : "");
   return (
     <article className={`ledger-record-card ${isVoided ? "voided-record" : ""}`}>
-      <CategoryTile category={record.category} kind={record.kind} size={36} />
+      {choice ? (
+        <span className={`record-choice ${choice.chosen ? "is-chosen" : ""}`}>
+          {takesCategory(record) ? <ChoiceMark size={24} aria-hidden="true" /> : null}
+        </span>
+      ) : <CategoryTile category={record.category} kind={record.kind} size={36} />}
       <span className="record-name">
         <strong className="record-item" id={titleId} title={itemName}>{itemName}</strong>
       </span>
@@ -173,6 +186,7 @@ function LedgerRecordRow({ record, today, showDate, markLocal, onEdit, onRestore
       {/* Covers the row, so the whole entry is the target instead of a 22px
           icon. Deleting lives in the editor, one deliberate step away. */}
       {onRestore ? <button className="quiet-action record-restore" type="button" aria-describedby={titleId} onClick={onRestore}>{t("ai.undo")}</button> : null}
+      {choice && takesCategory(record) ? <button className="record-open" type="button" role="checkbox" aria-checked={choice.chosen} aria-labelledby={titleId} onClick={choice.onToggle} /> : null}
       {onEdit ? <button className="record-open" type="button" aria-label={t("ledger.edit")} aria-describedby={titleId} onClick={onEdit} /> : null}
     </article>
   );

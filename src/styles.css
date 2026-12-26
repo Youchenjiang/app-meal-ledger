@@ -1611,7 +1611,6 @@ h2 {
   background: var(--bg-surface);
 }
 
-.mail-setup input,
 .statement-new-account input,
 .statement-rows > li.unnamed > input {
   min-height: 40px;
@@ -1624,15 +1623,9 @@ h2 {
   font-size: 15px;
 }
 
-.mail-setup input::placeholder,
 .statement-new-account input::placeholder,
 .statement-rows > li.unnamed > input::placeholder {
   color: var(--text-muted);
-}
-
-.mail-setup .field-help {
-  margin: 6px 0 10px;
-  overflow-wrap: anywhere;
 }
 
 .mail-statements {
@@ -1688,16 +1681,6 @@ h2 {
 .mail-box small {
   color: var(--text-muted);
   font-size: 13px;
-}
-
-.mail-setup form {
-  display: flex;
-  gap: 8px;
-}
-
-.mail-setup input {
-  flex: 1;
-  min-width: 0;
 }
 
 .statement-opening {
@@ -3447,6 +3430,13 @@ button.spending-category-name:focus-visible::after {
     display: none;
   }
 
+  .ledger-record-card:has(.record-choice) {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "tile name amount"
+      "tile meta meta";
+  }
+
   .ledger-record-card.voided-record {
     grid-template-columns: minmax(0, 1fr) auto auto;
     grid-template-areas:
@@ -4230,6 +4220,51 @@ button.spending-category-name:focus-visible::after {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.selection-bar {
+  display: grid;
+  gap: 4px;
+  padding: 8px 12px 10px 16px;
+}
+
+.selection-bar > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.selection-bar output {
+  margin-right: auto;
+  font-weight: 700;
+}
+
+.selection-bar select {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  font: inherit;
+}
+
+/* The bar floats over the list; the last entries scroll clear of it. */
+.ledger-history:has(.selection-bar) {
+  padding-bottom: 130px;
+}
+
+.record-choice {
+  grid-area: tile;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.record-choice.is-chosen {
+  color: var(--brand-text);
 }
 
 .record-state-label,
