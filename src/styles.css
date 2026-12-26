@@ -1770,10 +1770,9 @@ h2 {
 }
 
 .spending-month-picker h2 {
-  min-width: 5em;
+  flex: 1;
   margin: 0;
   font-size: 17px;
-  text-align: center;
 }
 
 .spending-month-picker .icon-button {

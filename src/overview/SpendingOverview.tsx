@@ -50,8 +50,8 @@ export function SpendingOverview({ records, today, currency, onOpenLedger }: Rea
         <p className="spending-today">{formatAccountBalance(now.today.spent, now.currency)}</p>
         <p className="spending-count">{now.today.count > 0 ? t("overview.todayCount", { count: now.today.count }) : t("overview.todayNone")}</p>
         <div className="spending-month-picker" role="group" aria-label={t("overview.monthPickerAria")}>
-          <button className="icon-button" type="button" aria-label={t("overview.previousMonth")} disabled={month <= firstMonth} onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft size={18} aria-hidden="true" /></button>
           <h2 aria-live="polite">{monthName}</h2>
+          <button className="icon-button" type="button" aria-label={t("overview.previousMonth")} disabled={month <= firstMonth} onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft size={18} aria-hidden="true" /></button>
           <button className="icon-button" type="button" aria-label={t("overview.nextMonth")} disabled={month >= thisMonth} onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight size={18} aria-hidden="true" /></button>
         </div>
         <div className="spending-month">

@@ -24,7 +24,7 @@ self.addEventListener("activate", (event) => {
 });
 
 async function page(request) {
-  const stored = () => caches.match(PAGE);
+  const stored = () => caches.match(PAGE, { ignoreVary: true });
   const fresh = fetch(request);
   try {
     const slow = new Promise((resolve) => { setTimeout(resolve, PAGE_TIMEOUT_MS); }).then(stored);
@@ -36,8 +36,10 @@ async function page(request) {
   }
 }
 
+// A server may say its answer varies by request header (Vary). These files are
+// the same for everyone, so the stored one always fits.
 async function asset(request) {
-  return (await caches.match(request)) ?? fetch(request);
+  return (await caches.match(request, { ignoreVary: true })) ?? fetch(request);
 }
 
 self.addEventListener("fetch", (event) => {

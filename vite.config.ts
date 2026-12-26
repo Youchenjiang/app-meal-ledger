@@ -13,7 +13,7 @@ function serviceWorker(): Plugin {
     generateBundle(_, bundle) {
       const built = Object.keys(bundle).filter((name) => /\.(js|css|woff2?)$/.test(name)).map((name) => `/${name}`);
       const fixed = ["/favicon.svg", "/manifest.webmanifest", ...readdirSync("public/icons").map((name) => `/icons/${name}`)];
-      const files = [...built, ...fixed].sort();
+      const files = [...built, ...fixed].sort((a, b) => a.localeCompare(b));
       const page = bundle["index.html"];
       const build = createHash("sha256")
         .update(files.join("\n"))
