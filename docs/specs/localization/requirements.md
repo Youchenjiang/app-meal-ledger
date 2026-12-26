@@ -29,7 +29,7 @@ WHEN the user chooses a language
 THE SYSTEM SHALL persist the language preference locally.
 
 WHEN no language preference exists
-THE SYSTEM SHALL default to `zh-TW` for users whose browser language starts with `zh`, and `en-US` otherwise.
+THE SYSTEM SHALL default to `zh-TW` for users whose browser lists a language that starts with `zh`, or whose time zone is `Asia/Taipei`, and `en-US` otherwise.
 
 WHEN dates are displayed
 THE SYSTEM SHALL format dates using the selected locale while preserving stored ISO date values.

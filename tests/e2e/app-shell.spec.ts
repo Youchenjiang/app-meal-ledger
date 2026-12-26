@@ -259,6 +259,8 @@ test("keeps mobile navigation usable without horizontal overflow", async ({ page
   await page.getByRole("button", { name: "專區" }).click();
   await expect(page.getByRole("heading", { name: "專區", exact: true })).toBeVisible();
   await expect(page.locator(".capture-intent-button")).toHaveCount(6);
+  // The browser's blue flash would draw a square behind the raised button.
+  expect(await page.locator(".nav-create").evaluate((item) => getComputedStyle(item).getPropertyValue("-webkit-tap-highlight-color"))).toBe("rgba(0, 0, 0, 0)");
   // On a phone the question is there for screen readers only, and the choices
   // take two rows, so the form below them fits the screen.
   await expect(page.getByRole("heading", { name: "你要記錄什麼？" })).toHaveCount(1);

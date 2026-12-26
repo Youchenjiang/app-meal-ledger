@@ -755,6 +755,9 @@ a {
   background: transparent;
   cursor: pointer;
   transition: color 0.15s ease;
+  /* The browser's own blue flash is a rectangle, which the raised 新增 circle
+     sticks out of. The item's own tint answers the touch instead. */
+  -webkit-tap-highlight-color: transparent;
 }
 
 .nav-icon {
@@ -818,6 +821,7 @@ a {
 }
 
 .nav-item.active,
+.nav-item:active,
 .nav-item:hover,
 .nav-item:focus-visible {
   color: var(--brand-active);
