@@ -26,7 +26,7 @@ describe("CSV import validation", () => {
   test("rejects unreadable text, malformed rows, and unsupported headers", () => {
     expect(validateCsvBytes(new Uint8Array([0xff, 0xfe])).errors).toContain("文字讀不出來。請在試算表另存成「CSV UTF-8」再試一次。");
     expect(validateCsvText("unknown,other\nvalue\n").errors).toContain("找不到認得的欄位。第一列要有日期、帳戶、金額這類名稱。");
-    expect(validateCsvText("date,amount\n2026-07-13,417,extra\n").errors).toContain("第 2 列有 3 個欄位;預期 2 個。");
+    expect(validateCsvText("date,amount\n2026-07-13,417,extra\n").errors).toContain("第 2 列有 3 格，但標題有 2 格。");
   });
 
   test("rejects files above the row limit before processing", () => {
