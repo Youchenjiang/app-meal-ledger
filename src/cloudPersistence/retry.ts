@@ -15,7 +15,7 @@ export type CloudFailure = {
 
 export function classifyCloudError(error: CloudMutationError, table: string): CloudFailure {
   const code = error.code ?? "";
-  const failed = (failure: CloudFailureCode, message: string, retryable = false): CloudFailure => ({ code: failure, message: t(message), detail: error.message, retryable, table });
+  const failed = (failure: CloudFailureCode, message: string, retryable = false): CloudFailure => ({ code: failure, message: t(message, { code }), detail: error.message, retryable, table });
   if (code === "42501" || code === "PGRST301") {
     return failed("ownership", "cloud.refusedOwner");
   }
@@ -28,7 +28,11 @@ export function classifyCloudError(error: CloudMutationError, table: string): Cl
   if (code === "idempotency_hash_mismatch" || code === "ME001") {
     return failed("idempotency", "cloud.refused");
   }
-  return failed("transport", "cloud.unreachable", true);
+  // A code of the database means the cloud was reached and answered, as when it
+  // lacks a table or a function this app expects. Saying which one lets a
+  // screenshot explain it.
+  const answered = /^(?:PGRST\d+|[0-9A-Z]{5})$/u.test(code);
+  return failed("transport", answered ? "cloud.unexpected" : "cloud.unreachable", true);
 }
 
 const longestWaitMs = 5 * 60_000;

@@ -834,6 +834,7 @@ export const zhTW: Record<string, string> = {
   // --- cloud persistence ---
   "cloud.refusedOwner": "雲端沒有收下，請登出再登入一次後重試。",
   "cloud.refused": "雲端沒有收下這筆，先留在這台裝置。",
+  "cloud.unexpected": "雲端還收不下（代號 {code}）。記錄都還在這台裝置，等一下會再試。",
   "cloud.unreachable": "現在連不上雲端。記錄都還在這台裝置，等一下會再試。",
   "cloud.requestFailed": "雲端請求失敗。",
   "cloud.bootstrapMissing": "雲端還沒準備好，先留在這台裝置（{names}）。",

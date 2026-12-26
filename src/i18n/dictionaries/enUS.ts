@@ -833,6 +833,7 @@ export const enUS: Record<string, string> = {
   // --- cloud persistence ---
   "cloud.refusedOwner": "The cloud did not take it. Sign out, sign in again, and retry.",
   "cloud.refused": "The cloud did not take this one; it stays on this device.",
+  "cloud.unexpected": "The cloud cannot take this yet (code {code}). Your entries are safe on this device, and it will be tried again.",
   "cloud.unreachable": "The cloud cannot be reached right now. Your entries are safe on this device, and it will be tried again.",
   "cloud.requestFailed": "Cloud request failed.",
   "cloud.bootstrapMissing": "Cloud reference response is missing: {names}.",
