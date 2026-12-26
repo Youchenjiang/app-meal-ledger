@@ -2294,6 +2294,7 @@ button.spending-category-name:focus-visible::after {
 }
 
 .repeats-due .import-result > span,
+.backup-reminder > span,
 .repeats-recorded {
   flex: 1 1 200px;
   min-width: 0;

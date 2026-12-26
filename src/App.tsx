@@ -63,6 +63,7 @@ import { firstRepeatDate, isRepeating, nextRepeatDate, returnRepeat, withRepeatD
 import { useRepeats, type Repeats } from "./manualLedger/useRepeats";
 import { suggestFromHistory, type HistorySuggestion } from "./manualLedger/historySuggestions";
 import { RepeatList, RepeatsDue } from "./overview/MonthlyRepeats";
+import { BackupReminder } from "./overview/BackupReminder";
 import { SpendingOverview } from "./overview/SpendingOverview";
 import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
 import { readList, writeList } from "./appShell/listStorage";
@@ -2116,6 +2117,8 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
   const closeCheck = useCallback(() => setCheckingId(null), []);
   const [conflictId, setConflictId] = useState<string | null>(null);
   const conflicting = records.find((record) => record.id === conflictId);
+  // While the cloud is out of reach everything waits for the same thing, so it is said once.
+  const waiting = syncIssues.filter((item) => item.state === "retryable-error");
   const closeConflict = useCallback(() => setConflictId(null), []);
   const fixBalance = (account: AccountReport, { kind, amount }: BalanceFix): string | null => {
     const id = `balance-${crypto.randomUUID()}`;
@@ -2143,6 +2146,7 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
       ) : (
         <>
         <RepeatsDue repeats={repeats} today={localToday()} onUndo={onUndoRepeats} />
+        <BackupReminder records={records} />
         <SpendingOverview
           repeating={<RepeatList records={records} today={localToday()} onOpen={(recordId) => onOpenLedger({ recordId })} />}
           records={records.filter((record) => !isOpeningBalance(record))}
@@ -2217,7 +2221,16 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
       {syncIssues.length > 0 ? (
         <Panel title={t("overview.syncAlerts")} eyebrow={t("overview.needsAction")}>
           <div className="sync-issues" aria-label={t("overview.cloudSyncIssues")}>
-            {syncIssues.map((item) => {
+            {waiting.length > 1 ? (
+              <article className="sync-issue">
+                <div>
+                  <strong>{t("overview.waitingBackup", { count: waiting.length })}</strong>
+                  <span>{waiting[0].lastError || t("status.waitingRetry")}</span>
+                </div>
+                <button className="text-action" type="button" onClick={() => waiting.forEach((item) => onRetrySyncItem(item.id))}>{t("status.retrySync")}</button>
+              </article>
+            ) : null}
+            {(waiting.length > 1 ? syncIssues.filter((item) => !waiting.includes(item)) : syncIssues).map((item) => {
               const itemRecord = item.target === "record" ? records.find((record) => record.id === item.targetId) : undefined;
               const targetLabel = itemRecord ? recordTitle(itemRecord) : syncTargetLabel(item.target);
 

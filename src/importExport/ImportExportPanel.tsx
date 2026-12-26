@@ -8,6 +8,7 @@ import { formatAmountString } from "../manualLedger/money";
 import { kindLabel, recordTitle } from "../manualLedger/recordDisplay";
 import type { LocalLedgerRecord } from "../manualLedger/records";
 import { StatementImport } from "../statements/StatementImport";
+import { backedUp, download, saveCopy } from "./backupFile";
 import { validateCsvBytes } from "./csv";
 import { toImportedTransactionDraft } from "./recordDraft";
 import { readImportFile, reviewImport, type ImportChoices, type ImportFile, type ImportItem } from "./review";
@@ -43,16 +44,6 @@ export function ImportExportPanel(props: ImportExportPanelProps) {
   );
 }
 
-function download(content: BlobPart, fileName: string, type: string): void {
-  if (!window.URL.createObjectURL) return;
-  const url = window.URL.createObjectURL(new Blob([content], { type }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  window.URL.revokeObjectURL(url);
-}
-
 type ExportFormat = "csv" | "json" | "zip";
 
 function ExportSection({ accounts, records }: Pick<ImportExportPanelProps, "accounts" | "records">) {
@@ -78,7 +69,12 @@ function ExportSection({ accounts, records }: Pick<ImportExportPanelProps, "acco
         setProgress(null);
       }
     }
+    backedUp();
     setMessage(t("export.done", { file: fileName }));
+  };
+  const share = async () => {
+    const result = await saveCopy(records);
+    if (result) setMessage(t(`backup.${result}`));
   };
 
   return (
@@ -94,6 +90,7 @@ function ExportSection({ accounts, records }: Pick<ImportExportPanelProps, "acco
         <button className="primary-action" type="button" disabled={progress !== null || count === 0} onClick={() => { exportAs().catch(() => setMessage(t("export.failed"))); }}>
           {progress === null ? t("export.action") : t("export.progress", { percent: progress })}
         </button>
+        {"canShare" in navigator ? <button className="secondary-action" type="button" disabled={progress !== null || count === 0} onClick={() => { share().catch(() => setMessage(t("export.failed"))); }}>{t("backup.share")}</button> : null}
       </div>
       {message ? <p className="panel-copy" aria-live="polite">{message}</p> : null}
     </section>

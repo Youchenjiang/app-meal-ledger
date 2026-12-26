@@ -146,6 +146,9 @@ THE SYSTEM SHALL use transfer-specific duplicate fields including source account
 
 ## Export Requirements
 
+WHEN many entries have been on this device only for some days
+THE SYSTEM SHALL offer to save a copy elsewhere, through the device's own share sheet where it has one, at most every two weeks, and count a copy only once it was handed over.
+
 WHEN the user exports clean ledger data
 THE SYSTEM SHALL not include image bytes or base64 data.
 
