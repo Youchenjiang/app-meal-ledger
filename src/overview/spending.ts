@@ -45,6 +45,18 @@ export function spentMonthBefore(records: readonly LocalLedgerRecord[], today: s
   return started && spent > 0n ? minorUnitsToMajorNumber(spent, currency) : null;
 }
 
+/** What went out in each of these months, refunds taken off. */
+export function spentInMonths(records: readonly LocalLedgerRecord[], currency: string, months: readonly string[]): number[] {
+  const spent = new Map(months.map((month) => [month, 0n]));
+  for (const record of records) {
+    const month = dateOf(record).slice(0, 7);
+    const sum = spent.get(month);
+    if (sum === undefined || record.recordState === "voided" || record.currency !== currency) continue;
+    spent.set(month, sum + spendingSign(record.kind) * (parseMinorUnits(record.amount, currency) ?? 0n));
+  }
+  return months.map((month) => minorUnitsToMajorNumber(spent.get(month) ?? 0n, currency));
+}
+
 /**
  * What went out today and in one month (the current one unless told otherwise), per currency, with the busiest currency
  * first. It follows the account report: refunds lower spending, transfers and

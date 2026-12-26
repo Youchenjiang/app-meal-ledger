@@ -10,6 +10,7 @@ import { recordTitle } from "../manualLedger/recordDisplay";
 import { categoryHue, CategoryTile } from "../taxonomy/CategoryTile";
 import { billsToCome } from "./budget";
 import { MonthlyBudget } from "./MonthlyBudget";
+import { MonthTrend } from "./MonthTrend";
 import { spentMonthBefore, summarizeSpending, type SpendingSummary } from "./spending";
 
 const TOP_CATEGORIES = 5;
@@ -89,6 +90,8 @@ export function SpendingOverview({ records, today, currency, onOpenLedger, repea
           </p>
         ))}
       </section>
+
+      <MonthTrend records={records} currency={main.currency} thisMonth={thisMonth} firstMonth={firstMonth} month={month} onMonth={setMonth} />
 
       {shown.length > 0 ? (
         <section className="spending-block" aria-labelledby="spending-categories">

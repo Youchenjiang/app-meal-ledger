@@ -49,3 +49,8 @@ export function shiftMonth(month: string, months: number): string {
   const [year, number] = month.split("-").map(Number);
   return localToday(new Date(year, number - 1 + months, 1)).slice(0, 7);
 }
+
+/** The last months up to this one, the oldest first. */
+export function monthsUntil(month: string, count: number): string[] {
+  return Array.from({ length: count }, (_, index) => shiftMonth(month, index + 1 - count));
+}

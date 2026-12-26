@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { LanguageProvider } from "../i18n/react";
@@ -26,4 +26,22 @@ test("opens the categories that are folded away", async () => {
   expect(screen.queryByRole("button", { name: "七" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: /看其餘 2 類/u }));
   expect(screen.getByRole("button", { name: "七" })).toBeInTheDocument();
+});
+
+test("sets the last months side by side, and opens the one that is tapped", async () => {
+  show([
+    record(1, { amount: "12000" }), record(2, { localDate: "2026-11-02", amount: "6500" }), record(3, { localDate: "2026-11-03", amount: "500", kind: "refund" }),
+    record(4, { localDate: "2026-09-10", amount: "300" }), record(5, { localDate: "2026-10-10", amount: "900", recordState: "voided" }), record(6, { localDate: "2026-10-11", amount: "900", currency: "JPY" }),
+  ]);
+  const months = within(screen.getByRole("region", { name: "這 4 個月花了多少" })).getAllByRole("button");
+  expect(months.map((month) => month.getAttribute("aria-label"))).toEqual(["9 月花了 $300", "10 月花了 $0", "11 月花了 $6,000", "這個月花了 $12,000"]);
+  expect(months[3]).toHaveAttribute("aria-pressed", "true");
+  await userEvent.click(months[2]);
+  expect(months[2]).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("heading", { name: "11 月" })).toBeInTheDocument();
+});
+
+test("one month alone has nothing to be set beside", () => {
+  show([record(1, {})]);
+  expect(screen.queryByRole("region", { name: /個月花了多少/u })).toBeNull();
 });
