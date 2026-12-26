@@ -188,6 +188,20 @@ THE SYSTEM SHALL leave the shop empty and mark the account as a guess.
 WHEN the notice gives only a foreign price
 THE SYSTEM SHALL keep that price in the note and ask for the amount charged.
 
+## Sentences About The Ledger
+
+Some sentences are not entries. `readCommand` (`src/ai/command.ts`) reads them on
+the device, before the model is asked, and none of them becomes an entry.
+
+- 「剛剛那筆改成 80」 and 「咖啡改成 80」 change an amount; 「刪掉上一筆」 takes an
+  entry out. An entry still waiting on the page changes at once. A record in the
+  ledger is named with its day and amount, and changes only after the button
+  that says so is pressed.
+- 「這個月花了多少」, 「上禮拜咖啡花了多少」 and 「這個月還剩多少」 are answered from
+  the records on the device: spending or income of a day, week, month or year,
+  of everything, a category or a word.
+- What is not understood is read as an entry, as before.
+
 ## Offline And Degraded Environments
 
 WHEN the app is offline

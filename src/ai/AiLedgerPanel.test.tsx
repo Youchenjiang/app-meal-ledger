@@ -97,6 +97,51 @@ describe("AiLedgerPanel", () => {
     expect(requestAiJson).not.toHaveBeenCalled();
   });
 
+  describe("a sentence about the ledger", () => {
+    const say = async (user: ReturnType<typeof userEvent.setup>, sentence: string) => {
+      await user.type(screen.getByLabelText("記帳內容"), sentence);
+      await user.click(screen.getByRole("button", { name: "整理成記錄" }));
+    };
+    const coffee = { id: "record-1", kind: "expense", recordState: "confirmed", itemName: "咖啡", counterparty: "", counterpartyMissing: true, category: "飲料", amount: "95", currency: "TWD", localDate: localToday(), createdAt: "2026-01-01T00:00:00.000Z" } as unknown as LocalLedgerRecord;
+
+    test("changes a saved amount only after the button says so", async () => {
+      const user = userEvent.setup();
+      const onFixAmount = vi.fn(() => null);
+      renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} records={[coffee]} defaultAccount="Daily wallet" onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} onFixAmount={onFixAmount} />);
+
+      await say(user, "剛剛那筆改成80");
+      expect(screen.getByText(/今天的「咖啡」\$95，要改成 \$80 嗎/)).toBeVisible();
+      expect(onFixAmount).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "改成 $80" }));
+      expect(onFixAmount).toHaveBeenCalledWith("record-1", "80");
+      expect(screen.getByText("「咖啡」改成 $80 了。")).toBeVisible();
+      expect(requestAiJson).not.toHaveBeenCalled();
+    });
+
+    test("takes a saved entry out only after the button says so", async () => {
+      const user = userEvent.setup();
+      const onRemoveRecord = vi.fn();
+      renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} records={[coffee]} defaultAccount="Daily wallet" onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} onRemoveRecord={onRemoveRecord} />);
+
+      await say(user, "刪掉上一筆");
+      expect(onRemoveRecord).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "刪掉" }));
+      expect(onRemoveRecord).toHaveBeenCalledWith("record-1");
+    });
+
+    test("answers what was spent and makes no entry of it", async () => {
+      const user = userEvent.setup();
+      renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} records={[coffee]} defaultAccount="Daily wallet" onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} />);
+
+      await say(user, "今天花了多少");
+      expect(screen.getByText("今天花了 $95，1 筆。")).toBeVisible();
+      await say(user, "今天機票花了多少");
+      expect(screen.getByText("今天還沒有記到「機票」的花費。")).toBeVisible();
+      expect(screen.queryByRole("button", { name: "存入" })).toBeNull();
+      expect(screen.getByLabelText("記帳內容")).toHaveValue("");
+    });
+  });
+
   test("records nothing when somebody else paid, and says who", async () => {
     const user = userEvent.setup();
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} defaultAccount="Daily wallet" onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} />);

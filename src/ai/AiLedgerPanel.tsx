@@ -1,3 +1,7 @@
+import { askedRecords, findMeant, findMeantRecord, readCommand, type Command } from "./command";
+import { formatAccountBalance } from "../manualLedger/balances";
+import { flowTotals } from "../manualLedger/ledgerGroups";
+import { readBudget } from "../overview/budget";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, ImagePlus, Mic, Square, X } from "lucide-react";
 import { t } from "../i18n";
@@ -60,6 +64,10 @@ export type AiLedgerPanelProps = Readonly<{
   // Takes back records that were just written, by their draft ids. Without it
   // the saved message offers no undo.
   onUndoSave?: (draftIds: string[]) => void;
+  // Changes the amount of a record in the ledger, or takes the record out of
+  // it, once the user pressed the button that says so. Returns why it cannot.
+  onFixAmount?: (id: string, amount: string) => string | null;
+  onRemoveRecord?: (id: string) => void;
   // Prefills the ledger form with the fields the AI could identify so the
   // user can complete the remaining ones (account, category, …) manually.
   // Optional: the 新增 voice page has no manual form, so the button hides.
@@ -111,10 +119,10 @@ export function AiLedgerPanel(props: AiLedgerPanelProps) {
   );
 }
 
-type Notice = { tone: "error" | "info" | "saved"; text: string; undo?: readonly AiDraftSuggestion[] };
+type Notice = { tone: "error" | "info" | "saved"; text: string; undo?: readonly AiDraftSuggestion[]; action?: { label: string; run: () => void }; withBudget?: boolean };
 
 // Mode A: say or type a whole sentence, check the entries, save them together.
-function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, history, records = [], usual = [], onResolveNewEntities, onSaveRecord, onSaveDraft, onUndoSave, onApplyToForm, onOpenLedger }: AiLedgerPanelProps & Readonly<{ entityPolicy: AiEntityPolicy }>) {
+function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, history, records = [], usual = [], onResolveNewEntities, onSaveRecord, onSaveDraft, onUndoSave, onFixAmount, onRemoveRecord, onApplyToForm, onOpenLedger }: AiLedgerPanelProps & Readonly<{ entityPolicy: AiEntityPolicy }>) {
   const { t } = useI18n();
   const suggestionFrom = (input: AiSuggestionInput, id?: string) =>
     parseDraftSuggestion(input, accounts, categories, localToday(), entityPolicy, id);
@@ -151,7 +159,7 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
     setOpenId(null);
     setNotice(null);
   };
-  const { loading, submit } = useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, history, receive, setNotice, forgetText: () => setInputText("") });
+  const { loading, submit } = useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, history, receive, obey: (command) => obey(command), setNotice, forgetText: () => setInputText("") });
 
   const speech = useSentenceSpeech({
     onSentence: (sentence) => {
@@ -179,6 +187,49 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
     setOpenId(id);
   };
   const remove = (id: string) => setSuggestions((current) => current.filter((suggestion) => suggestion.id !== id));
+
+  const changeRecord = (record: LocalLedgerRecord, command: Extract<Command, { kind: "fix" | "remove" }>) => {
+    const name = recordTitle(record);
+    const about = { name, day: friendlyDate(record.localDate, localToday()), amount: formatAmountString(record.amount, record.currency) };
+    if (command.kind === "fix") {
+      const next = formatAmountString(command.amount, record.currency);
+      const run = () => {
+        const problem = onFixAmount?.(record.id, command.amount) ?? null;
+        setNotice(problem ? { tone: "error", text: problem } : { tone: "info", text: t("command.fixed", { name, amount: next }), withBudget: true });
+      };
+      setNotice({ tone: "info", text: t("command.fixAsk", { ...about, next }), ...(onFixAmount ? { action: { label: t("command.fixDo", { next }), run } } : {}) });
+      return;
+    }
+    const run = () => {
+      onRemoveRecord?.(record.id);
+      setNotice({ tone: "info", text: t("command.removed", { name }), withBudget: true });
+    };
+    setNotice({ tone: "info", text: t("command.removeAsk", about), ...(onRemoveRecord ? { action: { label: t("command.removeDo"), run } } : {}) });
+  };
+
+  /** What is still waiting on this page changes at once; the ledger only after the button is pressed. */
+  const obey = (command: Command) => {
+    if (command.kind === "budget") {
+      setNotice({ tone: "info", text: readBudget() ? "" : t("command.noBudget"), withBudget: true });
+      return;
+    }
+    if (command.kind === "ask") {
+      const { period, topic } = command;
+      const found = askedRecords(records, command, localToday());
+      const totals = flowTotals(found);
+      const total = (command.income ? totals.income : totals.spent).map(({ currency, amount }) => formatAccountBalance(amount, currency)).join(" · ");
+      const said = { period, topic: topic ? `「${topic}」` : "", total, count: found.length };
+      const none = command.income ? "command.noIncome" : "command.noSpending";
+      setNotice({ tone: "info", text: t(total ? (command.income ? "command.income" : "command.spent") : none, said), withBudget: !topic && !command.income });
+      return;
+    }
+    const meant = suggestions[findMeant(suggestions.map(({ input }) => input), command.name)];
+    const record = meant ? null : findMeantRecord(records, command.name);
+    if (record) changeRecord(record, command);
+    else if (!meant) setNotice({ tone: "error", text: command.name ? t("command.notFound", { name: command.name }) : t("command.nothing") });
+    else if (command.kind === "fix") change(meant.id, { amount: command.amount, transferAmount: "" });
+    else remove(meant.id);
+  };
 
   const saving = useSaveQueue({ suggestions, entityPolicy, onResolveNewEntities, onSaveRecord, remove, setNotice });
   const ready = suggestions.filter((suggestion) => suggestion.ok && suggestion.draft);
@@ -261,6 +312,7 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
 
       <CaptureComposer
         compact={suggestions.length > 0}
+        example={t(EXAMPLES[records.length % EXAMPLES.length])}
         speech={speech}
         loading={loading}
         text={inputText}
@@ -299,7 +351,8 @@ function CaptureNotice({ notice, records, onOpenLedger, onUndo }: Readonly<{
   const { undo } = notice;
   return (
     <output className={`capture-notice ${notice.tone}`}>
-      <span>{notice.text}{undo ? <BudgetNote records={records} /> : null}</span>
+      <span>{notice.text}{undo || notice.withBudget ? <BudgetNote records={records} /> : null}</span>
+      {notice.action ? <button type="button" onClick={notice.action.run}>{notice.action.label}</button> : null}
       {undo && onUndo ? <button type="button" onClick={() => onUndo(undo)}>{t("ai.undo")}</button> : null}
       {notice.tone === "saved" && onOpenLedger ? <button type="button" onClick={onOpenLedger}>{t("ai.openLedger")}</button> : null}
     </output>
@@ -327,13 +380,14 @@ function batchTotal(suggestions: AiDraftSuggestion[]): string {
  * it when it can; when it is not set up, not reachable, or too slow, the
  * on-device parser does, and the user is told so. A photo needs the model.
  */
-function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, history, receive, setNotice, forgetText }: Readonly<{
+function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, history, receive, obey, setNotice, forgetText }: Readonly<{
   accounts: AiLedgerPanelProps["accounts"];
   categories: string[];
   entityPolicy: AiEntityPolicy;
   defaultAccount?: string;
   history?: readonly LocalParseHistoryEntry[];
   receive: (parsed: AiDraftSuggestion[]) => void;
+  obey: (command: Command) => void;
   setNotice: (notice: Notice | null) => void;
   forgetText: () => void;
 }>) {
@@ -369,6 +423,13 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
       }
       if (message.kind === "code") forgetText();
       setNotice({ tone: "error", text: message.kind === "code" ? t("ai.messageCode") : t("ai.messageNoPurchase") });
+      return;
+    }
+
+    const command = imageDataUrl ? null : readCommand(text, today);
+    if (command) {
+      forgetText();
+      obey(command);
       return;
     }
 
@@ -523,8 +584,12 @@ function useSaveQueue({ suggestions, entityPolicy, onResolveNewEntities, onSaveR
 
 type SelectedImage = { name: string; dataUrl: string };
 
-function CaptureComposer({ compact, speech, loading, text, onTextChange, image, onImageChange, onSubmit }: Readonly<{
+// Once there is something to ask about, the example says that asking works too.
+const EXAMPLES = ["ai.exampleSentence", "ai.exampleFix", "ai.exampleAsk"] as const;
+
+function CaptureComposer({ compact, example, speech, loading, text, onTextChange, image, onImageChange, onSubmit }: Readonly<{
   compact: boolean;
+  example: string;
   speech: SentenceSpeech;
   loading: boolean;
   text: string;
@@ -578,7 +643,7 @@ function CaptureComposer({ compact, speech, loading, text, onTextChange, image, 
         </button>
         <p className="capture-mic-status" aria-live="polite">{status}</p>
         {speech.liveText ? <p className="capture-live">{speech.liveText}</p> : null}
-        {!compact && !speaking && !text ? <p className="capture-example">{t("ai.exampleSentence")}</p> : null}
+        {!compact && !speaking && !text ? <p className="capture-example">{example}</p> : null}
       </div>
       <div className="capture-typing">
         <label className="visually-hidden" htmlFor="ai-ledger-input">{t("ai.inputLabel")}</label>

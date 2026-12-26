@@ -2008,6 +2008,8 @@ function renderRoute({
           onAddAccount={(account) => setAccounts((current) => [...current, account])}
           onSaveRecord={(draft, extraAccounts = []) => saveOfficialRecord(draft, [...accounts, ...extraAccounts], `manual:${draft.id}`)}
           onUndoSave={(draftIds) => draftIds.forEach((id) => deleteRecord(`record-${id}`))}
+          onFixAmount={(id, amount) => updateRecord(id, { amount })}
+          onRemoveRecord={deleteRecord}
           onSaveDraft={(draft) => setDrafts((current) => [...current, draft])}
           onImport={importEntries}
           onUndoImport={undoImport}
@@ -2033,6 +2035,8 @@ function renderRoute({
           onSaveInitialFunding={(account, draft) => saveOfficialRecord(draft, [account, ...accounts], `capture:${draft.id}`) === null}
           onSaveRecord={(draft, extraAccounts = []) => saveOfficialRecord(draft, [...accounts, ...extraAccounts], `manual:${draft.id}`)}
           onUndoSave={(draftIds) => draftIds.forEach((id) => deleteRecord(`record-${id}`))}
+          onFixAmount={(id, amount) => updateRecord(id, { amount })}
+          onRemoveRecord={deleteRecord}
           onSaveDraft={(draft) => setDrafts((current) => [...current, draft])}
           meals={meals}
           onSaveMeal={onSaveMeal}
@@ -4454,6 +4458,8 @@ function VoiceCapturePage({
   onAddAccount,
   onSaveRecord,
   onUndoSave,
+  onFixAmount,
+  onRemoveRecord,
   onSaveDraft,
   onImport,
   onUndoImport,
@@ -4473,6 +4479,8 @@ function VoiceCapturePage({
   onAddAccount: (account: LocalAccount) => void;
   onSaveRecord: (draft: TransactionDraft, extraAccounts?: LocalAccount[]) => string | null;
   onUndoSave: (draftIds: string[]) => void;
+  onFixAmount: (id: string, amount: string) => string | null;
+  onRemoveRecord: (id: string) => void;
   onSaveDraft: (draft: TransactionDraft) => void;
 }>) {
   const categories = useMemo(
@@ -4516,6 +4524,8 @@ function VoiceCapturePage({
         onResolveNewEntities={resolveNewEntities}
         onSaveRecord={onSaveRecord}
         onUndoSave={onUndoSave}
+        onFixAmount={onFixAmount}
+        onRemoveRecord={onRemoveRecord}
         onSaveDraft={onSaveDraft}
       />
       <button className="quiet-action statement-entry" type="button" onClick={() => setWithStatement(true)}>{t("statement.heading")}</button>
@@ -4537,6 +4547,8 @@ function CapturePage({
   onSaveInitialFunding,
   onSaveRecord,
   onUndoSave,
+  onFixAmount,
+  onRemoveRecord,
   onSaveDraft,
   meals,
   onSaveMeal,
@@ -4562,6 +4574,8 @@ function CapturePage({
   onSaveInitialFunding: (account: LocalAccount, draft: TransactionDraft) => boolean;
   onSaveRecord: (draft: TransactionDraft, extraAccounts?: LocalAccount[]) => string | null;
   onUndoSave: (draftIds: string[]) => void;
+  onFixAmount: (id: string, amount: string) => string | null;
+  onRemoveRecord: (id: string) => void;
   onSaveDraft: (draft: TransactionDraft) => void;
   meals: MealEntry[];
   onSaveMeal: (meal: MealEntry) => void;
@@ -5178,6 +5192,8 @@ function CapturePage({
           onResolveNewEntities: resolveNewEntities,
           onSaveRecord,
           onUndoSave,
+          onFixAmount,
+          onRemoveRecord,
           onSaveDraft,
           onApplyToForm: (suggestion) => {
             const form = buildPrefillForm(suggestion.input, accounts, aiCategories, localToday());
