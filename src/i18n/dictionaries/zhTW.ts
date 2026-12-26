@@ -327,7 +327,7 @@ export const zhTW: Record<string, string> = {
   "ledger.classifyRefundFirst": "退回的錢比原本那筆多，請先選多出來的部分怎麼算。",
   "ledger.filtersAria": "明細篩選器",
   "ledger.searchAria": "搜尋明細",
-  "ledger.searchPlaceholder": "搜尋商家、類別、帳戶、備註…",
+  "ledger.searchPlaceholder": "搜尋品項、商家、金額、日期…",
   "ledger.filterAll": "全部",
   "ledger.filterResult": "找到 {count} 筆",
   "ledger.filterMonth": "月份",

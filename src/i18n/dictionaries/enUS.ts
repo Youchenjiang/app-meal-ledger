@@ -326,7 +326,7 @@ export const enUS: Record<string, string> = {
   "ledger.classifyRefundFirst": "Classify the amount exceeding the linked expense before saving this payback.",
   "ledger.filtersAria": "Ledger filters",
   "ledger.searchAria": "Search ledger",
-  "ledger.searchPlaceholder": "Search merchant, category, account, note…",
+  "ledger.searchPlaceholder": "Search items, shops, amounts, dates…",
   "ledger.filterAll": "All",
   "ledger.filterResult": "{count} found",
   "ledger.filterMonth": "Month",

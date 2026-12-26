@@ -60,6 +60,7 @@ import { isAccountUnused, recordsOfAccount, renameAccountInDrafts, renameAccount
 import { readPendingSteps, renamePendingAccount } from "./ai/pendingCapture";
 import { CategoryTile } from "./taxonomy/CategoryTile";
 import { BalanceCheck, type BalanceFix } from "./overview/BalanceCheck";
+import { searchRecords } from "./manualLedger/search";
 import { canRepeat, draftAgain, firstRepeatDate, isRepeating, nextRepeatDate, returnRepeat, withRepeatDate } from "./manualLedger/repeats";
 import { useRepeats, type Repeats } from "./manualLedger/useRepeats";
 import { suggestFromHistory, type HistorySuggestion } from "./manualLedger/historySuggestions";
@@ -2860,12 +2861,7 @@ function LedgerRecordsView({
     if (filters.accountName) list = list.filter((record) => accountsOf(record).includes(filters.accountName ?? ""));
     if (filters.category) list = list.filter((record) => record.category === filters.category);
     if (filters.merchant) list = list.filter((record) => record.counterparty === filters.merchant);
-    const query = filters.query.trim().toLowerCase();
-    if (query) {
-      list = list.filter((record) => [record.counterparty, record.category, record.itemName, record.accountName, record.reason, record.note]
-        .some((value) => (value ?? "").toLowerCase().includes(query)));
-    }
-    return [...list].sort((a, b) => compareLedgerRecords(a, b, filters.sort));
+    return searchRecords(list, filters.query, localToday()).sort((a, b) => compareLedgerRecords(a, b, filters.sort));
   }, [filters, ledgerEntries]);
   const visibleRecords = matchingRecords.filter((record) => record.recordState !== "voided");
   // A fee voided with its transfer comes back with it, so only the transfer is listed.
