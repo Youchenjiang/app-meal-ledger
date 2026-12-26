@@ -44,6 +44,7 @@ import { accountsToOffer, createLocalAccount, type LocalAccount } from "./manual
 import { readDeleteAction, writeDeleteAction, type DeleteAction } from "./manualLedger/deletePolicy";
 import { belowZeroReason, negativeBalanceRejectionReason, readNegativeBalancePolicy, writeNegativeBalancePolicy, type NegativeBalancePolicy } from "./manualLedger/negativeBalance";
 import { calculateAccountBalances, formatAccountBalance } from "./manualLedger/balances";
+import { balanceMeaning } from "./manualLedger/balanceMeaning";
 import { calculateAccountReports, type AccountReport } from "./manualLedger/reports";
 import { ledgerDateKey } from "./manualLedger/ledgerGroups";
 import { currencyMark, formatAmountString } from "./manualLedger/money";
@@ -1925,7 +1926,7 @@ function renderRoute({
 
   switch (route) {
     case "overview":
-      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} onSignIn={isSupabaseConfigured && authState !== "signed-in" ? () => navigate(navItemFor("settings")) : undefined} accountReports={calculateAccountReports(accounts, records)} closedAccountIds={new Set(accounts.filter((account) => account.closedAt).map((account) => account.id))} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} readCloudVersion={readCloudVersion} onKeepVersion={onKeepVersion} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} repeats={repeats} onUndoRepeats={(ids) => ids.forEach(deleteRecord)} />;
+      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} onImportStatement={() => { navigate(navItemFor("capture")); window.history.replaceState(null, "", "/capture#statement"); }} onSignIn={isSupabaseConfigured && authState !== "signed-in" ? () => navigate(navItemFor("settings")) : undefined} accountReports={calculateAccountReports(accounts, records)} closedAccountIds={new Set(accounts.filter((account) => account.closedAt).map((account) => account.id))} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} readCloudVersion={readCloudVersion} onKeepVersion={onKeepVersion} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} repeats={repeats} onUndoRepeats={(ids) => ids.forEach(deleteRecord)} />;
     case "ledger":
       return (
         <LedgerPage
@@ -2111,13 +2112,21 @@ function renderRoute({
   }
 }
 
-function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, onSignIn, accountReports, closedAccountIds, syncIssues, onRetrySyncItem, readCloudVersion, onKeepVersion, onFixBalance, onUndoFix, repeats, onUndoRepeats }: Readonly<{
+/** An account's balance in words that fit what it is: money, a bill, or not known yet. */
+function balanceText(account: LocalAccount, balance: number, records: LocalLedgerRecord[]): string {
+  const meaning = balanceMeaning(account, balance, records);
+  if (meaning === "unknown") return t("balance.unknown");
+  return meaning === "owed" ? t("balance.owed", { amount: formatAccountBalance(-balance, account.currency) }) : formatAccountBalance(balance, account.currency);
+}
+
+function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, onImportStatement, onSignIn, accountReports, closedAccountIds, syncIssues, onRetrySyncItem, readCloudVersion, onKeepVersion, onFixBalance, onUndoFix, repeats, onUndoRepeats }: Readonly<{
   repeats: Repeats;
   onUndoRepeats: (ids: string[]) => void;
   records: LocalLedgerRecord[];
   onOpenLedger: (filter?: LedgerPreset) => void;
   onCreateAccount: () => void;
   onCreateRecord: () => void;
+  onImportStatement: () => void;
   /** Absent when there is no cloud to sign in to, or the user already is. */
   onSignIn?: () => void;
   accountReports: AccountReport[];
@@ -2160,6 +2169,7 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
           <h2>{t("overview.startTitle")}</h2>
           <p>{t("overview.startDetail")}</p>
           <button className="primary-action" type="button" onClick={onCreateRecord}><Plus size={18} aria-hidden="true" />{t("overview.startRecord")}</button>
+          <button className="quiet-action" type="button" onClick={onImportStatement}>{t("overview.startStatement")}</button>
           <button className="quiet-action" type="button" onClick={onCreateAccount}>{t("settings.createAccount")}</button>
           {onSignIn ? <button className="quiet-action" type="button" onClick={onSignIn}>{t("overview.signInToRestore")}</button> : null}
         </section>
@@ -2189,21 +2199,24 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
             <span>{t("overview.cashFlow")}</span>
           </div>
           <div className="account-overview-list">
-            {accountReports.filter((report) => !closedAccountIds.has(report.id)).map((report) => (
+            {accountReports.filter((report) => !closedAccountIds.has(report.id)).map((report) => {
+              const unknown = balanceMeaning(report, report.closingBalance, records) === "unknown";
+              return (
               <div className="account-overview-row" key={report.id}>
                 <div className="account-overview-identity">
                   <button className="account-link" type="button" onClick={() => onOpenLedger({ accountName: report.name })}><strong>{report.name}</strong></button>
                   <span>{report.currency} · {t("overview.recordCount", { count: report.recordCount })}</span>
-                  <button className="quiet-action" type="button" aria-label={t("balance.checkFor", { name: report.name })} onClick={() => setCheckingId(report.id)}>{t("balance.check")}</button>
+                  <button className="quiet-action" type="button" aria-label={t(unknown ? "balance.fillFor" : "balance.checkFor", { name: report.name })} onClick={() => setCheckingId(report.id)}>{t(unknown ? "balance.fill" : "balance.check")}</button>
                 </div>
                 <dl className="account-overview-metrics">
-                  <div><dt>{t("overview.balance")}</dt><dd>{formatAccountBalance(report.closingBalance, report.currency)}</dd></div>
+                  <div><dt>{t("overview.balance")}</dt><dd>{balanceText(report, report.closingBalance, records)}</dd></div>
                   <div><dt>{t("overview.openingBalance")}</dt><dd>{formatAccountBalance(report.fundAdditionTotal, report.currency)}</dd></div>
                   <div><dt>{t("overview.netSpending")}</dt><dd>{formatAccountBalance(report.netSpendingTotal, report.currency)}</dd></div>
                   <div><dt>{t("overview.cashFlow")}</dt><dd>{formatAccountBalance(report.cashFlowTotal, report.currency)}</dd></div>
                 </dl>
               </div>
-            ))}
+              );
+            })}
           </div>
           {closedAccountIds.size > 0 ? (
             <details className="closed-accounts">
@@ -2225,8 +2238,8 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
             </output>
           ) : null}
           {checking ? (
-            <EditorDialog title={t("balance.checkFor", { name: checking.name })} onClose={closeCheck}>
-              <BalanceCheck account={checking} onFix={(fix) => fixBalance(checking, fix)} />
+            <EditorDialog title={t(balanceMeaning(checking, checking.closingBalance, records) === "unknown" ? "balance.fillFor" : "balance.checkFor", { name: checking.name })} onClose={closeCheck}>
+              <BalanceCheck account={checking} meaning={balanceMeaning(checking, checking.closingBalance, records)} onFix={(fix) => fixBalance(checking, fix)} />
             </EditorDialog>
           ) : null}
           {recordCount === 0 ? (
@@ -3831,6 +3844,7 @@ type ManualLedgerFormProps = {
   updateForm: (field: keyof DraftForm, value: string) => void;
   handleSubmit: (event: FormEvent<HTMLFormElement>) => void;
   beginQuickAccountSetup: (field: QuickAccountField) => void;
+  onStartWithCash: () => void;
   setTimePrecision: (precision: DraftForm["timePrecision"]) => void;
   setMonthRange: (month: string) => void;
   selectSourceAccount: (name: string) => void;
@@ -4320,7 +4334,7 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
 }
 
 function ManualLedgerPanel(props: Readonly<ManualLedgerFormProps>) {
-  const { accounts, beginQuickAccountSetup, quickAccountField, quickAccountProps } = props;
+  const { accounts, beginQuickAccountSetup, onStartWithCash, quickAccountField, quickAccountProps } = props;
   const { t } = useI18n();
   return (
     <Panel key="manual-ledger" title={t("capture.manualPanelTitle")}>
@@ -4329,7 +4343,8 @@ function ManualLedgerPanel(props: Readonly<ManualLedgerFormProps>) {
           <span className="eyebrow">{t("capture.needAccountEyebrow")}</span>
           <h3>{t("capture.createFirstAccount")}</h3>
           <p>{t("capture.needAccountCopy")}</p>
-          <button className="primary-action align-start" type="button" onClick={() => beginQuickAccountSetup("account")}>{t("capture.createFirstAccountAction")}</button>
+          <button className="primary-action align-start" type="button" onClick={onStartWithCash}>{t("capture.startWithCash")}</button>
+          <button className="quiet-action align-start" type="button" onClick={() => beginQuickAccountSetup("account")}>{t("capture.createFirstAccountAction")}</button>
         </section>
       ) : (
         <ManualLedgerForm {...props} />
@@ -4691,6 +4706,13 @@ function CapturePage({
     });
   };
 
+  const startWithCash = () => {
+    const account = createLocalAccount(t("capture.starterAccount"), "TWD", crypto.randomUUID(), "cash");
+    if (!account) return;
+    onAddAccount(account);
+    setForm((current) => ({ ...current, account: account.name, currency: account.currency }));
+  };
+
   const beginQuickAccountSetup = (field: QuickAccountField) => {
     setQuickAccountField(field);
     setQuickAccountName("");
@@ -5008,6 +5030,7 @@ function CapturePage({
     updateForm,
     handleSubmit,
     beginQuickAccountSetup,
+    onStartWithCash: startWithCash,
     setTimePrecision,
     setMonthRange,
     selectSourceAccount,
@@ -5209,6 +5232,7 @@ type AccountSetupPanelProps = {
   accounts: LocalAccount[];
   onEdit: (account: LocalAccount) => void;
   balances: ReturnType<typeof calculateAccountBalances>;
+  records: LocalLedgerRecord[];
   accountName: string;
   accountCurrency: string;
   accountType: string;
@@ -5228,7 +5252,7 @@ type AccountSetupPanelProps = {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 };
 
-type AccountSetupFormProps = Omit<AccountSetupPanelProps, "accounts" | "onEdit" | "balances" | "onReopenOnboarding">;
+type AccountSetupFormProps = Omit<AccountSetupPanelProps, "accounts" | "onEdit" | "balances" | "records" | "onReopenOnboarding">;
 
 function AccountSetupForm({
   accountName, accountCurrency, accountType, allowNegativeBalance, balanceMode, balance, balanceDate, accountError,
@@ -5255,7 +5279,7 @@ function AccountSetupForm({
 }
 
 function AccountSetupPanel({
-  accounts, balances, onEdit, accountName, accountCurrency, accountType, allowNegativeBalance, balanceMode, balance, balanceDate, accountError,
+  accounts, balances, records, onEdit, accountName, accountCurrency, accountType, allowNegativeBalance, balanceMode, balance, balanceDate, accountError,
   onAccountNameChange, onAccountCurrencyChange, onAccountTypeChange, onAllowNegativeBalanceChange, onBalanceModeChange,
   onBalanceChange, onBalanceDateChange, onReopenOnboarding, onSubmit,
 }: Readonly<AccountSetupPanelProps>) {
@@ -5264,7 +5288,7 @@ function AccountSetupPanel({
   useEffect(() => setAdding(false), [accounts.length]);
   return (
     <Panel title={t("settings.accountPanelTitle")} eyebrow={t("settings.accountPanelEyebrow")}>
-      {accounts.length > 0 ? <ul className="account-list" aria-label={t("settings.availableAccountsAria")}>{[...accountsToOffer(accounts), ...accounts.filter((account) => account.closedAt)].map((account) => <li key={account.id}><div><strong>{account.name}</strong><span>{t(`field.accountType${(account.accountType || "cash").replace(/^./, (letter) => letter.toUpperCase())}`)} · {account.currency}{account.closedAt ? ` · ${t("settings.accountClosedMark")}` : ""}</span></div><strong>{formatAccountBalance(balances.find((item) => item.id === account.id)?.balance ?? 0, account.currency)}</strong><button className="quiet-action" type="button" aria-label={t("settings.editAccountTitle", { name: account.name })} onClick={() => onEdit(account)}>{t("ledger.edit")}</button></li>)}</ul> : null}
+      {accounts.length > 0 ? <ul className="account-list" aria-label={t("settings.availableAccountsAria")}>{[...accountsToOffer(accounts), ...accounts.filter((account) => account.closedAt)].map((account) => <li key={account.id}><div><strong>{account.name}</strong><span>{t(`field.accountType${(account.accountType || "cash").replace(/^./, (letter) => letter.toUpperCase())}`)} · {account.currency}{account.closedAt ? ` · ${t("settings.accountClosedMark")}` : ""}</span></div><strong>{balanceText(account, balances.find((item) => item.id === account.id)?.balance ?? 0, records)}</strong><button className="quiet-action" type="button" aria-label={t("settings.editAccountTitle", { name: account.name })} onClick={() => onEdit(account)}>{t("ledger.edit")}</button></li>)}</ul> : null}
       {accounts.length > 0 && !adding ? <button className="secondary-action align-start" type="button" onClick={() => setAdding(true)}><Plus size={18} aria-hidden="true" />{t("settings.addAccount")}</button> : null}
       {accounts.length === 0 || adding ? <AccountSetupForm
         accountName={accountName}
@@ -5341,6 +5365,7 @@ function LedgerAccountsPanel({ accounts, records, drafts, onAddAccount, onEditAc
         accounts={accounts}
         onEdit={setEditing}
         balances={calculateAccountBalances(accounts, records)}
+        records={records}
         accountName={accountName}
         accountCurrency={accountCurrency}
         accountType={accountType}

@@ -46,7 +46,7 @@ async function goToCapture(user: ReturnType<typeof userEvent.setup>) {
 }
 
 async function addCaptureAccount(user: ReturnType<typeof userEvent.setup>, name: string, currency = "TWD", trigger = "新增帳戶") {
-  const firstAccountButton = screen.queryByRole("button", { name: "建立第一個帳戶" });
+  const firstAccountButton = screen.queryByRole("button", { name: "建立別的帳戶" });
   if (firstAccountButton) {
     await user.click(firstAccountButton);
   } else {
@@ -1176,7 +1176,7 @@ describe("App shell draft flow", () => {
     await openWorkspace(user);
     await goToCapture(user);
 
-    expect(screen.getByText("需要帳戶")).toBeInTheDocument();
+    expect(screen.getByText("還差一步")).toBeInTheDocument();
     expect(screen.queryByText("Create an account before saving a ledger record.")).not.toBeInTheDocument();
     await addCaptureAccount(user, "Travel cash");
 
@@ -1191,7 +1191,7 @@ describe("App shell draft flow", () => {
 
     await openWorkspace(user);
     await goToCapture(user);
-    await user.click(screen.getByRole("button", { name: "建立第一個帳戶" }));
+    await user.click(screen.getByRole("button", { name: "建立別的帳戶" }));
     await user.type(screen.getByLabelText("帳戶名稱"), "Travel cash");
     expect(screen.getByRole("button", { name: "增加期初餘額（選填） 10" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "減少期初餘額（選填） 10" })).not.toBeInTheDocument();
@@ -1214,7 +1214,7 @@ describe("App shell draft flow", () => {
 
     await openWorkspace(user);
     await goToCapture(user);
-    await user.click(screen.getByRole("button", { name: "建立第一個帳戶" }));
+    await user.click(screen.getByRole("button", { name: "建立別的帳戶" }));
     await user.type(screen.getByLabelText("帳戶名稱"), "Empty wallet");
     await user.clear(screen.getByLabelText("期初餘額（選填）"));
     await user.type(screen.getByLabelText("期初餘額（選填）"), "0");
@@ -1279,7 +1279,7 @@ describe("App shell draft flow", () => {
 
     await openWorkspace(user);
     await goToCapture(user);
-    await user.click(screen.getByRole("button", { name: "建立第一個帳戶" }));
+    await user.click(screen.getByRole("button", { name: "建立別的帳戶" }));
     await user.click(screen.getByRole("button", { name: "新增並選用" }));
 
     expect(screen.getByRole("alert")).toHaveTextContent("請輸入帳戶名稱");
@@ -2113,11 +2113,42 @@ describe("ledger days and filters", () => {
     window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-wallet", name: "錢包", currency: "TWD" }]));
     await seedLedger(user, [seedRecord({ id: "r1", amount: "100" })]);
     await user.click(screen.getByRole("button", { name: "概覽" }));
-    await user.click(screen.getByRole("button", { name: "核對「錢包」的餘額" }));
-    await user.type(screen.getByLabelText("實際上有多少？"), "500");
-    await user.click(screen.getByRole("button", { name: "當成一開始就有的錢" }));
+    expect(document.querySelector(".account-overview-metrics")).toHaveTextContent("餘額還沒填");
+    await user.click(screen.getByRole("button", { name: "填「錢包」現在有多少" }));
+    await user.type(screen.getByLabelText("現在有多少？"), "500");
+    expect(screen.queryByRole("button", { name: "只把餘額改對" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "存好" }));
     expect(screen.getByText("「錢包」的餘額已經改對了。")).toBeInTheDocument();
     expect(document.querySelector(".account-overview-metrics")?.textContent?.replace(/\u00A0/g, " ")).toContain("餘額$500期初餘額$600");
+  });
+
+  test("shows a card below zero as what is left to pay, and checks it that way", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-wallet", name: "玉山信用卡", currency: "TWD" }]));
+    await seedLedger(user, [seedRecord({ id: "r1", amount: "100", accountName: "玉山信用卡" })]);
+    await user.click(screen.getByRole("button", { name: "概覽" }));
+    expect(document.querySelector(".account-overview-metrics")?.textContent?.replace(/\u00A0/g, " ")).toContain("餘額未繳 $100");
+    await user.click(screen.getByRole("button", { name: "核對「玉山信用卡」的餘額" }));
+    await user.type(screen.getByLabelText("實際上還有多少沒繳？"), "130");
+    expect(screen.getByText("實際多了 $30 要繳。")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "記成忘了記的支出" }));
+    expect(document.querySelector(".account-overview-metrics")?.textContent?.replace(/\u00A0/g, " ")).toContain("餘額未繳 $130");
+  });
+
+  test("starts the form with cash in one tap", async () => {
+    const user = userEvent.setup();
+    renderWorkspace("/zone");
+    await user.click(screen.getByRole("button", { name: "用「現金」開始" }));
+    expect(screen.getByLabelText("帳戶")).toHaveValue("現金");
+  });
+
+  test("goes from the empty overview straight to importing a statement", async () => {
+    const user = userEvent.setup();
+    renderWorkspace("/");
+    await user.click(screen.getByRole("button", { name: "有銀行帳單？直接匯入" }));
+    expect(screen.getByLabelText("選擇銀行帳單 PDF")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "回到用說的" }));
+    expect(screen.getByLabelText("記帳內容")).toBeInTheDocument();
   });
 
   test("opens an account from the overview with the transfers that came into it", async () => {

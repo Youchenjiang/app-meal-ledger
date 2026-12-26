@@ -550,7 +550,7 @@ test("keeps the first-account flow usable at 320px", async ({ page }) => {
 
   await openWorkspace(page);
   await page.getByRole("button", { name: "專區" }).click();
-  await page.getByRole("button", { name: "建立第一個帳戶" }).click();
+  await page.getByRole("button", { name: "建立別的帳戶" }).click();
 
   const dialog = page.getByRole("dialog", { name: "新增帳戶" });
   await expect(dialog).toBeVisible();
