@@ -18,6 +18,8 @@ export type AiSuggestionInput = {
   note?: unknown;
   // Whether it comes back every month: a RecurrenceChoice, or absent when nobody said so.
   repeats?: unknown;
+  // True when it was read from a bank text, which can repeat what was written down by hand.
+  fromMessage?: unknown;
   // Field names the user explicitly mentioned; fields not listed here were
   // inferred by the model. Absent (not an array) means no provenance was
   // reported, which the suggestion card treats as "no marking".

@@ -4916,6 +4916,12 @@ button.action-card.unavailable {
   cursor: pointer;
 }
 
+.entry-card-warning {
+  margin: 0 16px 12px;
+  color: var(--amber);
+  font-size: 14px;
+}
+
 .entry-card .ai-issues {
   margin: 0 16px 12px;
   padding-left: 18px;

@@ -177,6 +177,11 @@ WHEN the notice is about anything other than a finished purchase (a refused or
 refunded payment, a bill, a transfer, a withdrawal, a parcel, an advertisement)
 THE SYSTEM SHALL record nothing and say so.
 
+WHEN the ledger already holds the same amount within a day of the notice, or the
+same notice waits twice
+THE SYSTEM SHALL say so on the entry and leave the choice to the user. A spoken
+or typed entry gets the same note only when its day and its shop or item match.
+
 WHEN the notice names no shop, or its bank fits no single account
 THE SYSTEM SHALL leave the shop empty and mark the account as a guess.
 

@@ -50,6 +50,36 @@ describe("AiLedgerPanel", () => {
     expect(requestAiJson).not.toHaveBeenCalled();
   });
 
+  describe("an entry that is in the ledger already", () => {
+    const record = { id: "r", kind: "expense", recordState: "active", localDate: "2026-12-25", amount: "350", currency: "TWD", counterparty: "全聯", counterpartyMissing: false, itemName: "衛生紙", itemNameMissing: false } as const;
+    const enter = async (text: string) => {
+      const user = userEvent.setup();
+      renderPanel(<AiLedgerPanel accounts={accounts} categories={["午餐", "日用", "其他"]} defaultAccount="Daily wallet" records={[record]} onSaveRecord={vi.fn(() => null)} onSaveDraft={vi.fn()} />);
+      await user.click(screen.getByLabelText("記帳內容"));
+      await user.paste(text);
+      await user.click(screen.getByRole("button", { name: "整理成記錄" }));
+      await screen.findByRole("region", { name: "等你確認的記錄" });
+    };
+    beforeEach(() => vi.mocked(requestAiJson).mockResolvedValue({ ok: false, message: "" } as never));
+
+    test("is pointed out for a bank text, whatever name it was written down under", async () => {
+      await enter("您的信用卡末四碼1234於2026/12/26 00:05在全家消費新臺幣350元");
+      expect(screen.getByText(/已經有「衛生紙」/u)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "存入" })).toBeEnabled();
+    });
+
+    test("is pointed out for a sentence only when it names the same thing on the same day", async () => {
+      await enter("2026/12/25 全聯 衛生紙 350，2026/12/25 牛肉麵 350，2026/12/24 全聯 衛生紙 350");
+      expect(screen.getAllByText(/已經有「衛生紙」/u)).toHaveLength(1);
+    });
+
+    test("is pointed out when one text is pasted twice", async () => {
+      const text = "您的信用卡末四碼1234於2026/12/20 09:00在全家消費新臺幣60元";
+      await enter(`${text}\n${text}`);
+      expect(screen.getAllByText(/上面已經有一筆一樣的/u)).toHaveLength(1);
+    });
+  });
+
   test("records nothing from a one-time code, and forgets it", async () => {
     const user = userEvent.setup();
     renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} defaultAccount="Daily wallet" onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} />);

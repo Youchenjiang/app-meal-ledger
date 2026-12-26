@@ -206,6 +206,7 @@ function readPurchase(text: string, context: LocalParseContext): { input: AiSugg
       category,
       counterparty,
       itemName: "",
+      fromMessage: true,
       ...(foreign ? { note: foreign } : {}),
       explicit,
     },

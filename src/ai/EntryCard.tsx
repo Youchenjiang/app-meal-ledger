@@ -77,6 +77,8 @@ export type EntryCardProps = Readonly<{
   open: boolean;
   accounts: ReadonlyArray<{ name: string; closedAt?: string }>;
   categories: readonly string[];
+  /** Said when the entry seems to be in the ledger already. */
+  warning?: string;
   onToggle: () => void;
   onEdit: (patch: Partial<AiSuggestionInput>) => void;
   onRemove: () => void;
@@ -88,7 +90,7 @@ export type EntryCardProps = Readonly<{
  * become; open, every field is a real control, so fixing a wrong guess is one
  * tap on the value and never a trip to another page.
  */
-export function EntryCard({ suggestion, today, open, accounts, categories, onToggle, onEdit, onRemove, onApplyToForm }: EntryCardProps) {
+export function EntryCard({ suggestion, today, open, accounts, categories, warning, onToggle, onEdit, onRemove, onApplyToForm }: EntryCardProps) {
   const { t } = useI18n();
   const editorId = useId();
   const { input } = suggestion;
@@ -148,6 +150,7 @@ export function EntryCard({ suggestion, today, open, accounts, categories, onTog
           <X size={18} aria-hidden="true" />
         </button>
       </div>
+      {warning ? <p className="entry-card-warning">{warning}</p> : null}
       {suggestion.issues.length > 0 ? (
         <ul className="ai-issues">
           {suggestion.issues.map((issue) => <li key={issue}>{issue}</li>)}

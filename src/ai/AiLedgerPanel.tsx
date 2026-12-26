@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUp, ImagePlus, Mic, Square, X } from "lucide-react";
 import { t } from "../i18n";
 import { useI18n } from "../i18n/react";
-import { localToday } from "../appShell/dates";
+import { friendlyDate, localToday } from "../appShell/dates";
 import type { TransactionDraft } from "../appShell/drafts";
 import type { LocalAccount } from "../manualLedger/accounts";
 import { formatAmountString, minorUnitsToMajorNumber, parseMinorUnits } from "../manualLedger/money";
+import { alreadyRecorded, pastedTwice, type RecordedEntry } from "./alreadyRecorded";
 import { withCaptureDefaults, type UsualEntry } from "./captureDefaults";
 import { CategoryTile } from "../taxonomy/CategoryTile";
 import { isAiConfigured } from "./config";
@@ -37,6 +38,8 @@ export type AiLedgerPanelProps = Readonly<{
   defaultAccount?: string;
   // Past entries, newest first, so a repeated item keeps its category.
   history?: readonly LocalParseHistoryEntry[];
+  // The ledger, so an entry that seems to be in it already is pointed out.
+  records?: readonly RecordedEntry[];
   // What the user keeps buying, offered as one-tap entries.
   usual?: readonly UsualEntry[];
   // Creates the not-yet-existing accounts/categories a suggestion carries
@@ -106,7 +109,7 @@ export function AiLedgerPanel(props: AiLedgerPanelProps) {
 type Notice = { tone: "error" | "info" | "saved"; text: string; undo?: readonly AiDraftSuggestion[] };
 
 // Mode A: say or type a whole sentence, check the entries, save them together.
-function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, history, usual = [], onResolveNewEntities, onSaveRecord, onSaveDraft, onUndoSave, onApplyToForm, onOpenLedger }: AiLedgerPanelProps & Readonly<{ entityPolicy: AiEntityPolicy }>) {
+function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, history, records = [], usual = [], onResolveNewEntities, onSaveRecord, onSaveDraft, onUndoSave, onApplyToForm, onOpenLedger }: AiLedgerPanelProps & Readonly<{ entityPolicy: AiEntityPolicy }>) {
   const { t } = useI18n();
   const suggestionFrom = (input: AiSuggestionInput, id?: string) =>
     parseDraftSuggestion(input, accounts, categories, localToday(), entityPolicy, id);
@@ -163,6 +166,15 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
   const saving = useSaveQueue({ suggestions, entityPolicy, onResolveNewEntities, onSaveRecord, remove, setNotice });
   const ready = suggestions.filter((suggestion) => suggestion.ok && suggestion.draft);
 
+  const warningFor = (suggestion: AiDraftSuggestion): string | undefined => {
+    const record = alreadyRecorded(suggestion, records);
+    if (record) {
+      const name = (record.itemNameMissing ? "" : record.itemName) || (record.counterpartyMissing ? "" : record.counterparty) || formatAmountString(record.amount, record.currency);
+      return t("ai.alreadyRecorded", { name, day: friendlyDate(record.localDate, localToday()) });
+    }
+    return pastedTwice(suggestion, suggestions) ? t("ai.pastedTwice") : undefined;
+  };
+
   const saveAsDrafts = () => {
     for (const suggestion of ready) if (suggestion.draft) onSaveDraft(suggestion.draft);
     setSuggestions((current) => current.filter((suggestion) => !ready.includes(suggestion)));
@@ -190,6 +202,7 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
               key={suggestion.id}
               suggestion={suggestion}
               today={localToday()}
+              warning={warningFor(suggestion)}
               open={openId === suggestion.id}
               accounts={accounts}
               categories={categories}

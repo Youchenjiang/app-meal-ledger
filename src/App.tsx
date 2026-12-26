@@ -4333,6 +4333,7 @@ function VoiceCapturePage({
         categories={categories}
         defaultAccount={starting ? t("capture.starterAccount") : defaultCaptureAccount(accountsToOffer(accounts), records)}
         history={history}
+        records={records}
         usual={usual}
         onOpenLedger={onOpenLedger}
         entityPolicy={starting ? { ...entityPolicy, account: "auto" } : entityPolicy}
@@ -4980,6 +4981,7 @@ function CapturePage({
           categories: aiCategories,
           defaultAccount: defaultCaptureAccount(accountsToOffer(accounts), records),
           history: aiHistory,
+          records,
           entityPolicy: aiEntityPolicy,
           onResolveNewEntities: resolveNewEntities,
           onSaveRecord,
