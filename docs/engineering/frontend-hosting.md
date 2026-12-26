@@ -57,8 +57,9 @@ Dashboard setup (one-time, needs your Cloudflare account):
    | `VITE_LOCAL_DEVELOPMENT_MODE` | `false` |
    | `VITE_AUTH_REDIRECT_URL` | `https://mealledger.g1014308.workers.dev` |
    | `AI_EDGE_FUNCTION_URL` | `https://rolsgcftiqvobdfzsktu.supabase.co/functions/v1/ai-parse` |
+   | `VITE_GOOGLE_CLIENT_ID` | optional; the client ID from [google-client.md](google-client.md), never its secret |
 
-   All five are public by design (Vite inlines build-time env). Secrets such
+   All six are public by design (Vite inlines build-time env). Secrets such
    as `AI_API_KEY` never belong here — they stay server-side on Supabase.
    `VITE_AUTH_REDIRECT_URL` makes password-reset emails link to the deployed
    `/account` regardless of the dashboard Site URL; it must match the Site URL
@@ -67,6 +68,11 @@ Dashboard setup (one-time, needs your Cloudflare account):
 5. Create the Worker. Cloudflare auto-generates an API token scoped to this
    account (Workers Scripts/KV/R2/D1 edit, Workers Routes, etc.); it is stored
    by Cloudflare and never needs to leave the dashboard.
+
+A sign-in returns to the address it started from when that is the public URL, a
+preview of this Worker, or this computer, because entries are kept per address.
+Supabase has to allow that address too: one it does not know ends at the Site
+URL, which is production, and the ledger there looks empty.
 
 ## Post-deploy wiring (Supabase dashboard)
 
@@ -103,6 +109,7 @@ recovery callbacks may land. The app's auth callback route is `/account` (see
 | URL | Purpose |
 |---|---|
 | `https://mealledger.g1014308.workers.dev/account` | production sign-in / reset callback |
+| `https://*-mealledger.g1014308.workers.dev/account` | sign-in from a branch preview (`*` stops at a dot, so it covers previews of this Worker only) |
 | `http://127.0.0.1:5200/account` | local review (`npm run dev:5200`) |
 | `http://127.0.0.1:4173/account`, `http://127.0.0.1:4174/account` | other local dev / e2e ports |
 

@@ -1,3 +1,4 @@
+import { accountNamed } from "./banks";
 import { t } from "../i18n";
 import { createTransactionDraft, type DraftForm, type TransactionDraft } from "../appShell/drafts";
 import type { AiEntityPolicy } from "./entityPolicy";
@@ -21,18 +22,20 @@ export function modeBFieldPrompt(field: ModeBField): string {
   return t(`ai.prompt.${field}`);
 }
 
-// The step sequence for the current kind: transfers add a destination step
-// and drop the category step.
+// The step sequence for the current kind: a transfer asks where the money goes
+// instead of what it was for.
 export function modeBStepsFor(kind: string | undefined): ModeBField[] {
-  const isTransfer = kind === "transfer";
+  // The kind may be filled in as said (轉帳), so it is normalized first.
+  const isTransfer = normalizeKindValue(kind) === "transfer";
   const steps: ModeBField[] = ["date", "kind", "account"];
-  if (isTransfer) {
-    steps.push("transferAccount");
-  } else {
-    steps.push("category");
-  }
-  steps.push("counterparty", "itemName", "amount");
+  if (isTransfer) steps.push("transferAccount", "amount");
+  else steps.push("category", "counterparty", "itemName", "amount");
   return steps;
+}
+
+/** Whether an entry is complete without this field, the same as in the form. */
+export function canSkipField(field: ModeBField, kind: string | undefined): boolean {
+  return field === "itemName" || (field === "counterparty" && normalizeKindValue(kind) === "expense");
 }
 
 export type ModeBCorrectionContext = {
@@ -99,9 +102,7 @@ function correctionRule(
 }
 
 function yesterday(today: string): string {
-  const date = new Date(`${today}T00:00:00`);
-  date.setDate(date.getDate() - 1);
-  return date.toISOString().slice(0, 10);
+  return shiftDate(today, -1);
 }
 
 // Extracts the corrected value from the per-field JSON response. Returns an
@@ -184,8 +185,7 @@ function resolveCategoryField(
 }
 
 function matchAccountName(value: string, accounts: AiLedgerAccounts): { name: string; currency: string } | null {
-  const normalized = value.toLocaleLowerCase();
-  return accounts.find((account) => account.name.toLocaleLowerCase() === normalized) ?? null;
+  return accountNamed(value, accounts);
 }
 
 function matchCategoryName(value: string, categories: string[]): string {

@@ -9,7 +9,12 @@
         try {
           var stored = localStorage.getItem("mealledger.locale");
           var locale = stored === "en-US" ? "en-US" : stored === "zh-TW" ? "zh-TW" : null;
-          if (!locale) locale = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh-TW" : "en-US";
+          // The same rule as detectBrowserLocale in src/i18n/index.ts.
+          if (!locale) {
+            var languages = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""];
+            var chinese = languages.some(function (language) { return language.toLowerCase().startsWith("zh"); });
+            locale = chinese || Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Taipei" ? "zh-TW" : "en-US";
+          }
           document.documentElement.lang = locale === "zh-TW" ? "zh-Hant" : "en";
         } catch (error) {
           // No storage access: keep the zh-Hant default from the markup.
@@ -17,13 +22,46 @@
       })();
     </script>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#171a1c" />
     <!-- Declaring the icon is also what stops the browser from asking for a
          /favicon.ico this project does not ship: that request 404s and logs a
          console error the end-to-end specs (correctly) refuse to tolerate. -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- iOS reads its home-screen icon from here, not from the manifest. -->
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="MealLedger" />
     <title>MealLedger</title>
+    <script>
+      // While a deploy spreads, a server can hand out the new page before it has
+      // the page's files. The app would stay blank or without a design, so it
+      // opens again a moment later, three times at most.
+      (function () {
+        var key = "mealledger.reopened";
+        var failed = false;
+        window.addEventListener("error", function (event) {
+          var file = event.target && (event.target.src || event.target.href);
+          if (failed || typeof file !== "string" || file.indexOf("/assets/") < 0) return;
+          failed = true;
+          try {
+            var times = Number(sessionStorage.getItem(key)) || 0;
+            if (times >= 3) return;
+            sessionStorage.setItem(key, String(times + 1));
+            setTimeout(function () { location.reload(); }, 2000 * (times + 1));
+          } catch (error) {
+            // Without storage there is no telling how often it was tried.
+          }
+        }, true);
+        window.addEventListener("load", function () {
+          try {
+            if (!failed) sessionStorage.removeItem(key);
+          } catch (error) {
+            // Nothing was counted.
+          }
+        });
+      })();
+    </script>
     <script>
       // Apply the persisted theme before first paint so there is no flash of
       // the wrong theme. Default is 深色 per the settings spec; only an

@@ -73,6 +73,14 @@ export type CloudTable = {
   upsert(values: CloudRow | CloudRow[], options?: { onConflict?: string; ignoreDuplicates?: boolean }):
     PromiseLike<CloudMutationResult> | CloudMutationResult;
   select(columns?: string): CloudFilter;
+  /** Takes the rows with this value out of the table for good. */
+  remove(column: string, value: unknown): PromiseLike<CloudMutationResult> | CloudMutationResult;
+};
+
+/** Reads whole tables. The rows are the signed-in user's own; row level security sees to that. */
+export type CloudReader = {
+  rows(table: string, columns: string, orderBy: string[]):
+    PromiseLike<{ data: CloudRow[]; error: CloudMutationError | null }>;
 };
 
 export type CloudPersistenceClient = {

@@ -33,14 +33,34 @@ export function minorUnitsToMajorNumber(minorUnits: bigint, currency: string): n
   return Number(minorUnits) / 10 ** currencyPrecision(currency);
 }
 
+/** The decimal string a record stores, the reverse of parseMinorUnits. */
+export function minorUnitsToText(minorUnits: bigint, currency: string): string {
+  const precision = currencyPrecision(currency);
+  const digits = (minorUnits < 0n ? -minorUnits : minorUnits).toString().padStart(precision + 1, "0");
+  const whole = digits.slice(0, digits.length - precision);
+  const fraction = digits.slice(digits.length - precision).replace(/0+$/, "");
+  return `${minorUnits < 0n ? "-" : ""}${whole}${fraction ? `.${fraction}` : ""}`;
+}
+
+/** What stands before an amount: `$` for the home currency, the code for any other. */
+export function currencyMark(currency: string): string {
+  return currency.trim().toUpperCase() === "TWD" ? "$" : currency;
+}
+
+function markedAmount(digits: string, currency: string): string {
+  const mark = currencyMark(currency);
+  if (mark !== "$") return `${mark} ${digits}`.trim();
+  return digits.startsWith("-") ? `-$${digits.slice(1)}` : `$${digits}`;
+}
+
 /**
  * The one place a money value becomes text. Every surface that shows an amount
  * calls this, so a ledger row and the section total above it cannot disagree on
  * grouping or decimals — which is the drift that left rows printing
- * `TWD 1234567` directly underneath a `小計 TWD 1,234,887`.
+ * `1234567` directly underneath a `小計 1,234,887`.
  */
 export function formatAmount(value: number, currency: string): string {
-  return `${currency} ${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value)}`;
+  return markedAmount(new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value), currency);
 }
 
 /**
@@ -49,8 +69,9 @@ export function formatAmount(value: number, currency: string): string {
  */
 export function formatAmountString(amount: string, currency: string): string {
   const minorUnits = parseMinorUnits(amount, currency);
+  if (!amount.trim()) return "";
   if (minorUnits === null) {
-    return `${currency} ${amount}`.trim();
+    return markedAmount(amount, currency);
   }
   return formatAmount(minorUnitsToMajorNumber(minorUnits, currency), currency);
 }

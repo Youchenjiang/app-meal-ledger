@@ -26,6 +26,42 @@ const supportedKinds = new Set<ManualRecordKind>([
   "unresolved-expense",
 ]);
 
+// What a spreadsheet calls each kind, next to the names the export writes.
+const kindNames: Record<string, ManualRecordKind> = {
+  支出: "expense",
+  花費: "expense",
+  收入: "income",
+  轉帳: "transfer",
+  退款: "refund",
+  初始資金: "fund-addition",
+  原本就有的錢: "fund-addition",
+  資金補充: "fund-addition",
+  餘額調整: "adjustment",
+  調整: "adjustment",
+  改餘額: "adjustment",
+  缺漏支出: "unresolved-expense",
+  忘了記的支出: "unresolved-expense",
+  支: "expense",
+  消費: "expense",
+  付款: "expense",
+  收: "income",
+  收款: "income",
+  移轉: "transfer",
+  轉出: "transfer",
+};
+
+// A sheet that keeps one table per kind has no kind column. Only what a row can
+// mean in one way is filled in: a second account is a transfer, a shop or an
+// item is an expense. A source alone could be income or a top-up, so it stays
+// blank and is asked for.
+export function importKindOf(row: NormalizedImportRow): string {
+  const written = text(row, "kind");
+  if (written) return kindNames[written] ?? written.toLocaleLowerCase();
+  if (text(row, "target_account")) return "transfer";
+  if (!text(row, "source") && (text(row, "merchant") || text(row, "item_name"))) return "expense";
+  return "";
+}
+
 function text(row: NormalizedImportRow, field: NormalizedImportField): string {
   return row[field]?.trim() ?? "";
 }
@@ -38,13 +74,19 @@ function required(row: NormalizedImportRow, field: NormalizedImportField, label:
   return value;
 }
 
+/** 2026/7/14, 2026-07-14 12:30, 2026年7月14日, 115/7/14 or 20260714. */
+function writtenDate(value: string): RegExpExecArray | null {
+  return /^(\d{4}|1\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?![\d/])/u.exec(value) ?? /^((?:19|20)\d{2})(\d{2})(\d{2})(?!\d)/u.exec(value);
+}
+
 function normalizeDate(value: string): string | null {
-  const match = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(value.trim());
+  const match = writtenDate(value.trim());
   if (!match) {
     return null;
   }
 
-  const year = Number(match[1]);
+  // 民國 115 年 is 2026.
+  const year = match[1].length === 3 ? Number(match[1]) + 1911 : Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
   const date = new Date(Date.UTC(year, month - 1, day));
@@ -52,7 +94,7 @@ function normalizeDate(value: string): string | null {
     return null;
   }
 
-  return `${match[1]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 function normalizeAmount(value: string): string | null {
@@ -111,7 +153,8 @@ export function validateImportRows(rows: NormalizedImportRow[], accounts: Import
 function validateImportRow(input: NormalizedImportRow, index: number, accounts: ImportAccount[]): ImportRowValidation {
   const normalized: NormalizedImportRow = Object.fromEntries(Object.entries(input).map(([key, value]) => [key, value?.trim() ?? ""])) as NormalizedImportRow;
   const errors: string[] = [];
-  const kind = text(normalized, "kind") as ManualRecordKind;
+  const kind = importKindOf(normalized) as ManualRecordKind;
+  normalized.kind = kind;
   const account = validateAccount(normalized, accounts, errors);
   const amount = normalizeImportAmount(normalized, kind, account, errors);
   if (amount) normalized.amount = amount;
@@ -165,8 +208,8 @@ function validateKindFields(normalized: NormalizedImportRow, kind: ManualRecordK
 
 function validateExpenseFields(normalized: NormalizedImportRow, errors: string[]): void {
   validateDateAndRequired(normalized, "category", t("field.category"), errors);
-  required(normalized, "merchant", t("field.merchant"), errors);
-  required(normalized, "item_name", t("field.itemName"), errors);
+  // A blank merchant or item is recorded as 不詳, the same as in manual entry:
+  // many sheets only keep the date, the category, and the amount.
 }
 
 function validateIncomeFields(normalized: NormalizedImportRow, errors: string[]): void {
@@ -187,8 +230,8 @@ function validateAdjustmentFields(normalized: NormalizedImportRow, amount: strin
 function validateRefundFields(normalized: NormalizedImportRow, errors: string[]): void {
   validateDateAndRequired(normalized, "category", t("field.category"), errors);
   required(normalized, "merchant", t("field.merchantOrSource"), errors);
-  required(normalized, "refund_reason", t("field.refundReason"), errors);
   const isPayback = text(normalized, "refund_subtype") === "payback";
+  normalized.refund_reason = text(normalized, "refund_reason") || t(isPayback ? "capture.friendPayback" : "capture.storeRefund");
   const hasLinkedExpense = Boolean(text(normalized, "refund_linked_record_ids") || text(normalized, "refund_linked_record_id"));
   if (isPayback && !hasLinkedExpense) errors.push(t("validation.paybackNeedsExpense"));
 }
@@ -206,7 +249,8 @@ function validateTransferFields(normalized: NormalizedImportRow, account: Import
     required(normalized, "target_currency", t("field.targetCurrency"), errors);
     if (targetCurrency && targetAccount && targetCurrency !== targetAccount.currency) errors.push(t("validation.targetCurrencyMismatch"));
   } else if (targetAccount) {
-    normalized.target_amount = text(normalized, "target_amount") || amount;
+    normalized.target_amount = text(normalized, "target_amount") ? positiveAmount(text(normalized, "target_amount"), t("field.targetAmount"), errors) : amount;
+    if (normalized.target_amount) validatePrecision(normalized.target_amount, targetAccount.currency, errors);
     normalized.target_currency = targetAccount.currency;
   }
 }

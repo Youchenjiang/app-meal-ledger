@@ -5,7 +5,6 @@ import {
   collectBrowserErrors,
   createExpenseRow,
   expectNoClippedText,
-  expectReadableWidth,
   fontSizeOf,
   openWorkspace,
   ROW_CONTAINER_SELECTOR,
@@ -16,48 +15,30 @@ import {
 } from "./layout-support";
 
 // Fields the row exists to expose: never ellipsised, at any width.
-const MUST_FIT = [".record-date", ".record-detail-line", ".record-status", ".record-amount strong"];
+const MUST_FIT = [".record-detail-line", ".record-amount strong"];
 // Fields allowed to truncate (long merchant and item names are normal), but
 // they must keep enough room to stay recognisable.
 const MAY_TRUNCATE = [".record-item", ".record-merchant"];
 
 // The row's type scale, from the plan's §5.2 floor: the item and the amount are
-// body text and the rest is auxiliary. This is the contract the layout tiers are
-// derived from, so it is asserted directly rather than assumed by the tiers.
+// body text and the rest is auxiliary.
 const BODY_TEXT_FIELDS = [".record-item", ".record-amount strong"];
-const AUXILIARY_FIELDS = [
-  ".record-date",
-  ".record-merchant",
-  ".record-detail-line",
-  ".record-status",
-];
+const AUXILIARY_FIELDS = [".record-merchant", ".record-detail-line"];
 const BODY_TEXT_FLOOR = 16;
 const AUXILIARY_FLOOR = 14;
 
-// How much room a shortened field must keep, counted in characters at its own
-// size so the floor tracks the type scale instead of quietly meaning less.
-// Three characters of an item name, five of the account · category line.
-const MIN_ITEM_CHARS = 3;
-const MIN_DETAIL_CHARS = 5;
-
-// Container widths the row has to survive, with both tier boundaries and the
-// width just under each one.
-const CONTAINER_WIDTHS = [900, 620, 470, 450, 449, 440, 420, 380, 320, 300, 299, 280];
-// One snapshot per layout tier. 262px is what a 320px phone actually leaves the
-// ledger section, so the narrowest tier is pinned at the narrowest screen the
-// plan supports rather than at a round number nothing renders at.
+// Container widths the row has to survive, down to the 262px a 320px phone
+// leaves the ledger section and a little below it.
+const CONTAINER_WIDTHS = [900, 620, 470, 440, 380, 320, 300, 280, 262, 240];
+// 262px is pinned because it is the narrowest screen the plan supports, rather
+// than a round number nothing renders at.
 const SNAPSHOT_WIDTHS = [900, 380, 262];
-const ONE_LINE_MIN_CONTAINER = 450;
-const TWO_LINE_MIN_CONTAINER = 300;
-const COLUMNS_ONE_LINE = 6;
-const COLUMNS_TWO_LINE = 4;
-const COLUMNS_THREE_LINE = 3;
-
-/** Tracks the row's grid should have at a container width, from its tiers. */
-function expectedTracks(width: number): number {
-  if (width >= ONE_LINE_MIN_CONTAINER) return COLUMNS_ONE_LINE;
-  return width >= TWO_LINE_MIN_CONTAINER ? COLUMNS_TWO_LINE : COLUMNS_THREE_LINE;
-}
+// The tightest width that still has to show the account and category in full
+// next to a merchant name that fills whatever it is given.
+const TIGHTEST_FULL_DETAIL = 262;
+// Two text lines and their padding, at every width.
+const MAX_ROW_HEIGHT = 70;
+const MIN_TAP_TARGET = 44;
 
 const SHORT_ROW: ExpenseRowFields = {
   account: "Daily wallet",
@@ -85,29 +66,21 @@ test("keeps every field the row exists to show readable at any container width",
     const label = `container ${width}px`;
 
     await expectNoClippedText(page, ROW_SELECTOR, MUST_FIT, label);
-    for (const selector of MAY_TRUNCATE) {
-      await expectReadableWidth(page, ROW_SELECTOR, selector, 40, label);
-    }
+    // A short name has no reason to be shortened at any of these widths.
+    await expectNoClippedText(page, ROW_SELECTOR, MAY_TRUNCATE, label);
 
     const layout = await page.locator(ROW_SELECTOR).evaluate((row) => {
-      const iconTops = Array.from(row.querySelectorAll(".record-actions button")).map((button) =>
-        Math.round(button.getBoundingClientRect().top),
-      );
+      const target = row.querySelector(".record-open")?.getBoundingClientRect();
       return {
-        columns: getComputedStyle(row).gridTemplateColumns.split(" ").length,
-        iconRows: new Set(iconTops).size,
+        targetHeight: Math.round(target?.height ?? 0),
+        targetWidth: Math.round(target?.width ?? 0),
         height: Math.round(row.getBoundingClientRect().height),
       };
     });
 
-    expect(layout.iconRows, `${label}: both icon actions must stay on one row`).toBe(1);
-    expect(
-      layout.columns,
-      `${label}: the layout mode follows the container, not the window`,
-    ).toBe(expectedTracks(width));
-    // Four text lines at the narrowest tier: the amount takes one of its own
-    // instead of squeezing the name and the account line into stubs.
-    expect(layout.height, `${label}: a row may use at most four text lines`).toBeLessThan(100);
+    expect(layout.targetHeight, `${label}: the row is the button that opens it`).toBeGreaterThanOrEqual(MIN_TAP_TARGET);
+    expect(layout.targetWidth, `${label}: the whole row opens it, not a corner of it`).toBeGreaterThanOrEqual(width);
+    expect(layout.height, `${label}: a row is two text lines`).toBeLessThan(MAX_ROW_HEIGHT);
   }
 
   await setRowContainerWidth(page, null);
@@ -147,9 +120,8 @@ test("truncates the title and merchant before the account and category", async (
     amount: "417",
   });
 
-  // Just above the switch point the one-line layout is at its tightest.
-  await setRowContainerWidth(page, ONE_LINE_MIN_CONTAINER);
-  await expectNoClippedText(page, ROW_SELECTOR, MUST_FIT, `container ${ONE_LINE_MIN_CONTAINER}px with long names`);
+  await setRowContainerWidth(page, TIGHTEST_FULL_DETAIL);
+  await expectNoClippedText(page, ROW_SELECTOR, MUST_FIT, `container ${TIGHTEST_FULL_DETAIL}px with long names`);
 
   const clipped = await clippedTexts(page, ROW_SELECTOR, ".record-merchant");
   expect(clipped.length, "the long merchant name is expected to be ellipsised first").toBe(1);
@@ -160,13 +132,13 @@ test("truncates the title and merchant before the account and category", async (
 });
 
 // What the row is *for* outranks what it merely reports. The item is the row's
-// reason to exist, the amount is the number it carries, and the date, merchant,
-// and account \u00b7 category are the context around both. The row shipped this
+// reason to exist, the amount is the number it carries, and the merchant and
+// account \u00b7 category are the context around both. The row shipped this
 // inverted: the title inherited the muted colour while the amount kept the
 // brightest text on the page, so a reader's eye landed on the figure first.
 const PRIMARY_FIELD = ".record-item";
 const AMOUNT_FIELD = ".record-amount strong";
-const SECONDARY_FIELDS = [".record-merchant", ".record-detail-line", ".record-date"];
+const SECONDARY_FIELDS = [".record-merchant", ".record-detail-line"];
 
 // The app defaults to the dark theme and offers a light one, so the ordering has
 // to hold for a palette pair that resolves in opposite directions.
@@ -242,11 +214,7 @@ test("matches the recorded row visuals", async ({ page }) => {
     // says something even while the baselines are bootstrapping.
     await expectNoClippedText(page, ROW_SELECTOR, MUST_FIT, label);
 
-    await expect(page.locator(ROW_CONTAINER_SELECTOR)).toHaveScreenshot(`ledger-row-${width}.png`, {
-      // The row prints today's date and the capture form cannot set one, so mask
-      // it: a stable baseline without pretending the date is under test.
-      mask: [page.locator(".record-date")],
-    });
+    await expect(page.locator(ROW_CONTAINER_SELECTOR)).toHaveScreenshot(`ledger-row-${width}.png`);
   }
 
   await setRowContainerWidth(page, null);

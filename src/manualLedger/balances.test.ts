@@ -95,6 +95,6 @@ describe("account balance projections", () => {
     const balances = calculateAccountBalances(accounts, [record({ amount: "100", recordState: "voided" })]);
 
     expect(balances.find((account) => account.id === "cash")?.balance).toBe(0);
-    expect(formatAccountBalance(1234.5, "TWD")).toBe("TWD 1,234.5");
+    expect(formatAccountBalance(1234.5, "TWD")).toBe("$1,234.5");
   });
 });

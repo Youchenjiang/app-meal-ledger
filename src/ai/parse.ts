@@ -1,5 +1,6 @@
+import { accountNamed } from "./banks";
 import { t } from "../i18n";
-import { createTransactionDraft, missingCounterpartyLabel, missingItemNameLabel, type DraftForm, type TransactionDraft } from "../appShell/drafts";
+import { createTransactionDraft, missingCounterpartyLabel, missingItemNameLabel, repeatEveryFields, type DraftForm, type RecurrenceChoice, type TransactionDraft } from "../appShell/drafts";
 import { DEFAULT_AI_ENTITY_POLICY, type AiEntityPolicy } from "./entityPolicy";
 
 export type AiDraftKind = "expense" | "income" | "transfer";
@@ -16,6 +17,14 @@ export type AiSuggestionInput = {
   transferAccount?: unknown;
   transferAmount?: unknown;
   note?: unknown;
+  // Whether it comes back every month: a RecurrenceChoice, or absent when nobody said so.
+  repeats?: unknown;
+  repeatEvery?: unknown;
+  // The id of the expense this money came back for. Empty when the user said it
+  // is not, absent when nobody looked.
+  refunds?: unknown;
+  // True when it was read from a bank text, which can repeat what was written down by hand.
+  fromMessage?: unknown;
   // Field names the user explicitly mentioned; fields not listed here were
   // inferred by the model. Absent (not an array) means no provenance was
   // reported, which the suggestion card treats as "no marking".
@@ -83,10 +92,12 @@ function parseAmount(value: unknown): string {
   return raw;
 }
 
+function repeatChoice(value: unknown): RecurrenceChoice {
+  return value === "prompt-next-cycle" || value === "auto-record-next-cycle" ? value : "current-cycle-only";
+}
+
 function matchAccount(value: unknown, accounts: AiLedgerAccounts): { name: string; currency: string } | null {
-  const raw = asText(value);
-  const normalized = raw.toLocaleLowerCase();
-  return accounts.find((account) => account.name.toLocaleLowerCase() === normalized) ?? null;
+  return accountNamed(asText(value), accounts);
 }
 
 function matchCategory(value: unknown, categories: string[]): string {
@@ -127,7 +138,8 @@ function buildForm(input: AiSuggestionInput, account: { name: string; currency: 
     refundSubtype: "refund",
     refundLinkedRecordId: "",
     refundExcessHandling: "unclassified",
-    recurrenceChoice: "current-cycle-only",
+    recurrenceChoice: repeatChoice(input.repeats),
+    ...repeatEveryFields(input.repeatEvery),
     recurrenceAmountMode: "fixed",
     reason: "",
     timePrecision: "day",
@@ -149,6 +161,16 @@ function buildForm(input: AiSuggestionInput, account: { name: string; currency: 
       form.transferMode = "same-currency";
       form.amount = transferAmount;
     }
+  }
+
+  // Money back lowers what was spent; it is not income.
+  const refunds = kind === "income" ? asText(input.refunds) : "";
+  if (refunds) {
+    form.kind = "refund";
+    form.refundReason = itemName || t("kind.refund");
+    form.refundSubtype = "payback";
+    form.refundLinkedRecordId = refunds;
+    form.refundLinkedRecordIds = [refunds];
   }
 
   return form;
@@ -308,49 +330,60 @@ export function parseDraftSuggestions(
     items = [];
   }
 
-  return items.map((item): AiDraftSuggestion => {
-    const input = (item && typeof item === "object" ? item : {}) as AiSuggestionInput;
-    const id = crypto.randomUUID();
-    const issues: string[] = [];
+  return items.map((item) => parseDraftSuggestion(item, accounts, categories, today, policy));
+}
 
-    const kind = normalizeKind(input.kind);
-    if (!kind) {
-      issues.push(t("validation.unsupportedKind", { kind: asText(input.kind) || t("common.blankName") }));
-    }
+// Builds one suggestion. The capture card calls this again after every edit, so
+// a rejected entry becomes valid the moment its missing field is filled; `id`
+// keeps the entry's identity across those passes.
+export function parseDraftSuggestion(
+  item: unknown,
+  accounts: AiLedgerAccounts,
+  categories: string[],
+  today: string,
+  policy: AiEntityPolicy = DEFAULT_AI_ENTITY_POLICY,
+  id: string = crypto.randomUUID(),
+): AiDraftSuggestion {
+  const input = (item && typeof item === "object" ? item : {}) as AiSuggestionInput;
+  const issues: string[] = [];
 
-    const { issues: entityIssues, newEntities, account, category } = resolveEntitiesFor(input, accounts, categories, policy, kind);
-    issues.push(...entityIssues);
+  const kind = normalizeKind(input.kind);
+  if (!kind) {
+    issues.push(t("validation.unsupportedKind", { kind: asText(input.kind) || t("common.blankName") }));
+  }
 
-    const amount = parseAmount(input.amount);
-    const transferAmount = parseAmount(input.transferAmount);
-    // Transfers may omit the redundant top-level amount and only provide
-    // transferAmount, which buildForm already prefers when building the draft.
-    const effectiveAmount = kind === "transfer" && !amount ? transferAmount : amount;
-    if (!effectiveAmount) {
-      issues.push(t("validation.amountUnrecognized"));
-    }
+  const { issues: entityIssues, newEntities, account, category } = resolveEntitiesFor(input, accounts, categories, policy, kind);
+  issues.push(...entityIssues);
 
-    if (!kind || !account || !effectiveAmount) {
-      return { id, input, draft: null, ok: false, issues, ...newEntities };
-    }
+  const amount = parseAmount(input.amount);
+  const transferAmount = parseAmount(input.transferAmount);
+  // Transfers may omit the redundant top-level amount and only provide
+  // transferAmount, which buildForm already prefers when building the draft.
+  const effectiveAmount = kind === "transfer" && !amount ? transferAmount : amount;
+  if (!effectiveAmount) {
+    issues.push(t("validation.amountUnrecognized"));
+  }
 
-    const form = buildForm(input, account, accounts, today, category);
-    // buildForm already canonicalizes a matched destination (and keeps the raw
-    // name when the policy allows a new one); only the same-account check is
-    // left here.
-    if (form.transferAccount === form.account) {
-      issues.push(t("validation.sameTransferAccount"));
-    }
+  if (!kind || !account || !effectiveAmount) {
+    return { id, input, draft: null, ok: false, issues, ...newEntities };
+  }
 
-    if (issues.length > 0) {
-      return { id, input, draft: null, ok: false, issues, ...newEntities };
-    }
+  const form = buildForm(input, account, accounts, today, category);
+  // buildForm already canonicalizes a matched destination (and keeps the raw
+  // name when the policy allows a new one); only the same-account check is
+  // left here.
+  if (form.transferAccount === form.account) {
+    issues.push(t("validation.sameTransferAccount"));
+  }
 
-    const draft = createTransactionDraft(form, `ai-${crypto.randomUUID()}`, [...accounts, ...syntheticAccountsFor(newEntities)]);
-    if (!draft) {
-      issues.push(t("validation.ruleViolation"));
-      return { id, input, draft: null, ok: false, issues, ...newEntities };
-    }
-    return { id, input, draft, ok: true, issues, ...newEntities };
-  });
+  if (issues.length > 0) {
+    return { id, input, draft: null, ok: false, issues, ...newEntities };
+  }
+
+  const draft = createTransactionDraft(form, `ai-${crypto.randomUUID()}`, [...accounts, ...syntheticAccountsFor(newEntities)]);
+  if (!draft) {
+    issues.push(t("validation.ruleViolation"));
+    return { id, input, draft: null, ok: false, issues, ...newEntities };
+  }
+  return { id, input, draft, ok: true, issues, ...newEntities };
 }

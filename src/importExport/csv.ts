@@ -1,49 +1,10 @@
 import { t } from "../i18n";
+import { countKnownHeaders } from "./mapping";
 
 export const csvImportLimits = {
   maxBytes: 10 * 1024 * 1024,
   maxRows: 5_000,
 } as const;
-
-const supportedHeaders = new Set([
-  "date",
-  "kind",
-  "account",
-  "amount",
-  "currency",
-  "merchant",
-  "item_name",
-  "category",
-  "source",
-  "target_account",
-  "target_amount",
-  "target_currency",
-  "fee_account",
-  "fee_amount",
-  "fee_currency",
-  "fee_category",
-  "refund_reason",
-  "refund_subtype",
-  "refund_linked_record_id",
-  "refund_linked_record_ids",
-  "reason",
-  "time_precision",
-  "period_start",
-  "period_end",
-  "tags",
-  "event",
-  "source_label",
-  "notes",
-  "日期",
-  "帳戶",
-  "金額",
-  "來源",
-  "店家",
-  "名稱",
-  "種類",
-  "原帳戶",
-  "後帳戶",
-]);
 
 export type CsvValidationResult = {
   ok: boolean;
@@ -51,13 +12,15 @@ export type CsvValidationResult = {
   rows: string[][];
   rowCount: number;
   errors: string[];
+  /** Lines above the names of the columns, such as a title. */
+  skippedRows: number;
 };
 
-function blankResult(errors: string[]): CsvValidationResult {
-  return { ok: false, headers: [], rows: [], rowCount: 0, errors };
+export function blankResult(errors: string[]): CsvValidationResult {
+  return { ok: false, headers: [], rows: [], rowCount: 0, errors, skippedRows: 0 };
 }
 
-function isBlankRow(row: string[]): boolean {
+export function isBlankRow(row: string[]): boolean {
   return row.every((cell) => cell.trim() === "");
 }
 
@@ -68,6 +31,7 @@ type CsvParserState = {
   field: string;
   quoted: boolean;
   line: number;
+  separator: string;
 };
 
 function pushCsvField(state: CsvParserState): void {
@@ -105,7 +69,7 @@ function consumeUnquotedCsvCharacter(text: string, index: number, state: CsvPars
     else state.errors.push(t("import.unexpectedQuote", { line: state.line }));
     return index;
   }
-  if (character === ",") {
+  if (character === state.separator) {
     pushCsvField(state);
     return index;
   }
@@ -119,7 +83,9 @@ function consumeUnquotedCsvCharacter(text: string, index: number, state: CsvPars
 }
 
 function parseCsv(text: string): { rows: string[][]; errors: string[] } {
-  const state: CsvParserState = { rows: [], errors: [], row: [], field: "", quoted: false, line: 1 };
+  const firstLine = /^[^\n]*/u.exec(text)?.[0] ?? "";
+  const separator = firstLine.includes(",") ? "," : ["\t", ";"].find((mark) => firstLine.includes(mark)) ?? ",";
+  const state: CsvParserState = { rows: [], errors: [], row: [], field: "", quoted: false, line: 1, separator };
   let skipNextCharacter = false;
   for (let index = 0; index < text.length; index += 1) {
     if (skipNextCharacter) {
@@ -137,12 +103,35 @@ function parseCsv(text: string): { rows: string[][]; errors: string[] } {
   return { rows: state.rows, errors: state.errors };
 }
 
-function decodeUtf8(bytes: Uint8Array): string | null {
+function decodeAs(encoding: string, bytes: Uint8Array): string | null {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return new TextDecoder(encoding, { fatal: true }).decode(bytes);
   } catch {
     return null;
   }
+}
+
+// Excel on a Traditional Chinese Windows saves a plain "CSV" as Big5. Bytes that
+// are valid UTF-8 are never Big5 by accident, so the order settles it.
+function decodeCsv(bytes: Uint8Array): string | null {
+  // Excel's "Unicode text", which opens with these two bytes.
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.length > 2 ? decodeAs("utf-16le", bytes) : null;
+  return decodeAs("utf-8", bytes) ?? decodeAs("big5", bytes);
+}
+
+const TITLE_LINES = 10;
+
+/** The row with the names of the columns; some apps write a title or a date range above it. */
+export function headerRowOf(rows: string[][]): number {
+  if (countKnownHeaders(rows[0]) >= 2) return 0;
+  const found = rows.slice(0, TITLE_LINES).findIndex((row) => countKnownHeaders(row) >= 3);
+  return Math.max(0, found);
+}
+
+/** Cells left off the end of a row are empty ones, and so are blank ones past the last column. */
+function asWideAs(row: string[], width: number): string[] {
+  if (row.length > width && isBlankRow(row.slice(width))) return row.slice(0, width);
+  return row.length < width ? [...row, ...Array.from({ length: width - row.length }, () => "")] : row;
 }
 
 export function validateCsvBytes(bytes: Uint8Array): CsvValidationResult {
@@ -150,36 +139,42 @@ export function validateCsvBytes(bytes: Uint8Array): CsvValidationResult {
     return blankResult(t("import.csvTooLarge", { max: csvImportLimits.maxBytes / (1024 * 1024) }).split("\n"));
   }
 
-  const decoded = decodeUtf8(bytes);
+  const decoded = decodeCsv(bytes);
   if (decoded === null) {
-    return blankResult([t("import.utf8Invalid")]);
+    return blankResult([t("import.encodingInvalid")]);
   }
 
   const { rows, errors } = parseCsv(decoded.replace(/^\ufeff/u, ""));
+  return checkSheet(rows, errors);
+}
+
+/** Finds the names of the columns in the rows of a file, and says what is wrong with it. */
+export function checkSheet(rows: string[][], errors: string[]): CsvValidationResult {
   if (rows.length === 0) {
     return blankResult([t("import.needHeader"), ...errors]);
   }
 
-  const headers = rows[0].map((header) => header.trim());
+  const skippedRows = headerRowOf(rows);
+  // A comma at the end of every line is no column.
+  const named = rows[skippedRows].map((header) => header.trim());
+  while (named.length > 1 && named[named.length - 1] === "" && rows.slice(skippedRows + 1).every((row) => !row[named.length - 1]?.trim())) named.pop();
+  const headers = named.map((header, index) => header || t("import.columnNumber", { number: index + 1 }));
   const normalizedHeaders = headers.map((header) => header.toLocaleLowerCase());
   const duplicateHeaders = normalizedHeaders.filter((header, index) => normalizedHeaders.indexOf(header) !== index);
   const headerErrors = [
     ...errors,
-    ...(headers.includes("") ? [t("import.emptyHeader")] : []),
     ...(duplicateHeaders.length > 0 ? [t("import.duplicateHeader")] : []),
-    ...(headers.some((header) => supportedHeaders.has(header) || supportedHeaders.has(header.toLocaleLowerCase()))
-      ? []
-      : [t("import.unsupportedHeaders")]),
+    ...(countKnownHeaders(headers) > 0 ? [] : [t("import.unsupportedHeaders")]),
   ];
 
-  const dataRows = rows.slice(1);
+  const dataRows = rows.slice(skippedRows + 1).map((row) => asWideAs(row, headers.length));
   if (dataRows.length > csvImportLimits.maxRows) {
     headerErrors.push(t("import.tooManyRows", { max: csvImportLimits.maxRows }));
   }
 
   for (const [index, dataRow] of dataRows.entries()) {
     if (dataRow.length !== headers.length) {
-      headerErrors.push(t("import.columnMismatch", { row: index + 2, count: dataRow.length, expected: headers.length }));
+      headerErrors.push(t("import.columnMismatch", { row: index + 2 + skippedRows, count: dataRow.length, expected: headers.length }));
     }
   }
 
@@ -189,6 +184,7 @@ export function validateCsvBytes(bytes: Uint8Array): CsvValidationResult {
     rows: dataRows,
     rowCount: dataRows.length,
     errors: headerErrors,
+    skippedRows,
   };
 }
 

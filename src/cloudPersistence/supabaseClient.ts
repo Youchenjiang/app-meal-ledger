@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import type { CloudFilter, CloudMutationError, CloudPersistenceClient, CloudReadResult, CloudRow } from "./contracts";
+import type { CloudFilter, CloudMutationError, CloudPersistenceClient, CloudReader, CloudReadResult, CloudRow } from "./contracts";
 import type { ReferenceBootstrapClient } from "./bootstrap";
 
 type RawError = { message?: string; code?: string; details?: string } | null;
@@ -11,6 +11,8 @@ type RawResult = {
 
 type RawFilterBuilder = {
   eq(column: string, value: unknown): RawFilterBuilder;
+  order(column: string): RawFilterBuilder;
+  range(from: number, to: number): PromiseLike<RawResult>;
   maybeSingle(): PromiseLike<RawResult>;
 };
 
@@ -21,6 +23,7 @@ type RawUpsertBuilder = {
 type RawTable = {
   upsert(values: CloudRow | CloudRow[], options?: { onConflict?: string; ignoreDuplicates?: boolean }): RawUpsertBuilder;
   select(columns: string): RawFilterBuilder;
+  delete(): { eq(column: string, value: unknown): PromiseLike<RawResult> };
 };
 
 export type RawSupabaseClient = {
@@ -50,6 +53,7 @@ export function createSupabasePersistenceClient(raw: RawSupabaseClient): CloudPe
     from(table: string) {
       return {
         upsert: async (values, options) => normalizeResult(await raw.from(table).upsert(values, options)),
+        remove: async (column, value) => normalizeResult(await raw.from(table).delete().eq(column, value)),
         select(columns = "*") {
           let query = raw.from(table).select(columns);
           const filter: CloudFilter = {
@@ -71,8 +75,29 @@ export function createSupabasePersistenceClient(raw: RawSupabaseClient): CloudPe
   };
 }
 
+// The server hands out at most this many rows at a time.
+const pageSize = 1000;
+
+export function createSupabaseReader(raw: RawSupabaseClient): CloudReader {
+  return {
+    async rows(table, columns, orderBy) {
+      const data: CloudRow[] = [];
+      for (;;) {
+        const query = orderBy.reduce((current, column) => current.order(column), raw.from(table).select(columns));
+        const result = await query.range(data.length, data.length + pageSize - 1);
+        const error = normalizeError(result.error);
+        if (error) return { data: [], error };
+        const page = Array.isArray(result.data) ? result.data as CloudRow[] : [];
+        data.push(...page);
+        if (page.length < pageSize) return { data, error: null };
+      }
+    },
+  };
+}
+
 export function createSupabaseReferenceBootstrapClient(raw: RawSupabaseClient): ReferenceBootstrapClient {
   return {
+    accounts: () => createSupabaseReader(raw).rows("accounts", "id,name", ["id"]),
     from(table: string) {
       return {
         upsert(values, options) {

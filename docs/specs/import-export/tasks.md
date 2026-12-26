@@ -2,15 +2,15 @@
 
 ## Task 1: Implement CSV File Validation
 
-Status: Complete for local pre-review validation. The current boundary accepts UTF-8/UTF-8 with BOM CSV files up to 10 MB and 5,000 data rows.
+Status: Complete for local pre-review validation. The current boundary accepts UTF-8, UTF-8 with BOM, and Big5 CSV files up to 10 MB and 5,000 data rows.
 
 Validate encoding, delimiter, headers, size, and row count.
 
 Expected verification:
 
-- UTF-8 and UTF-8 with BOM files are accepted.
+- UTF-8, UTF-8 with BOM, and Big5 files are accepted.
 - Normalized and legacy Traditional Chinese ledger headers are recognized.
-- Malformed rows, unsupported headers, invalid UTF-8, and over-limit batches are rejected before ledger writes.
+- Malformed rows, unsupported headers, unreadable text, and over-limit batches are rejected before ledger writes.
 - Valid selections report row and column counts as review-ready; no official records are created.
 
 ## Task 2: Implement Field Mapping
@@ -24,7 +24,7 @@ Expected verification:
 - Old spreadsheet headers map to normalized fields, including `日期`, `店家`, `名稱`, `種類`, `金額`, and `帳戶`.
 - `種類` maps to `category`; transaction kind uses `kind` or `類型`.
 - Transfer `原帳戶` and `後帳戶` map to `account` and `target_account` respectively.
-- Duplicate canonical mappings and unmapped headers are visible before review.
+- Columns that nothing reads are named before anything is imported.
 
 ## Task 3: Implement Row Validation
 
@@ -48,9 +48,8 @@ Apply default taxonomy aliases and review rules.
 
 Expected verification:
 
-- `特殊`, `0`, and `?` enter review without silent final categories.
-- `AI` suggests `訂閱 > AI` and remains review-gated.
-- `登山` suggests event/tag context; `浪費` suggests a tag.
+- `特殊`, `0`, `?`, `AI`, `登山`, and `浪費` are asked about once per label, unless the user has that category.
+- The answer applies to every row that uses the label.
 - Original labels remain available for later `source_label` preservation.
 
 ## Task 5: Implement Duplicate Detection
@@ -65,9 +64,9 @@ Expected verification:
 
 ## Task 6: Implement Import Review Actions
 
-Status: Complete for the current local review boundary. The queue supports confirm, skip, keep separate, merge to draft, and link to an existing candidate. Row editing, durable cross-device review state, and server-side review persistence remain outside this slice.
+Status: Complete for the current local review boundary. Ready rows are imported together and the import can be undone; a possible duplicate can be left out, imported as a separate entry, or kept as a draft; missing accounts are created from the review. Row editing, durable cross-device review state, and server-side review persistence remain outside this slice.
 
-Support skip, keep separate, merge into draft, and link to existing.
+Support importing the ready rows together, leaving a duplicate out, importing it as a separate entry, and keeping it as a draft.
 
 Expected verification:
 

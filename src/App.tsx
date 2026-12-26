@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent, Dispatch, FormEvent, ReactNode, SetStateAction } from "react";
+import type { Fix } from "./ai/command";
+import { CategoryOptions } from "./manualLedger/CategoryOptions";
+import { UsualCategories, usualCategories } from "./manualLedger/usualCategories";
+import { guessCategory } from "./ai/localParse";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { ComponentProps, Dispatch, FormEvent, ReactNode, SetStateAction } from "react";
 import {
   AlertCircle,
   ArrowDownUp,
   Banknote,
-  Camera,
   CheckCircle2,
   ChevronDown,
   Cloud,
@@ -37,35 +40,69 @@ import { alreadyRegisteredMessage, type LinkedIdentity, type OAuthProvider } fro
 import googleG from "./assets/google-g.svg";
 import facebookF from "./assets/facebook-f.svg";
 import type { AppLocation, AppRoute, AuthState, NavItem } from "./types";
-import { canAutoRecordNextCycle, createTransactionDraft, draftKinds, missingCounterpartyLabel, missingItemNameLabel, monthToPeriodRange, normalizeDraftForm, type DraftForm, type RecurrenceAmountMode, type RecurrenceChoice, type TransactionDraft } from "./appShell/drafts";
+import { canAutoRecordNextCycle, createTransactionDraft, draftKinds, monthToPeriodRange, normalizeDraftForm, withBlankNames, type DraftForm, type RecurrenceAmountMode, type RecurrenceChoice, type RepeatEvery, type TransactionDraft } from "./appShell/drafts";
+import { RepeatEveryOptions } from "./manualLedger/RepeatEveryOptions";
 import { applyResolvedTheme, readStoredTheme, resolveTheme, writeStoredTheme, type ThemeMode } from "./appShell/theme";
 import { t } from "./i18n";
 import { useI18n } from "./i18n/react";
-import { createLocalAccount, type LocalAccount } from "./manualLedger/accounts";
+import { accountsToOffer, createLocalAccount, type LocalAccount } from "./manualLedger/accounts";
 import { readDeleteAction, writeDeleteAction, type DeleteAction } from "./manualLedger/deletePolicy";
-import { negativeBalanceRejectionReason, readNegativeBalancePolicy, writeNegativeBalancePolicy, type NegativeBalancePolicy } from "./manualLedger/negativeBalance";
+import { belowZeroReason, negativeBalanceRejectionReason, readNegativeBalancePolicy, writeNegativeBalancePolicy, type NegativeBalancePolicy } from "./manualLedger/negativeBalance";
 import { calculateAccountBalances, formatAccountBalance } from "./manualLedger/balances";
-import { formatAmountString } from "./manualLedger/money";
+import { balanceMeaning } from "./manualLedger/balanceMeaning";
 import { calculateAccountReports, type AccountReport } from "./manualLedger/reports";
-import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecordBundle, updateOfficialRecord, voidOfficialRecord, type EditableRecordFields, type LocalAuditEvent, type LocalLedgerRecord, type UnresolvedExpenseConversion } from "./manualLedger/records";
-import { createMultiTableExportWithProgress, serializeCleanCsv, serializeCleanJson } from "./manualLedger/export";
-import { validateCsvBytes } from "./importExport/csv";
-import { mapImportHeaders, mapImportRow } from "./importExport/mapping";
-import { validateImportRows, type ImportRowValidation, type NormalizedImportRow } from "./importExport/rowValidation";
-import { categoryReviewSummary } from "./importExport/aliases";
+import { ledgerDateKey } from "./manualLedger/ledgerGroups";
+import { currencyMark, currencyPrecision, formatAmountString, isNonZeroMoney, isPositiveMoney } from "./manualLedger/money";
+import { RefundPicker } from "./manualLedger/RefundPicker";
+import { draftAsTransfer, otherSides, sameRepeat } from "./manualLedger/asTransfer";
+import { leftToRefund } from "./manualLedger/refunds";
+import { keepStorage } from "./pwa/install";
+import { FlowSummary, LedgerRecordList, VoidedRecords } from "./manualLedger/LedgerRecordList";
+import { SelectionBar, takesCategory } from "./manualLedger/SelectionBar";
+import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecordBundle, refundedIds, restoreOfficialRecord, updateOfficialRecord, voidOfficialRecord, type EditableRecordFields, type LocalAuditEvent, type LocalLedgerRecord, type UnresolvedExpenseConversion } from "./manualLedger/records";
+import { isOpeningBalance, kindLabel, recordDisplayName, recordMerchant, recordTitle } from "./manualLedger/recordDisplay";
+import { AccountEditor } from "./manualLedger/AccountEditor";
+import { isAccountUnused, recordsOfAccount, renameAccountInDrafts, renameAccountInRecords, type AccountPatch } from "./manualLedger/accountEdits";
+import { readPendingSteps, renamePendingAccount } from "./ai/pendingCapture";
+import { CategoryTile } from "./taxonomy/CategoryTile";
+import { BalanceCheck, type BalanceFix } from "./overview/BalanceCheck";
+import { searchRecords } from "./manualLedger/search";
+import { canRepeat, draftAgain, firstRepeatDate, isRepeating, nextRepeatDate, returnRepeat, withRepeatDate } from "./manualLedger/repeats";
+import { useRepeats, type Repeats } from "./manualLedger/useRepeats";
+import { suggestFromHistory, type HistorySuggestion } from "./manualLedger/historySuggestions";
+import { RepeatList, RepeatsDue } from "./overview/MonthlyRepeats";
+import { BackupReminder } from "./overview/BackupReminder";
+import { SpendingOverview } from "./overview/SpendingOverview";
+import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
+import { readList, writeList } from "./appShell/listStorage";
+import { usePersisted } from "./appShell/usePersisted";
+import { PrivacyPage } from "./appShell/PrivacyPage";
+import { ConfirmActionButton } from "./appShell/ConfirmActionButton";
+import { googleAddress, MailOffer } from "./gmail/MailOffer";
+import { StatementImport, type StatementImportProps } from "./statements/StatementImport";
+import type { EarlierStart } from "./manualLedger/accountStart";
+import { ImportExportPanel, type ImportEntry } from "./importExport/ImportExportPanel";
 import { toImportedTransactionDraft } from "./importExport/recordDraft";
-import { detectImportDuplicates, type ImportDuplicate } from "./importExport/duplicates";
+import { repeatFromRow } from "./importExport/repeatFields";
 import { createInitialFundingDraft } from "./onboarding/initialFunding";
 import { applyDefaultTaxonomy, type TaxonomyAliasSeed } from "./taxonomy/defaults";
-import { captureIntentLabel, captureIntents, type CaptureIntent } from "./captureMedia/intents";
+import { captureIntents, type CaptureIntent } from "./captureMedia/intents";
+import { AttachmentCapturePanel, MealCapturePanel, ReferencePhoto, ScanCapturePanel } from "./captureMedia/MediaPanels";
+import { deletePhotos, loadPhotos, storePhotos } from "./captureMedia/mediaStore";
 import { createMealEntry, type MealEntry } from "./captureMedia/meals";
-import { createTemporaryScan, discardTemporaryScan, expireTemporaryScans, retainTemporaryScan, type TemporaryScan } from "./captureMedia/media";
+import { createTemporaryScan, discardTemporaryScan, expireTemporaryScans, type TemporaryScan } from "./captureMedia/media";
 import { queueUploadFiles, uploadMediaFile, validateMediaBatch, type SignedUploadClient, type UploadQueueItem } from "./captureMedia/upload";
-import { createSupabasePersistenceClient, createSupabaseReferenceBootstrapClient, type RawSupabaseClient } from "./cloudPersistence/supabaseClient";
-import { enqueueRecordSync, retryCloudSyncItem, type CloudSyncQueueItem } from "./cloudPersistence/syncQueue";
-import { enqueueLocalChanges, mergeSyncedItems, mergeSyncedQueue, mergeSyncedScans, syncLocalChanges } from "./cloudPersistence/syncService";
+import { RestoreFromCloud } from "./cloudPersistence/RestoreFromCloud";
+import { ConflictChoice } from "./cloudPersistence/ConflictChoice";
+import { keepCloudVersion, keepDeviceVersion, readCloudVersion, type CloudVersion } from "./cloudPersistence/conflicts";
+import { useCloudRestore, type CloudRestore } from "./cloudPersistence/useCloudRestore";
+import { createSupabasePersistenceClient, createSupabaseReader, createSupabaseReferenceBootstrapClient, type RawSupabaseClient } from "./cloudPersistence/supabaseClient";
+import { enqueueRecordRemoval, enqueueRecordSync, nextCloudSyncIn, retryCloudSyncItem, type CloudSyncQueueItem } from "./cloudPersistence/syncQueue";
+import { enqueueLocalChanges, mergeSyncedItems, mergeSyncedQueue, mergeSyncedRecords, mergeSyncedScans, syncLocalChanges } from "./cloudPersistence/syncService";
 import { rebindLocalWorkspace } from "./cloudPersistence/workspaceHandoff";
+import { BudgetNote } from "./overview/BudgetNote";
 import { AiLedgerPanel, AiModeSwitch } from "./ai/AiLedgerPanel";
+import { captureHistory, defaultCaptureAccount, usualEntries } from "./ai/captureDefaults";
 import { readAiEntityPolicy, writeAiEntityPolicy, type AiEntityPolicy, type AiEntityPolicyOption } from "./ai/entityPolicy";
 import { buildPrefillForm, type NewEntityCarrier } from "./ai/parse";
 
@@ -82,14 +119,6 @@ type RouteDefinition = {
   route: Exclude<AppRoute, "not-found">;
 };
 
-type ImportReviewItem = ImportRowValidation & {
-  reviewId: string;
-  aliasReview: string | null;
-  duplicates: ImportDuplicate[];
-  status: "pending" | "confirmed" | "skipped" | "failed" | "kept-separate" | "linked" | "merged";
-};
-
-type PhotoInput = FileList | File[] | null;
 type QuickAccountField = "account" | "transferAccount" | "feeAccount";
 
 const routeDefinitions: RouteDefinition[] = [
@@ -110,15 +139,8 @@ function navItemFor(route: AppRoute): NavItem {
   return navItems.find((item) => item.route === route) ?? navItems[0];
 }
 
-function localDate(): string {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${month}-${day}`;
-}
-
 function localDateTime(): string {
-  return `${localDate()}T12:00`;
+  return `${localToday()}T12:00`;
 }
 
 function countLabel(count: number, label: string): string {
@@ -131,69 +153,31 @@ function timePrecisionLabel(precision: DraftForm["timePrecision"]): string {
   return t("common.period");
 }
 
+/** What the chosen expenses can still give back in one currency. */
+function refundableAmount(expenses: LocalLedgerRecord[], currency: string, records: LocalLedgerRecord[]): number {
+  return expenses.filter((expense) => expense.currency === currency).reduce((total, expense) => total + leftToRefund(expense, records), 0);
+}
+
+/** The refund form for one expense, filled in with everything the expense already says. */
+function refundDraftFor(expense: LocalLedgerRecord, records: LocalLedgerRecord[]): TransactionDraft {
+  const left = leftToRefund(expense, records);
+  return {
+    ...createEmptyDraftForm(),
+    id: `refund-${crypto.randomUUID()}`,
+    kind: "refund",
+    account: expense.accountName,
+    amount: left > 0 ? String(left) : "",
+    currency: expense.currency,
+    category: expense.category,
+    counterparty: recordMerchant(expense) || recordTitle(expense),
+    refundLinkedRecordId: expense.id,
+    refundLinkedRecordIds: [expense.id],
+  };
+}
+
 function selectedRefundIdsFor(form: DraftForm): string[] {
   if (form.refundLinkedRecordIds?.length) return form.refundLinkedRecordIds;
   return form.refundLinkedRecordId ? [form.refundLinkedRecordId] : [];
-}
-
-function missingExpenseFieldPatch(field: "counterparty" | "itemName", missing: boolean): Partial<DraftForm> {
-  if (field === "counterparty") {
-    return { counterpartyMissing: missing, counterparty: missing ? missingCounterpartyLabel : "" };
-  }
-  return { itemNameMissing: missing, itemName: missing ? missingItemNameLabel : "" };
-}
-
-function importStatus(kind: "confirmed" | "kept-separate" | "merged", imported: boolean): ImportReviewItem["status"] {
-  return imported ? kind : "failed";
-}
-
-function exportStageMessage(stage: "preparing" | "building" | "complete"): string {
-  if (stage === "complete") return t("export.zipComplete");
-  if (stage === "building") return t("export.zipBuilding");
-  return t("export.zipPreparing");
-}
-
-function duplicateCandidateName(duplicate: ImportDuplicate): string {
-  // "Row 3", the same string the review list already uses for a row number:
-  // this used to ask for a second key with the same meaning, which no
-  // dictionary defined.
-  return duplicate.candidateType === "existing-record"
-    ? duplicate.candidateId
-    : t("draft.rowNumber", { row: duplicate.candidateRowNumber ?? 0 });
-}
-
-function duplicateCandidateLabel(duplicate: ImportDuplicate): string {
-  return `${duplicateCandidateName(duplicate)}: ${duplicate.reason}`;
-}
-
-function downloadTextFile(content: string, fileName: string, mimeType: string): void {
-  const urlApi = window.URL;
-  if (!urlApi.createObjectURL) {
-    return;
-  }
-
-  const url = urlApi.createObjectURL(new Blob([content], { type: mimeType }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  urlApi.revokeObjectURL(url);
-}
-
-function downloadBinaryFile(content: Uint8Array, fileName: string, mimeType: string): void {
-  const urlApi = window.URL;
-  if (!urlApi.createObjectURL) {
-    return;
-  }
-
-  const bytes = new Uint8Array(content.byteLength);
-  bytes.set(content);
-  const url = urlApi.createObjectURL(new Blob([bytes.buffer], { type: mimeType }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  urlApi.revokeObjectURL(url);
 }
 
 let draftSequence = 0;
@@ -221,18 +205,12 @@ function draftId(): string {
   return `draft-${Date.now()}-${draftSequence}`;
 }
 
-function readStoredRecords(): LocalLedgerRecord[] {
-  try {
-    const stored = window.localStorage.getItem(recordsStorageKey);
-    if (!stored) {
-      return [];
-    }
+function writeJson(key: string, value: unknown): void {
+  window.localStorage.setItem(key, JSON.stringify(value));
+}
 
-    const parsed: unknown = JSON.parse(stored);
-    return Array.isArray(parsed) ? (parsed as LocalLedgerRecord[]) : [];
-  } catch {
-    return [];
-  }
+function readStoredRecords(): LocalLedgerRecord[] {
+  return readList(recordsStorageKey);
 }
 
 function readStoredAccounts(): LocalAccount[] {
@@ -326,14 +304,14 @@ function readStoredUploadQueue(): UploadQueueItem[] {
     const parsed: unknown = JSON.parse(stored);
     if (!Array.isArray(parsed)) return [];
     return (parsed as UploadQueueItem[])
-      // Legacy smoke runs stored only file metadata. There are no bytes to
-      // retry, so discard those orphaned local queue entries on read.
-      .filter((item) => item.status === "uploaded" || item.remoteMediaId || item.objectKey || item.bytesStatus === "available")
+      // Legacy smoke runs stored only file metadata, with no byte status at all.
+      // There is nothing to bring back for those, so drop them on read.
+      .filter((item) => item.status === "uploaded" || item.remoteMediaId || item.objectKey || item.bytesStatus !== undefined)
       .map((item) => ({
-      ...item,
-      // File bytes cannot survive a localStorage round-trip. Require a new
-      // selection instead of presenting an unrecoverable item as uploadable.
-      bytesStatus: item.status === "uploaded" ? "available" : "metadata-only",
+        ...item,
+        // The bytes live in the photo store, not here. An entry counts as
+        // metadata-only until its photo has been read back.
+        bytesStatus: item.status === "uploaded" ? "available" : "metadata-only",
       }));
   } catch {
     return [];
@@ -341,15 +319,7 @@ function readStoredUploadQueue(): UploadQueueItem[] {
 }
 
 function readStoredCloudSyncQueue(): CloudSyncQueueItem[] {
-  try {
-    const stored = window.localStorage.getItem(cloudSyncQueueStorageKey);
-    if (!stored) return [];
-
-    const parsed: unknown = JSON.parse(stored);
-    return Array.isArray(parsed) ? parsed as CloudSyncQueueItem[] : [];
-  } catch {
-    return [];
-  }
+  return readList(cloudSyncQueueStorageKey);
 }
 
 function readLocalDataOwner(): string {
@@ -389,17 +359,7 @@ function readStoredSources(): string[] {
 }
 
 function readStoredAuditEvents(): LocalAuditEvent[] {
-  try {
-    const stored = window.localStorage.getItem(auditEventsStorageKey);
-    if (!stored) {
-      return [];
-    }
-
-    const parsed: unknown = JSON.parse(stored);
-    return Array.isArray(parsed) ? (parsed as LocalAuditEvent[]) : [];
-  } catch {
-    return [];
-  }
+  return readList(auditEventsStorageKey);
 }
 
 const expenseCategories = [
@@ -410,6 +370,8 @@ const expenseCategories = [
   "早餐",
   "午餐",
   "晚餐",
+  "飲料",
+  "居家",
   "服飾",
   "學習",
   "醫藥",
@@ -419,13 +381,23 @@ const expenseCategories = [
   "禮物",
   "AI",
   "手續費",
+  // The safety net for an entry whose category nobody can tell. Without it a
+  // spoken expense had to be rejected or filed under something wrong.
+  "其他",
 ];
 
 const incomeCategories = ["零用錢", "薪資", "利息", "禮物", "報銷", "獎勵", "其他收入"];
 
+/** The user's own categories, with the ones that came in on records from elsewhere, so they can be chosen here too. */
+function withCategoriesOf(records: readonly LocalLedgerRecord[], own: string[]): string[] {
+  const known = new Set([...expenseCategories, ...incomeCategories, ...own].map((name) => name.toLocaleLowerCase()));
+  const added = [...new Set(records.map((record) => record.category.trim()))].filter((name) => name && !known.has(name.toLocaleLowerCase()));
+  return added.length > 0 ? [...own, ...added] : own;
+}
+
 function createEmptyDraftForm(): DraftForm {
   return {
-    date: localDate(), account: "", kind: "expense", category: "", counterparty: "", counterpartyMissing: false,
+    date: localToday(), account: "", kind: "expense", category: "", counterparty: "", counterpartyMissing: false,
     itemName: "", itemNameMissing: false, transferAccount: "", transferMode: "same-currency", amount: "", currency: "TWD",
     destinationAmount: "", destinationCurrency: "JPY", feeEnabled: false, feeAccount: "", feeAmount: "", feeCurrency: "TWD",
     feeCategory: "", refundReason: "", refundSubtype: "refund", refundLinkedRecordId: "", refundLinkedRecordIds: [], refundExcessHandling: "unclassified",
@@ -440,81 +412,24 @@ function draftDisplayName(draft: TransactionDraft): string {
   return draft.kind === "transfer" ? kindLabel(draft.kind) : draft.counterparty;
 }
 
-// Dialogue titles and aria labels use this, where a name is all the context the
-// user gets: a transfer spells out both accounts, and a record with no
-// counterparty of its own falls back to its translated kind. The kind used to
-// be interpolated raw, so an expense with nothing filled in was titled
-// "unresolved-expense" on screen.
-function recordDisplayName(record: LocalLedgerRecord): string {
-  return record.kind === "transfer" ? t("app.recordTransfer", { account: record.accountName, target: record.transferAccountName || t("common.destination") }) : record.counterparty || record.reason || kindLabel(record.kind);
-}
-
-// The row title leads with the purchased item (品項) when one exists; the
-// merchant/source stays visible as the second line of the name cell. A transfer
-// is titled by its kind, because its accounts are already the meta line below —
-// spelling them out in both places is the duplication the row was meant to lose.
-function recordTitle(record: LocalLedgerRecord): string {
-  if (record.itemName && !record.itemNameMissing) return record.itemName;
-  if (record.kind === "transfer") return kindLabel(record.kind);
-  return recordDisplayName(record);
-}
-
 // The row shows a compact MM/DD in its own narrow cell; the meta line keeps
 // the filterable dimensions (account · category) visible instead of spending
 // its space on a full date.
-function recordShortDate(record: LocalLedgerRecord): string {
-  const value = record.localDate || record.periodStart || record.periodEnd;
-  if (!value) return "—";
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  return match ? `${match[2]}/${match[3]}` : value;
-}
-
-// V1 recurrence has no frequency field: the next cycle is one month after the
-// record date, clamped to the last valid day of the target month when the day
-// does not exist there (accounting-rules.md: monthly recurrence on the 29th,
-// 30th, or 31st falls back to the last valid day).
-function addMonthsClamped(dateStr: string, months: number): string {
-  const [year, month, day] = dateStr.split("-").map(Number);
-  if (!year || !month || !day) return dateStr;
-  const target = new Date(Date.UTC(year, month - 1 + months, 1));
-  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
-  return `${target.getUTCFullYear()}-${String(target.getUTCMonth() + 1).padStart(2, "0")}-${String(Math.min(day, lastDay)).padStart(2, "0")}`;
-}
-
-function shortDateOf(value: string): string | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  return match ? `${match[2]}/${match[3]}` : null;
-}
-
-// The MM/DD of the next scheduled occurrence, matching the row's date style.
-function nextCycleShortDate(record: LocalLedgerRecord): string | null {
-  const base = record.localDate || record.periodStart;
-  return base ? shortDateOf(addMonthsClamped(base, 1)) : null;
-}
-
-function recordMetaLine(record: LocalLedgerRecord): string {
-  if (record.kind === "transfer") {
-    return t("app.metaTransfer", { account: record.accountName, target: record.transferAccountName || t("common.destination") });
-  }
-
-  if (record.kind === "fund-addition") {
-    return t("app.metaFundAddition", { account: record.accountName, reason: record.reason || t("common.initialFunding") });
-  }
-
-  return t("app.metaDefault", { account: record.accountName, category: record.category || record.reason || t("common.needCategory") });
-}
-
-// Opening balances (期初餘額) are the account's starting point, not a
-// transaction: they are excluded from the ledger history and surfaced on the
-// account report card instead. All account-setup flows create them through
-// createInitialFundingDraft without a source, so the counterparty is always
-// the hard-coded "Initial funds" marker.
-function isOpeningBalance(record: LocalLedgerRecord): boolean {
-  return record.kind === "fund-addition" && record.counterparty === "Initial funds";
+// When an entry comes back, or would if it started to: from the day in the form,
+// which may not be saved yet.
+function nextRepeatText(record: LocalLedgerRecord, localDate: string): string {
+  if (!localDate) return "";
+  const today = localToday();
+  const next = isRepeating(record)
+    ? nextRepeatDate(withRepeatDate({ ...record, localDate }, record, today), today)
+    : firstRepeatDate(localDate, today, undefined, record.repeatEvery);
+  return t("repeat.next", { date: friendlyDate(next, today) });
 }
 
 function syncTargetLabel(target: CloudSyncQueueItem["target"]): string {
   switch (target) {
+    case "account":
+      return t("field.account");
     case "record":
       return t("status.syncTargetRecord");
     case "draft":
@@ -523,6 +438,8 @@ function syncTargetLabel(target: CloudSyncQueueItem["target"]): string {
       return t("status.syncTargetMeal");
     case "media":
       return t("status.syncTargetMedia");
+    case "removal":
+      return t("status.syncTargetRemoval");
     default:
       return t("status.syncTargetScan");
   }
@@ -552,18 +469,6 @@ function draftReviewCopy(draftCount: number): string {
   }
 
   return t("draft.reviewDetail", { count: draftCount });
-}
-
-function formatAliasReviewMessage(items: Array<{ rowNumber: number; summary: string }>): string {
-  if (items.length === 0) return "";
-  const details = items.map((item) => `${t("draft.rowNumber", { row: item.rowNumber })}:${item.summary}`).join(" ");
-  return ` ${t("draft.aliasReview", { details })}`;
-}
-
-function formatDuplicateReviewMessage(rowNumbers: number[]): string {
-  if (rowNumbers.length === 0) return "";
-  const details = rowNumbers.map((rowNumber) => t("draft.rowNumber", { row: rowNumber })).join("、");
-  return ` ${t("draft.duplicateReview", { details })}`;
 }
 
 function counterpartyLabelForKind(kind: DraftForm["kind"]): string {
@@ -616,6 +521,8 @@ type AccountPageProps = Readonly<{
   onLinkIdentity: (provider: OAuthProvider) => Promise<void>;
   onUnlinkIdentity: (identity: LinkedIdentity) => Promise<void>;
   onClaimLocalWorkspace: () => void;
+  cloudRestore: CloudRestore;
+  onFindStatements: () => void;
   onSignOut: () => Promise<void>;
 }>;
 
@@ -852,9 +759,10 @@ function Brand({ caption, large = false }: Readonly<{ caption: string; large?: b
   );
 }
 
-function BottomNav({ route, reviewCount, navigate }: Readonly<{
+function BottomNav({ route, waiting, navigate }: Readonly<{
   route: AppRoute;
-  reviewCount: number;
+  /** What waits for the user on a page, shown on the button that leads there. */
+  waiting: Partial<Record<AppRoute, number>>;
   navigate: (item: NavItem) => void;
 }>) {
   const { t: translate } = useI18n();
@@ -867,6 +775,7 @@ function BottomNav({ route, reviewCount, navigate }: Readonly<{
         // center 新增 button is the raised FAB (ADR 0006), drawn larger and
         // heavier than the flat items beside it.
         const isCreate = item.route === "capture";
+        const waitingCount = waiting[item.route] ?? 0;
         return (
           <button
             className={`nav-item nav-item-${item.route} ${route === item.route ? "active" : ""} ${isCreate ? "nav-create" : ""}`}
@@ -879,10 +788,10 @@ function BottomNav({ route, reviewCount, navigate }: Readonly<{
               <Icon size={isCreate ? 26 : 24} strokeWidth={isCreate ? 2.5 : 2} />
             </span>
             <span className="nav-caption">{translate(item.labelKey)}</span>
-            {item.route === "ledger" && reviewCount > 0 ? (
+            {waitingCount > 0 ? (
               <>
-                <span className="nav-badge" aria-hidden="true">{reviewCount}</span>
-                <span className="visually-hidden">, {translate("nav.reviewCount", { count: reviewCount })}</span>
+                <span className="nav-badge" aria-hidden="true">{waitingCount}</span>
+                <span className="visually-hidden">, {translate("nav.reviewCount", { count: waitingCount })}</span>
               </>
             ) : null}
           </button>
@@ -904,7 +813,6 @@ function WorkspaceHeader({ route, statusItems, headerAction }: Readonly<{
     <section className="page-header" aria-labelledby="page-title">
       <header className="topbar">
         <div className="topbar-title">
-          <p className="eyebrow">{t("nav.brandCaption")}</p>
           <h1 id="page-title">{routeTitle(route)}</h1>
         </div>
         {headerAction ?? <StatusStrip items={statusItems} compact />}
@@ -947,6 +855,8 @@ function routeFromLocation(): AppLocation {
 }
 
 export function App() {
+  // Read before the app is used, so neither signing in nor setting up comes first.
+  if (window.location.pathname.replace(/\/$/u, "") === "/privacy") return <PrivacyPage />;
   return (
     <AuthProvider>
       <AuthenticatedApp />
@@ -992,7 +902,10 @@ function AuthenticatedApp() {
   const mediaUploadsInFlightRef = useRef(new Set<string>());
   const uploadQueueRef = useRef(uploadQueue);
   uploadQueueRef.current = uploadQueue;
-  const [persistenceWarning, setPersistenceWarning] = useState(false);
+  // What the device would not take the last time it was written.
+  const [unsaved, setUnsaved] = useState<readonly string[]>([]);
+  const [ownerUnsaved, setOwnerUnsaved] = useState(false);
+  const persistenceWarning = ownerUnsaved || unsaved.length > 0;
   const [aiEntityPolicy, setAiEntityPolicy] = useState<AiEntityPolicy>(readAiEntityPolicy);
   const [deleteAction, setDeleteAction] = useState<DeleteAction>(readDeleteAction);
   const [negativeBalancePolicy, setNegativeBalancePolicy] = useState<NegativeBalancePolicy>(readNegativeBalancePolicy);
@@ -1002,24 +915,20 @@ function AuthenticatedApp() {
   // Which capture mode the 新增 header switch shows; shared with the panel.
   // Defaults to 整段口說 (mode A): like modern voice apps (Voinance/念帳),
   // users want to speak one sentence and let AI extract all fields into a review card.
-  const [voiceCaptureMode, setVoiceCaptureMode] = useState<"a" | "b">("a");
+  // An entry left half answered in 逐欄口說 opens there again.
+  const [voiceCaptureMode, setVoiceCaptureMode] = useState<"a" | "b">(() => readPendingSteps().step > 0 ? "b" : "a");
   const [records, setRecords] = useState<LocalLedgerRecord[]>(readStoredRecords);
   const [auditEvents, setAuditEvents] = useState<LocalAuditEvent[]>(readStoredAuditEvents);
   const [cloudSyncQueue, setCloudSyncQueue] = useState<CloudSyncQueueItem[]>(readStoredCloudSyncQueue);
   const [localDataOwner, setLocalDataOwner] = useState(readLocalDataOwner);
   const cloudSyncInFlight = useRef(false);
+  const [cloudSyncTurn, setCloudSyncTurn] = useState(0);
   const route = location.route;
   const draftCount = drafts.length;
-  const reviewCount = draftCount + scans.filter((scan) => scan.state === "temporary" || scan.state === "retained").length;
+  const waitingScanCount = scans.filter((scan) => scan.state === "temporary" || scan.state === "retained").length;
   const recordCount = records.length;
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(draftsStorageKey, JSON.stringify(drafts));
-    } catch {
-      setPersistenceWarning(true);
-    }
-  }, [drafts]);
+  usePersisted(draftsStorageKey, drafts, writeJson, setUnsaved, readStoredDrafts, setDrafts);
 
   useEffect(() => {
     writeAiEntityPolicy(aiEntityPolicy);
@@ -1041,30 +950,25 @@ function AuthenticatedApp() {
     }
   }, [customCategories]);
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(accountsStorageKey, JSON.stringify(accounts));
-      window.localStorage.setItem(recordsStorageKey, JSON.stringify(records));
-      window.localStorage.setItem(auditEventsStorageKey, JSON.stringify(auditEvents));
-      window.localStorage.setItem(onboardingStorageKey, String(onboardingCompleted));
-      window.localStorage.setItem(mealsStorageKey, JSON.stringify(meals));
-      window.localStorage.setItem(scansStorageKey, JSON.stringify(scans));
-      window.localStorage.setItem(uploadQueueStorageKey, JSON.stringify(uploadQueue));
-      window.localStorage.setItem(cloudSyncQueueStorageKey, JSON.stringify(cloudSyncQueue));
-    } catch {
-      setPersistenceWarning(true);
-    }
-  }, [accounts, auditEvents, cloudSyncQueue, meals, onboardingCompleted, records, scans, uploadQueue]);
-
+  usePersisted(recordsStorageKey, records, writeList, setUnsaved, readStoredRecords, setRecords);
+  usePersisted(accountsStorageKey, accounts, writeJson, setUnsaved, readStoredAccounts, setAccounts);
+  usePersisted(auditEventsStorageKey, auditEvents, writeList, setUnsaved, readStoredAuditEvents, setAuditEvents);
+  usePersisted(onboardingStorageKey, onboardingCompleted, writeJson, setUnsaved, readOnboardingCompleted, setOnboardingCompleted);
+  usePersisted(mealsStorageKey, meals, writeJson, setUnsaved, readStoredMeals, setMeals);
+  usePersisted(scansStorageKey, scans, writeJson, setUnsaved, readStoredScans, setScans);
+  usePersisted(uploadQueueStorageKey, uploadQueue, writeJson, setUnsaved, readStoredUploadQueue, setUploadQueue);
+  usePersisted(cloudSyncQueueStorageKey, cloudSyncQueue, writeList, setUnsaved, readStoredCloudSyncQueue, setCloudSyncQueue);
   useEffect(() => {
     const hasLocalData = accounts.length > 0 || records.length > 0 || drafts.length > 0 || meals.length > 0 || scans.length > 0 || uploadQueue.length > 0;
     const localWorkspace = authState !== "signed-in";
     const ownerForEmptyWorkspace = localWorkspace ? "local-user" : userId;
-    if (!localDataOwner && (hasLocalData ? localWorkspace : Boolean(ownerForEmptyWorkspace))) {
+    // Nothing was recorded before signing in, so there is nothing to ask about.
+    const unusedLocalWorkspace = localDataOwner === "local-user" && !localWorkspace && !hasLocalData;
+    if ((!localDataOwner || unusedLocalWorkspace) && (hasLocalData ? localWorkspace : Boolean(ownerForEmptyWorkspace))) {
       try {
         window.localStorage.setItem(localDataOwnerStorageKey, ownerForEmptyWorkspace);
       } catch {
-        setPersistenceWarning(true);
+        setOwnerUnsaved(true);
       }
       setLocalDataOwner(ownerForEmptyWorkspace);
     }
@@ -1119,55 +1023,59 @@ function AuthenticatedApp() {
       });
   }, [authState, cloudDataOwnerMatches, isOnline, userId]);
 
+  const showMediaPreviews = useCallback((files: ReadonlyMap<string, File>) => {
+    const createObjectUrl = window.URL.createObjectURL?.bind(window.URL);
+    if (!createObjectUrl || files.size === 0) return;
+    const previews = new Map([...files].map(([id, file]) => [id, createObjectUrl(file)]));
+    previews.forEach((url, id) => mediaPreviewUrlsRef.current.set(id, url));
+    setMediaPreviewUrls((current) => ({ ...current, ...Object.fromEntries(previews) }));
+  }, []);
+
   const queueUploads = (items: UploadQueueItem[], files: File[] = []) => {
-    const replacementKeys = new Set(items.map((item) => `${item.kind}:${item.name}`));
+    // Picking the original again replaces an entry whose photo was lost. A photo
+    // that is still here stays: phones name every camera shot image.jpg.
     const replacementNames = new Set(items.map((item) => item.name));
-    const replacedIds = uploadQueue.filter((item) => (
-      item.status !== "uploaded"
-        && (item.bytesStatus === "metadata-only"
-          ? replacementNames.has(item.name)
-          : replacementKeys.has(`${item.kind}:${item.name}`))
-    )).map((item) => item.id);
+    const replaced = (item: UploadQueueItem) => item.status !== "uploaded" && item.bytesStatus === "metadata-only" && replacementNames.has(item.name);
+    const replacedIds = uploadQueue.filter(replaced).map((item) => item.id);
     clearMediaPreviews(replacedIds);
+    deletePhotos(replacedIds).catch(() => undefined);
     replacedIds.forEach((id) => {
       pendingMediaFilesRef.current.delete(id);
       mediaUploadsInFlightRef.current.delete(id);
     });
 
-    const createObjectUrl = window.URL.createObjectURL?.bind(window.URL);
-    items.forEach((item, index) => {
-      const file = files[index];
-      if (file) pendingMediaFilesRef.current.set(item.id, file);
-    });
-    if (createObjectUrl) {
-      const nextPreviews: Record<string, string> = {};
-      items.forEach((item, index) => {
-        const file = files[index];
-        if (!file) return;
-        const url = createObjectUrl(file);
-        mediaPreviewUrlsRef.current.set(item.id, url);
-        nextPreviews[item.id] = url;
-      });
-      if (Object.keys(nextPreviews).length > 0) {
-        setMediaPreviewUrls((current) => ({ ...current, ...nextPreviews }));
-      }
-    }
+    const chosen = new Map(items.flatMap((item, index) => files[index] ? [[item.id, files[index]] as const] : []));
+    chosen.forEach((file, id) => pendingMediaFilesRef.current.set(id, file));
+    showMediaPreviews(chosen);
+    storePhotos([...chosen].map(([id, file]) => ({ id, file }))).catch(() => undefined);
 
-    setUploadQueue((current) => [
-      ...current.filter((item) => (
-        item.status === "uploaded"
-          || (item.bytesStatus === "metadata-only"
-            ? !replacementNames.has(item.name)
-            : !replacementKeys.has(`${item.kind}:${item.name}`))
-      )),
-      ...items,
-    ]);
+    setUploadQueue((current) => [...current.filter((item) => !replaced(item)), ...items]);
     uploadPendingFiles(items);
   };
 
   useEffect(() => {
     uploadPendingFiles(uploadQueueRef.current);
   }, [uploadPendingFiles]);
+
+  // Photos taken on an earlier visit come back from the photo store.
+  const uploadPendingFilesRef = useRef(uploadPendingFiles);
+  uploadPendingFilesRef.current = uploadPendingFiles;
+  useEffect(() => {
+    let open = true;
+    const ids = new Set(uploadQueueRef.current.map((item) => item.id));
+    loadPhotos(ids).then((files) => {
+      if (!open || files.size === 0) return;
+      const waiting = uploadQueueRef.current.filter((item) => files.has(item.id) && item.status !== "uploaded");
+      waiting.forEach((item) => {
+        const file = files.get(item.id);
+        if (file) pendingMediaFilesRef.current.set(item.id, file);
+      });
+      showMediaPreviews(files);
+      setUploadQueue((current) => current.map((item) => files.has(item.id) ? { ...item, bytesStatus: "available" } : item));
+      uploadPendingFilesRef.current(waiting);
+    }).catch(() => undefined);
+    return () => { open = false; };
+  }, [showMediaPreviews]);
 
   const clearUploads = useCallback((ids: string[]) => {
     const idsToClear = new Set(ids);
@@ -1177,6 +1085,7 @@ function AuthenticatedApp() {
       pendingMediaFilesRef.current.delete(id);
       mediaUploadsInFlightRef.current.delete(id);
     });
+    deletePhotos(idsToClear).catch(() => undefined);
     setUploadQueue((current) => current.filter((item) => !idsToClear.has(item.id)));
     setCloudSyncQueue((current) => current.filter((item) => item.target !== "media" || !idsToClear.has(item.targetId)));
   }, [clearMediaPreviews]);
@@ -1213,7 +1122,7 @@ function AuthenticatedApp() {
     try {
       window.localStorage.setItem(localDataOwnerStorageKey, userId);
     } catch {
-      setPersistenceWarning(true);
+      setOwnerUnsaved(true);
       return;
     }
     setRecords(rebound.records);
@@ -1244,7 +1153,12 @@ function AuthenticatedApp() {
       return;
     }
 
-    if (cloudSyncQueue.every((item) => item.state === "synced")) return;
+    const wait = nextCloudSyncIn(cloudSyncQueue, new Date().toISOString());
+    if (wait === null) return;
+    if (wait > 0) {
+      const timer = window.setTimeout(() => setCloudSyncTurn((turn) => turn + 1), wait);
+      return () => window.clearTimeout(timer);
+    }
 
     cloudSyncInFlight.current = true;
     const rawClient = supabase as unknown as RawSupabaseClient;
@@ -1277,18 +1191,40 @@ function AuthenticatedApp() {
       queue: queueSnapshot,
       now,
     }).then((result) => {
-      setRecords(result.records);
-      setMeals(result.meals);
+      setRecords((current) => mergeSyncedRecords(current, result.records));
+      setMeals((current) => mergeSyncedItems(current, result.meals));
       setUploadQueue((current) => mergeSyncedItems(current, result.media));
       setScans((current) => mergeSyncedScans(current, result.scans));
       setCloudSyncQueue((current) => mergeSyncedQueue(current, result.queue, queueSnapshot));
     }).catch((error: unknown) => {
-      const message = error instanceof Error ? error.message : "雲端同步失敗。";
-      setCloudSyncQueue((current) => markCloudSyncRetryable(current, message));
+      console.error(error);
+      setCloudSyncQueue((current) => markCloudSyncRetryable(current, t("cloud.unreachable")));
     }).finally(() => {
       cloudSyncInFlight.current = false;
+      // Whatever was queued while this ran found the way taken.
+      setCloudSyncTurn((turn) => turn + 1);
     });
-  }, [accounts, authState, cloudDataOwnerMatches, cloudSyncQueue, drafts, isOnline, meals, records, scans, uploadQueue, userId]);
+    return undefined;
+  }, [accounts, authState, cloudDataOwnerMatches, cloudSyncQueue, cloudSyncTurn, drafts, isOnline, meals, records, scans, uploadQueue, userId]);
+
+  const cloudReader = useMemo(
+    () => supabase && isSupabaseConfigured && authState === "signed-in" && userId && userId !== "local-user" && cloudDataOwnerMatches && isOnline
+      ? createSupabaseReader(supabase as unknown as RawSupabaseClient)
+      : null,
+    [authState, cloudDataOwnerMatches, isOnline, userId],
+  );
+  const cloudRestore = useCloudRestore({
+    reader: cloudReader,
+    userId,
+    accounts,
+    records,
+    removedIds: cloudSyncQueue.filter((item) => item.target === "removal").map((item) => item.targetId),
+    onRestored: (missing) => {
+      setAccounts((current) => [...current, ...missing.accounts]);
+      setRecords((current) => [...current, ...missing.records]);
+      setCustomCategories((current) => withCategoriesOf(missing.records, current));
+    },
+  });
 
   useEffect(() => {
     const handlePopState = () => setLocation(routeFromLocation());
@@ -1318,6 +1254,43 @@ function AuthenticatedApp() {
     ));
   };
 
+  const keepVersion = (record: LocalLedgerRecord, side: "device" | "cloud", cloud: CloudVersion) => {
+    const now = new Date().toISOString();
+    if (side === "device") {
+      const kept = keepDeviceVersion(record, cloud.record, now);
+      setRecords((current) => current.map((item) => item.id === record.id ? kept.record : item));
+      setAuditEvents((current) => [...current, kept.auditEvent]);
+      queueRecordBundle([kept.record]);
+      return;
+    }
+    setAccounts((current) => [...current, ...cloud.accounts.filter((account) => current.every((item) => item.id !== account.id))]);
+    setRecords((current) => current.map((item) => item.id === record.id ? keepCloudVersion(record, cloud.record) : item));
+    // What is here is what the cloud has, so nothing is left to send.
+    setCloudSyncQueue((current) => current.filter((item) => item.target !== "record" || item.targetId !== record.id));
+  };
+
+  const repeats = useRepeats({
+    records,
+    setRecords,
+    accounts,
+    userId: authState === "signed-in" && cloudDataOwnerMatches && userId !== "local-user" ? userId : "local-user",
+    negativeBalancePolicy,
+    onWritten: (created, events) => {
+      setAuditEvents((current) => [...current, ...events]);
+      queueRecordBundle(created);
+    },
+  });
+
+  const hasRecords = records.length > 0;
+  useEffect(() => {
+    if (hasRecords) keepStorage();
+  }, [hasRecords]);
+
+  const openLedger = (filter?: LedgerPreset) => {
+    navigate(navItemFor("ledger"));
+    if (filter) setLedgerFilter(filter);
+  };
+
   const { t } = useI18n();
   const statusItems = useMemo(() => buildStatusItems({
     authState,
@@ -1334,7 +1307,14 @@ function AuthenticatedApp() {
     recordCount,
   }), [authState, cloudDataOwnerMatches, cloudSyncQueue, draftCount, isOnline, persistenceWarning, recordCount, t, uploadQueue, userId]);
 
+  const usual = useMemo(() => usualCategories(records, localToday()), [records]);
+
+  // What 明細 opens filtered to when it is reached from a figure on 概覽.
+  const [ledgerFilter, setLedgerFilter] = useState<LedgerPreset | null>(null);
   const navigate = (item: NavItem) => {
+    setLedgerFilter(null);
+    // Leaving the form leaves the draft it was opened for; it stays in the queue.
+    setDraftToEdit(null);
     window.history.pushState(null, "", item.path);
     setLocation({ route: item.route, params: {} });
   };
@@ -1382,10 +1362,11 @@ function AuthenticatedApp() {
   }
 
   return (
+    <UsualCategories.Provider value={usual}>
     <main className="app-shell">
       <BottomNav
         route={route}
-        reviewCount={reviewCount}
+        waiting={{ ledger: draftCount, zone: waitingScanCount }}
         navigate={navigate}
       />
 
@@ -1418,6 +1399,7 @@ function AuthenticatedApp() {
           setAuditEvents,
           setCloudSyncQueue,
           queueRecordBundle,
+          repeats,
           cloudSyncIssues: cloudSyncQueue.filter((item) => item.state === "retryable-error" || item.state === "failed" || item.state === "conflict"),
           onRetryCloudSyncItem: (id) => setCloudSyncQueue((current) => retryCloudSyncItem(current, id, new Date().toISOString())),
           accounts,
@@ -1433,6 +1415,8 @@ function AuthenticatedApp() {
           themeMode,
           onThemeModeChange: setThemeMode,
           navigate,
+          ledgerFilter,
+          onOpenLedger: openLedger,
           onReopenOnboarding: () => setOnboardingOpen(true),
           onSignIn: signIn,
           onSignUp: signUp,
@@ -1444,8 +1428,18 @@ function AuthenticatedApp() {
           onLinkIdentity: linkIdentity,
           onUnlinkIdentity: unlinkIdentity,
           onClaimLocalWorkspace: claimLocalWorkspace,
+          cloudRestore,
+          readCloudVersion: (record) => cloudReader ? readCloudVersion(cloudReader, record, { accounts, records }, userId) : Promise.resolve(null),
+          onKeepVersion: keepVersion,
           onSignOut: signOut,
+          meals,
           onSaveMeal: (meal) => setMeals((current) => [...current, meal]),
+          onDeleteMeal: (meal) => {
+            setMeals((current) => current.filter((item) => item.id !== meal.id));
+            setCloudSyncQueue((current) => current.filter((item) => item.target !== "meal" || item.targetId !== meal.id));
+            const ids = new Set(meal.mediaAssetIds);
+            clearUploads(uploadQueue.filter((item) => ids.has(item.id) && item.status !== "uploaded").map((item) => item.id));
+          },
           scans,
           onSaveScans: (nextScans) => setScans((current) => [...current, ...nextScans]),
           onUpdateScan: (scan) => setScans((current) => current.map((item) => item.id === scan.id ? scan : item)),
@@ -1458,6 +1452,7 @@ function AuthenticatedApp() {
         })}
       </section>
     </main>
+    </UsualCategories.Provider>
   );
 }
 
@@ -1473,7 +1468,7 @@ function OnboardingPage({ onComplete, onAddAccount, onApplyDefaultTaxonomy, onSa
   const [allowNegativeBalance, setAllowNegativeBalance] = useState(true);
   const [balanceMode, setBalanceMode] = useState<"zero" | "current">("zero");
   const [balance, setBalance] = useState("");
-  const [balanceDate, setBalanceDate] = useState(localDate());
+  const [balanceDate, setBalanceDate] = useState(localToday());
   const [error, setError] = useState("");
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -1620,6 +1615,8 @@ function OnboardingActions({ onComplete }: Readonly<{ onComplete: () => void }>)
 }
 
 type RouteRenderContext = {
+  ledgerFilter: LedgerPreset | null;
+  onOpenLedger: (filter?: LedgerPreset) => void;
   route: AppRoute;
   authState: AuthState;
   userId: string;
@@ -1636,6 +1633,7 @@ type RouteRenderContext = {
   setAuditEvents: Dispatch<SetStateAction<LocalAuditEvent[]>>;
   setCloudSyncQueue: Dispatch<SetStateAction<CloudSyncQueueItem[]>>;
   queueRecordBundle: (records: LocalLedgerRecord[]) => void;
+  repeats: Repeats;
   cloudSyncIssues: CloudSyncQueueItem[];
   onRetryCloudSyncItem: (id: string) => void;
   accounts: LocalAccount[];
@@ -1661,9 +1659,14 @@ type RouteRenderContext = {
   identities: LinkedIdentity[];
   onLinkIdentity: (provider: OAuthProvider) => Promise<void>;
   onUnlinkIdentity: (identity: LinkedIdentity) => Promise<void>;
+  cloudRestore: CloudRestore;
+  readCloudVersion: (record: LocalLedgerRecord) => Promise<CloudVersion | null>;
+  onKeepVersion: (record: LocalLedgerRecord, side: "device" | "cloud", cloud: CloudVersion) => void;
   onClaimLocalWorkspace: () => void;
   onSignOut: () => Promise<void>;
+  meals: MealEntry[];
   onSaveMeal: (meal: MealEntry) => void;
+  onDeleteMeal: (meal: MealEntry) => void;
   scans: TemporaryScan[];
   onSaveScans: (scans: TemporaryScan[]) => void;
   onUpdateScan: (scan: TemporaryScan) => void;
@@ -1676,6 +1679,8 @@ type RouteRenderContext = {
 };
 
 function renderRoute({
+  ledgerFilter,
+  onOpenLedger,
   route,
   authState,
   userId,
@@ -1692,6 +1697,7 @@ function renderRoute({
   setAuditEvents,
   setCloudSyncQueue,
   queueRecordBundle,
+  repeats,
   cloudSyncIssues,
   onRetryCloudSyncItem,
   accounts,
@@ -1718,8 +1724,13 @@ function renderRoute({
   onLinkIdentity,
   onUnlinkIdentity,
   onClaimLocalWorkspace,
+  cloudRestore,
+  readCloudVersion,
+  onKeepVersion,
   onSignOut,
+  meals,
   onSaveMeal,
+  onDeleteMeal,
   scans,
   onSaveScans,
   onUpdateScan,
@@ -1733,6 +1744,8 @@ function renderRoute({
   const draftCount = drafts.length;
   const recordCount = records.length;
   const recordOwner = authState === "signed-in" && cloudDataOwnerMatches && userId !== "local-user" ? userId : "local-user";
+  // Signed in, an entry can be on its way to the cloud while it is deleted here.
+  const mayBeSending = recordOwner !== "local-user";
 
   // A draft that is discarded or confirmed into a record no longer exists
   // locally, so its cloud-sync entry has nothing left to sync. Drop it right
@@ -1767,19 +1780,208 @@ function renderRoute({
       }
     }
 
-    setRecords((current) => appendIdempotentRecords(current, bundle));
+    const today = localToday();
+    setRecords((current) => appendIdempotentRecords(current, { ...bundle, records: bundle.records.map((record) => record.linkedRecordId ? record : withRepeatDate(record, null, today)) }));
     setAuditEvents((current) => [...current, ...bundle.auditEvents]);
     queueRecordBundle(bundle.records);
     return null;
   };
 
+  // A file is one action: the balance rule looks at where it ends, not at every
+  // row on the way, and a refusal leaves the ledger as it was.
+  const importEntries = (entries: ImportEntry[]): { imported: string[]; reason: string | null } => {
+    const createdAt = new Date().toISOString();
+    const today = localToday();
+    const bundles = entries.flatMap(({ importId, sourceId, row }) => {
+      const draft = toImportedTransactionDraft(row, importId);
+      const bundle = draft && createOfficialRecordBundle(draft, accounts, {
+        userId: recordOwner,
+        recordId: `record-${importId}`,
+        idempotencyKey: `import:${importId}`,
+        createdAt,
+        feeRecordId: `record-${importId}-fee`,
+      });
+      if (!bundle) return [];
+      const [record, ...rest] = bundle.records;
+      const imported = { ...record, ...repeatFromRow(row, record, records, today), ...(sourceId ? { importedFromId: sourceId } : {}) };
+      return [{ importId, bundle: { ...bundle, records: [imported, ...rest] } }];
+    });
+    const added = bundles.flatMap(({ bundle }) => bundle.records);
+    const reason = negativeBalancePolicy === "reject" ? belowZeroReason(accounts, records, [...records, ...added]) : null;
+    if (reason) return { imported: [], reason };
+
+    setRecords((current) => [...current, ...added]);
+    setCustomCategories((current) => withCategoriesOf(added, current));
+    setAuditEvents((current) => [...current, ...bundles.flatMap(({ bundle }) => bundle.auditEvents)]);
+    queueRecordBundle(added);
+    return { imported: bundles.map(({ importId }) => importId), reason: null };
+  };
+
+  // Taking back an import removes what it wrote. A record the cloud already has
+  // is voided instead, so both sides agree that it no longer counts.
+  const undoImport = (importIds: string[], moved: readonly EarlierStart[] = []) => {
+    const ids = new Set(importIds.flatMap((id) => [`record-${id}`, `record-${id}-fee`]));
+    const now = new Date().toISOString();
+    const voidedResults = records
+      .filter((record) => ids.has(record.id) && record.status !== "local-only" && record.recordState !== "voided")
+      .map((record) => voidOfficialRecord(record, now));
+    const voided = new Map(voidedResults.map((result) => [result.record.id, result.record]));
+    const startResults = moved.flatMap(({ recordId, from }) => records.filter(({ id }) => id === recordId).map((record) => updateOfficialRecord(record, from, now)));
+    const changed = new Map([...voided, ...startResults.map((result) => [result.record.id, result.record] as const)]);
+    const removed = (id: string) => ids.has(id) && !voided.has(id);
+    setRecords((current) => current.filter((record) => !removed(record.id)).map((record) => changed.get(record.id) ?? record));
+    setAuditEvents((current) => [...current.filter((event) => !removed(event.targetId)), ...[...voidedResults, ...startResults].map((result) => result.auditEvent)]);
+    setCloudSyncQueue((current) => enqueueRecordRemoval(current, records.filter(({ id }) => removed(id)), now, mayBeSending));
+  };
+
+  // Gives each named record its new category; a voided one keeps what it had.
+  const setCategories = (categories: ReadonlyMap<string, string>) => {
+    const now = new Date().toISOString();
+    const results = records.flatMap((record) => {
+      const category = categories.get(record.id);
+      return category === undefined || record.recordState === "voided" ? [] : [updateOfficialRecord(record, { category }, now)];
+    });
+    const changed = new Map(results.map((result) => [result.record.id, result.record]));
+    setRecords((current) => current.map((item) => changed.get(item.id) ?? item));
+    setAuditEvents((current) => [...current, ...results.map((result) => result.auditEvent)]);
+  };
+
+  // Changes an entry of the ledger, unless the rule on balances forbids it.
+  const updateRecord = (id: string, patch: Parameters<typeof updateOfficialRecord>[1]): string | null => {
+    const record = records.find((item) => item.id === id);
+    if (!record || record.recordState === "voided") {
+      return null;
+    }
+
+    if (patch.amount !== undefined && !(record.kind === "adjustment" ? isNonZeroMoney : isPositiveMoney)(patch.amount, record.currency)) {
+      return t("ledger.amountNotCounted", { currency: currencyMark(record.currency), precision: currencyPrecision(record.currency) });
+    }
+
+    const now = new Date().toISOString();
+    // A transfer's fee is its own record, written on the same day; it
+    // moves with the transfer it belongs to.
+    const changed = updateOfficialRecord(record, patch, now);
+    const results = [
+      { ...changed, record: withRepeatDate(changed.record, record, localToday()) },
+      ...(patch.localDate && patch.localDate !== record.localDate
+        ? records
+          .filter((item) => item.linkedRecordId === id && item.recordState !== "voided" && item.localDate === record.localDate)
+          .map((item) => updateOfficialRecord(item, { localDate: patch.localDate }, now))
+        : []),
+    ];
+    const updated = new Map(results.map((result) => [result.record.id, result.record]));
+    const applied = (current: LocalLedgerRecord[]) => current.map((item) => updated.get(item.id) ?? item);
+    const reason = negativeBalancePolicy === "reject" ? belowZeroReason(accounts, records, applied(records)) : null;
+    if (reason) return reason;
+    setRecords(applied);
+    setAuditEvents((current) => [...current, ...results.map((result) => result.auditEvent)]);
+    return null;
+  };
+
+  // What a sentence such as 剛剛那筆改成晚餐 asks for, once the user agreed.
+  const fixRecord = (id: string, to: Fix): string | null => {
+    if ("date" in to) return updateRecord(id, { localDate: to.date });
+    if (!("account" in to)) return updateRecord(id, to);
+    const record = records.find((item) => item.id === id);
+    const account = accounts.find(({ name, currency }) => name === to.account && currency === record?.currency);
+    return account ? updateRecord(id, { accountId: account.id, accountName: account.name }) : t("command.otherCurrency");
+  };
+
+  // Voids or removes a record, whichever the user chose in Settings (ADR 0007).
+  const deleteRecord = (id: string, repeatStays = false) => {
+    const passOn = (current: LocalLedgerRecord[]) => repeatStays ? current : returnRepeat(current, id);
+    const record = records.find((item) => item.id === id);
+    if (!record || record.recordState === "voided") {
+      return;
+    }
+
+    if (deleteAction === "hard-delete") {
+      // 真正刪除 removes the record and its bundle children (ADR 0007).
+      const deleted = records.filter((item) => item.id === id || item.linkedRecordId === id);
+      const deletedIds = new Set(deleted.map((item) => item.id));
+      setRecords((current) => passOn(current).filter((item) => !deletedIds.has(item.id)));
+      setAuditEvents((current) => current.filter((event) => !deletedIds.has(event.targetId)));
+      setCloudSyncQueue((current) => enqueueRecordRemoval(current, deleted, new Date().toISOString(), mayBeSending));
+      return;
+    }
+
+    // A transfer's fee was written with the transfer and goes with it, so the
+    // balance does not keep paying a fee for something that never happened.
+    const bundle = records.filter((item) => item.id === id || (item.linkedRecordId === id && item.recordState !== "voided"));
+    const now = new Date().toISOString();
+    const results = bundle.map((item) => voidOfficialRecord(item, now));
+    const voided = new Map(results.map((result) => [result.record.id, result.record]));
+    setRecords((current) => passOn(current).map((item) => {
+      const gone = voided.get(item.id);
+      // A repeat that went back to the month before must not return with this one.
+      return gone ? { ...gone, recurrenceStatus: item.recurrenceStatus } : item;
+    }));
+    setAuditEvents((current) => [...current, ...results.map((result) => result.auditEvent)]);
+  };
+
+  // Brings back a voided record and the fee that went with it.
+  const restoreRecord = (id: string): string | null => {
+    const record = records.find((item) => item.id === id);
+    if (record?.recordState !== "voided") return null;
+    const now = new Date().toISOString();
+    const results = records
+      .filter((item) => item.id === id || (item.linkedRecordId === id && item.updatedAt === record.updatedAt && item.recordState === "voided"))
+      .map((item) => restoreOfficialRecord(item, now));
+    const restored = new Map(results.map((result) => [result.record.id, result.record]));
+    const after = records.map((item) => restored.get(item.id) ?? item);
+    const reason = negativeBalancePolicy === "reject" ? belowZeroReason(accounts, records, after) : null;
+    if (reason) return reason;
+    setRecords((current) => current.map((item) => restored.get(item.id) ?? item));
+    setAuditEvents((current) => [...current, ...results.map((result) => result.auditEvent)]);
+    return null;
+  };
+
+  // Money moved between the user's own accounts was written down as spent or
+  // received: the entry is voided and a transfer takes its place.
+  const turnIntoTransfer = (id: string, otherId: string, patch: Partial<EditableRecordFields>, transferId: string): string | null => {
+    const record = records.find((item) => item.id === id);
+    if (!record) return null;
+    const now = new Date().toISOString();
+    const edited = updateOfficialRecord(record, patch, now).record;
+    const other = otherSides(edited, accounts, records).find((account) => account.id === otherId);
+    const bundle = other && createOfficialRecordBundle(draftAsTransfer(edited, other, transferId, records, accounts), accounts, {
+      userId: recordOwner, recordId: `record-${transferId}`, idempotencyKey: `manual:${transferId}`, createdAt: now,
+    });
+    if (!bundle) return t("ledger.cannotSave");
+    const transfer = { ...bundle.records[0], ...sameRepeat(edited) };
+    const { record: voided, auditEvent } = voidOfficialRecord(record, now);
+    const applied = (current: LocalLedgerRecord[]) => [...current.map((item) => item.id === id ? voided : item), transfer];
+    const reason = negativeBalancePolicy === "reject" ? belowZeroReason(accounts, records, applied(records)) : null;
+    if (reason) return reason;
+    setRecords(applied);
+    setAuditEvents((current) => [...current, auditEvent, ...bundle.auditEvents]);
+    queueRecordBundle([transfer]);
+    return null;
+  };
+  const undoTransfer = (id: string, transferId: string): string | null => {
+    const record = records.find((item) => item.id === id);
+    if (record?.recordState !== "voided") return null;
+    const { record: restored, auditEvent } = restoreOfficialRecord(record, new Date().toISOString());
+    const back = records.filter((item) => item.id !== `record-${transferId}`).map((item) => item.id === id ? restored : item);
+    const reason = negativeBalancePolicy === "reject" ? belowZeroReason(accounts, records, back) : null;
+    if (reason) return reason;
+    // The repeat goes back with the entry it came from, not to the month before.
+    deleteRecord(`record-${transferId}`, true);
+    setRecords((current) => current.map((item) => item.id === id ? restored : item));
+    setAuditEvents((current) => [...current, auditEvent]);
+    return null;
+  };
+
   switch (route) {
     case "overview":
-      return <OverviewPage onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} accountReports={calculateAccountReports(accounts, records)} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} />;
+      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} onImportStatement={() => { navigate(navItemFor("capture")); window.history.replaceState(null, "", "/capture#statement"); }} onSignIn={isSupabaseConfigured && authState !== "signed-in" ? () => navigate(navItemFor("settings")) : undefined} accountReports={calculateAccountReports(accounts, records)} closedAccountIds={new Set(accounts.filter((account) => account.closedAt).map((account) => account.id))} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} readCloudVersion={readCloudVersion} onKeepVersion={onKeepVersion} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} repeats={repeats} onUndoRepeats={(ids) => ids.forEach((id) => deleteRecord(id))} />;
     case "ledger":
       return (
         <LedgerPage
+          preset={ledgerFilter}
           records={records}
+          accounts={accounts}
+          categories={[...new Set([...expenseCategories, ...incomeCategories, ...customCategories])]}
           drafts={drafts}
           navigate={navigate}
           deleteAction={deleteAction}
@@ -1790,9 +1992,18 @@ function renderRoute({
           onEditDraft={(draft) => {
             // Draft completion needs the manual ledger form, which now lives
             // on the Zone page; 新增 is the voice-capture flow.
-            setDraftToEdit(draft);
             navigate(navItemFor("zone"));
+            setDraftToEdit(draft);
           }}
+          onRestoreRecord={restoreRecord}
+          onRefund={(record) => {
+            navigate(navItemFor("zone"));
+            setDraftToEdit(refundDraftFor(record, records));
+          }}
+          onRecordAgain={(record, id) => saveOfficialRecord(draftAgain(record, id, localToday(), records, accounts), accounts, `manual:${id}`)}
+          onUndoAgain={(id) => deleteRecord(`record-${id}`)}
+          onTurnIntoTransfer={turnIntoTransfer}
+          onUndoTransfer={undoTransfer}
           onConfirmDraft={(draft) => {
             if (saveOfficialRecord(draft, accounts, `draft:${draft.id}`) !== null) {
               return false;
@@ -1802,16 +2013,8 @@ function renderRoute({
             pruneDraftSyncItem(draft.id);
             return true;
           }}
-          onUpdateRecord={(id, patch) => {
-            const record = records.find((item) => item.id === id);
-            if (!record || record.recordState === "voided") {
-              return;
-            }
-
-            const result = updateOfficialRecord(record, patch, new Date().toISOString());
-            setRecords((current) => current.map((item) => item.id === id ? result.record : item));
-            setAuditEvents((current) => [...current, result.auditEvent]);
-          }}
+          onSetCategories={setCategories}
+          onUpdateRecord={updateRecord}
           onConvertUnresolved={(id, fields) => {
             const record = records.find((item) => item.id === id);
             if (!record) {
@@ -1827,27 +2030,7 @@ function renderRoute({
             setAuditEvents((current) => [...current, result.auditEvent]);
             return true;
           }}
-          onDeleteRecord={(id) => {
-            const record = records.find((item) => item.id === id);
-            if (!record || record.recordState === "voided") {
-              return;
-            }
-
-            if (deleteAction === "hard-delete") {
-              // 真正刪除 removes the record and its bundle children (ADR 0007).
-              const deletedIds = new Set(records.filter((item) => item.id === id || item.linkedRecordId === id).map((item) => item.id));
-              setRecords((current) => current.filter((item) => !deletedIds.has(item.id)));
-              setAuditEvents((current) => current.filter((event) => !deletedIds.has(event.targetId)));
-              // Drop pending/failed sync entries for the removed records so the
-              // queue does not keep failing on records that no longer exist.
-              setCloudSyncQueue((current) => current.filter((item) => item.target !== "record" || !deletedIds.has(item.targetId)));
-              return;
-            }
-
-            const result = voidOfficialRecord(record, new Date().toISOString());
-            setRecords((current) => current.map((item) => item.id === id ? result.record : item));
-            setAuditEvents((current) => [...current, result.auditEvent]);
-          }}
+          onDeleteRecord={deleteRecord}
         />
       );
     case "capture":
@@ -1856,6 +2039,8 @@ function renderRoute({
       return (
         <VoiceCapturePage
           accounts={accounts}
+          records={records}
+          onOpenLedger={() => navigate(navItemFor("ledger"))}
           entityPolicy={aiEntityPolicy}
           mode={voiceCaptureMode}
           onModeChange={setVoiceCaptureMode}
@@ -1863,7 +2048,13 @@ function renderRoute({
           setCustomCategories={setCustomCategories}
           onAddAccount={(account) => setAccounts((current) => [...current, account])}
           onSaveRecord={(draft, extraAccounts = []) => saveOfficialRecord(draft, [...accounts, ...extraAccounts], `manual:${draft.id}`)}
+          onUndoSave={(draftIds) => draftIds.forEach((id) => deleteRecord(`record-${id}`))}
+          onFixRecord={fixRecord}
+          onRemoveRecord={deleteRecord}
           onSaveDraft={(draft) => setDrafts((current) => [...current, draft])}
+          onImport={importEntries}
+          onUndoImport={undoImport}
+          onMoveStart={updateRecord}
         />
       );
     case "zone":
@@ -1884,8 +2075,13 @@ function renderRoute({
           onAddAccount={(account) => setAccounts((current) => [...current, account])}
           onSaveInitialFunding={(account, draft) => saveOfficialRecord(draft, [account, ...accounts], `capture:${draft.id}`) === null}
           onSaveRecord={(draft, extraAccounts = []) => saveOfficialRecord(draft, [...accounts, ...extraAccounts], `manual:${draft.id}`)}
+          onUndoSave={(draftIds) => draftIds.forEach((id) => deleteRecord(`record-${id}`))}
+          onFixRecord={fixRecord}
+          onRemoveRecord={deleteRecord}
           onSaveDraft={(draft) => setDrafts((current) => [...current, draft])}
+          meals={meals}
           onSaveMeal={onSaveMeal}
+          onDeleteMeal={onDeleteMeal}
           scans={scans}
           onSaveScans={onSaveScans}
           onUpdateScan={onUpdateScan}
@@ -1910,12 +2106,19 @@ function renderRoute({
           onNegativeBalancePolicyChange={setNegativeBalancePolicy}
           customCategories={customCategories}
           setCustomCategories={setCustomCategories}
+          onRenameCategory={(previous, name) => setCategories(new Map(records
+            .filter((record) => record.category === previous)
+            .map((record) => [record.id, name])))}
           authState={authState}
           authMessage={authMessage}
           cloudDataOwnerMatches={cloudDataOwnerMatches}
           handoffCounts={handoffCounts}
           storageStatus={storageStatus}
           identities={identities}
+          onFindStatements={() => {
+            navigate(navItemFor("capture"));
+            window.history.replaceState(null, "", "/capture#statement");
+          }}
           onSignIn={onSignIn}
           onSignUp={onSignUp}
           onRequestPasswordReset={onRequestPasswordReset}
@@ -1925,19 +2128,30 @@ function renderRoute({
           onLinkIdentity={onLinkIdentity}
           onUnlinkIdentity={onUnlinkIdentity}
           onClaimLocalWorkspace={onClaimLocalWorkspace}
+          cloudRestore={cloudRestore}
           onSignOut={onSignOut}
+          drafts={drafts}
+          onEditAccount={(account, patch) => {
+            if (!patch.name) return t("capture.quickAccountNameRequired");
+            if (accounts.some((item) => item.id !== account.id && item.name.toLocaleLowerCase() === patch.name.toLocaleLowerCase())) return t("capture.quickAccountDuplicate");
+            setAccounts((current) => current.map((item) => item.id === account.id ? { ...item, ...patch } : item));
+            if (patch.name !== account.name) {
+              const renamed = renameAccountInRecords(records, account.id, patch.name, new Date().toISOString());
+              setRecords(renamed.records);
+              setAuditEvents((current) => [...current, ...renamed.auditEvents]);
+              setDrafts((current) => renameAccountInDrafts(current, account.name, patch.name));
+              renamePendingAccount(account.name, patch.name);
+            }
+            return null;
+          }}
+          onRemoveAccount={(account) => setAccounts((current) => current.filter((item) => item.id !== account.id))}
           onAddAccount={(account) => setAccounts((current) => [...current, account])}
           onSaveInitialFunding={(account, draft) => saveOfficialRecord(draft, [account, ...accounts], `settings:${draft.id}`) === null}
           onReopenOnboarding={onReopenOnboarding}
-          onImportRecord={(row, importId) => {
-            const draft = toImportedTransactionDraft(row, importId);
-            if (!draft) {
-              return false;
-            }
-
-            return saveOfficialRecord(draft, accounts, `import:${importId}`, `record-${importId}`, `record-${importId}-fee`) === null;
-          }}
-          onMergeImportDraft={(row, importId) => {
+          onImport={importEntries}
+          onUndoImport={undoImport}
+          onMoveStart={updateRecord}
+          onDraft={({ row, importId }) => {
             const draft = toImportedTransactionDraft(row, importId);
             if (!draft) {
               return false;
@@ -1946,6 +2160,7 @@ function renderRoute({
             setDrafts((current) => current.some((item) => item.id === draft.id) ? current : [...current, draft]);
             return true;
           }}
+          onOpenLedger={() => navigate(navItemFor("ledger"))}
         />
       );
     default:
@@ -1953,32 +2168,93 @@ function renderRoute({
   }
 }
 
-function OverviewPage({ onCreateAccount, onCreateRecord, accountReports, syncIssues, onRetrySyncItem }: Readonly<{
+/** Reads one account's balance by its name, for a question about it. */
+function balanceReader(accounts: LocalAccount[], records: LocalLedgerRecord[]): (name: string) => string {
+  return (name) => {
+    const account = calculateAccountBalances(accounts, records).find((item) => item.name === name);
+    return account ? balanceText(account, account.balance, records) : t("balance.unknown");
+  };
+}
+
+/** An account's balance in words that fit what it is: money, a bill, or not known yet. */
+function balanceText(account: LocalAccount, balance: number, records: LocalLedgerRecord[]): string {
+  const meaning = balanceMeaning(account, balance, records);
+  if (meaning === "unknown") return t("balance.unknown");
+  return meaning === "owed" ? t("balance.owed", { amount: formatAccountBalance(-balance, account.currency) }) : formatAccountBalance(balance, account.currency);
+}
+
+function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, onImportStatement, onSignIn, accountReports, closedAccountIds, syncIssues, onRetrySyncItem, readCloudVersion, onKeepVersion, onFixBalance, onUndoFix, repeats, onUndoRepeats }: Readonly<{
+  repeats: Repeats;
+  onUndoRepeats: (ids: string[]) => void;
+  records: LocalLedgerRecord[];
+  onOpenLedger: (filter?: LedgerPreset) => void;
   onCreateAccount: () => void;
   onCreateRecord: () => void;
+  onImportStatement: () => void;
+  /** Absent when there is no cloud to sign in to, or the user already is. */
+  onSignIn?: () => void;
   accountReports: AccountReport[];
+  closedAccountIds: ReadonlySet<string>;
   syncIssues: CloudSyncQueueItem[];
   onRetrySyncItem: (id: string) => void;
+  readCloudVersion: (record: LocalLedgerRecord) => Promise<CloudVersion | null>;
+  onKeepVersion: (record: LocalLedgerRecord, side: "device" | "cloud", cloud: CloudVersion) => void;
+  onFixBalance: (draft: TransactionDraft) => string | null;
+  onUndoFix: (draftId: string) => void;
 }>) {
   const { t } = useI18n();
   const recordCount = accountReports.reduce((total, report) => total + report.recordCount, 0);
+  const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [lastFix, setLastFix] = useState<{ id: string; account: string } | null>(null);
+  const checking = accountReports.find((report) => report.id === checkingId);
+  const closeCheck = useCallback(() => setCheckingId(null), []);
+  const [conflictId, setConflictId] = useState<string | null>(null);
+  const conflicting = records.find((record) => record.id === conflictId);
+  // While the cloud is out of reach everything waits for the same thing, so it is said once.
+  const waiting = syncIssues.filter((item) => item.state === "retryable-error");
+  const closeConflict = useCallback(() => setConflictId(null), []);
+  const fixBalance = (account: AccountReport, { kind, amount }: BalanceFix): string | null => {
+    const id = `balance-${crypto.randomUUID()}`;
+    const facts = { account: account.name, amount, currency: account.currency };
+    const opening = kind === "fund-addition" ? createInitialFundingDraft({ ...facts, date: localToday() }, id) : null;
+    const reason = onFixBalance(opening ?? { ...createEmptyDraftForm(), ...facts, id, kind, reason: kind === "adjustment" ? t("balance.reason") : "" });
+    if (reason === null) {
+      setCheckingId(null);
+      setLastFix({ id, account: account.name });
+    }
+    return reason;
+  };
 
   return (
     <div className="route-stack overview-page">
       {accountReports.length === 0 ? (
         <section className="workspace-empty">
           <Banknote size={32} aria-hidden="true" />
-          <h2>{t("settings.onboardingTitle")}</h2>
-          <p>{t("overview.createAccountFirst")}</p>
-          <button className="primary-action" type="button" onClick={onCreateAccount}><Plus size={18} aria-hidden="true" />{t("settings.createAccount")}</button>
+          <h2>{t("overview.startTitle")}</h2>
+          <p>{t("overview.startDetail")}</p>
+          <button className="primary-action" type="button" onClick={onCreateRecord}><Plus size={18} aria-hidden="true" />{t("overview.startRecord")}</button>
+          <button className="quiet-action" type="button" onClick={onImportStatement}>{t("overview.startStatement")}</button>
+          <button className="quiet-action" type="button" onClick={onCreateAccount}>{t("settings.createAccount")}</button>
+          {onSignIn ? <button className="quiet-action" type="button" onClick={onSignIn}>{t("overview.signInToRestore")}</button> : null}
         </section>
       ) : (
-        // One surface per account. The balance summary and the per-account
-        // report used to be two stacked blocks, so each account name and
-        // balance was printed twice on the same screen. They are merged here,
-        // and every account renders the same four figures in the same order,
-        // so the numbers stay comparable straight down a column.
+        <>
+        <RepeatsDue repeats={repeats} today={localToday()} onUndo={onUndoRepeats} />
+        <BackupReminder records={records} />
+        <SpendingOverview
+          repeating={<RepeatList records={records} today={localToday()} onOpen={(recordId) => onOpenLedger({ recordId })} />}
+          records={records.filter((record) => !isOpeningBalance(record))}
+          today={localToday()}
+          currency={accountReports[0].currency}
+          onOpenLedger={onOpenLedger}
+        />
+        {/* One surface per account. The balance summary and the per-account
+            report used to be two stacked blocks, so each account name and
+            balance was printed twice on the same screen. They are merged here,
+            and every account renders the same four figures in the same order,
+            so the numbers stay comparable straight down a column. */}
         <section className="account-overview" aria-label={t("overview.accountReportsAria")}>
+          <h2 className="account-overview-title">{t("overview.accounts")}</h2>
           <div className="account-overview-head" aria-hidden="true">
             <span>{t("overview.accountAndCurrency")}</span>
             <span>{t("overview.balance")}</span>
@@ -1987,21 +2263,49 @@ function OverviewPage({ onCreateAccount, onCreateRecord, accountReports, syncIss
             <span>{t("overview.cashFlow")}</span>
           </div>
           <div className="account-overview-list">
-            {accountReports.map((report) => (
+            {accountReports.filter((report) => !closedAccountIds.has(report.id)).map((report) => {
+              const unknown = balanceMeaning(report, report.closingBalance, records) === "unknown";
+              return (
               <div className="account-overview-row" key={report.id}>
                 <div className="account-overview-identity">
-                  <strong>{report.name}</strong>
-                  <span>{report.currency} · {t("overview.recordCount", { count: report.recordCount })}</span>
+                  <button className="account-link" type="button" onClick={() => onOpenLedger({ accountName: report.name })}><strong>{report.name}</strong></button>
+                  <span>{report.currency === "TWD" ? "" : `${report.currency} · `}{t("overview.recordCount", { count: report.recordCount })}</span>
+                  <button className="quiet-action" type="button" aria-label={t(unknown ? "balance.fillFor" : "balance.checkFor", { name: report.name })} onClick={() => setCheckingId(report.id)}>{t(unknown ? "balance.fill" : "balance.check")}</button>
                 </div>
                 <dl className="account-overview-metrics">
-                  <div><dt>{t("overview.balance")}</dt><dd>{formatAccountBalance(report.closingBalance, report.currency)}</dd></div>
+                  <div><dt>{t("overview.balance")}</dt><dd>{balanceText(report, report.closingBalance, records)}</dd></div>
                   <div><dt>{t("overview.openingBalance")}</dt><dd>{formatAccountBalance(report.fundAdditionTotal, report.currency)}</dd></div>
                   <div><dt>{t("overview.netSpending")}</dt><dd>{formatAccountBalance(report.netSpendingTotal, report.currency)}</dd></div>
                   <div><dt>{t("overview.cashFlow")}</dt><dd>{formatAccountBalance(report.cashFlowTotal, report.currency)}</dd></div>
                 </dl>
               </div>
-            ))}
+              );
+            })}
           </div>
+          {closedAccountIds.size > 0 ? (
+            <details className="closed-accounts">
+              <summary>{t("overview.closedAccounts", { count: closedAccountIds.size })}</summary>
+              <ul>
+                {accountReports.filter((report) => closedAccountIds.has(report.id)).map((report) => (
+                  <li key={report.id}>
+                    <button className="account-link" type="button" onClick={() => onOpenLedger({ accountName: report.name })}>{report.name}</button>
+                    <span>{formatAccountBalance(report.closingBalance, report.currency)}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+          {lastFix ? (
+            <output className="import-result">
+              <span>{t("balance.fixed", { name: lastFix.account })}</span>
+              <button className="quiet-action" type="button" onClick={() => { onUndoFix(lastFix.id); setLastFix(null); }}>{t("ai.undo")}</button>
+            </output>
+          ) : null}
+          {checking ? (
+            <EditorDialog title={t(balanceMeaning(checking, checking.closingBalance, records) === "unknown" ? "balance.fillFor" : "balance.checkFor", { name: checking.name })} onClose={closeCheck}>
+              <BalanceCheck account={checking} meaning={balanceMeaning(checking, checking.closingBalance, records)} onFix={(fix) => fixBalance(checking, fix)} />
+            </EditorDialog>
+          ) : null}
           {recordCount === 0 ? (
             <p className="account-overview-empty">
               {t("overview.noRecords")}
@@ -2009,12 +2313,23 @@ function OverviewPage({ onCreateAccount, onCreateRecord, accountReports, syncIss
             </p>
           ) : null}
         </section>
+        </>
       )}
       {syncIssues.length > 0 ? (
         <Panel title={t("overview.syncAlerts")} eyebrow={t("overview.needsAction")}>
           <div className="sync-issues" aria-label={t("overview.cloudSyncIssues")}>
-            {syncIssues.map((item) => {
-              const targetLabel = syncTargetLabel(item.target);
+            {waiting.length > 1 ? (
+              <article className="sync-issue">
+                <div>
+                  <strong>{t("overview.waitingBackup", { count: waiting.length })}</strong>
+                  <span>{waiting[0].lastError || t("status.waitingRetry")}</span>
+                </div>
+                <button className="text-action" type="button" onClick={() => waiting.forEach((item) => onRetrySyncItem(item.id))}>{t("status.retrySync")}</button>
+              </article>
+            ) : null}
+            {(waiting.length > 1 ? syncIssues.filter((item) => !waiting.includes(item)) : syncIssues).map((item) => {
+              const itemRecord = item.target === "record" ? records.find((record) => record.id === item.targetId) : undefined;
+              const targetLabel = itemRecord ? recordTitle(itemRecord) : syncTargetLabel(item.target);
 
               return (
                 <article className="sync-issue" key={item.id}>
@@ -2023,7 +2338,7 @@ function OverviewPage({ onCreateAccount, onCreateRecord, accountReports, syncIss
                     <span>{item.state === "conflict" ? t("status.conflictReview") : item.lastError || t("status.waitingRetry")}</span>
                   </div>
                   {item.state === "conflict" ? (
-                    <span className="record-state-label">{t("status.needsReviewLabel")}</span>
+                    <button className="text-action" type="button" onClick={() => setConflictId(item.targetId)}>{t("conflict.open")}</button>
                   ) : (
                     <button className="text-action" type="button" onClick={() => onRetrySyncItem(item.id)}>{t("status.retrySync")}</button>
                   )}
@@ -2033,27 +2348,18 @@ function OverviewPage({ onCreateAccount, onCreateRecord, accountReports, syncIss
           </div>
         </Panel>
       ) : null}
-    </div>
-  );
-}
-
-function ConfirmActionButton({ label, message, onConfirm }: Readonly<{
-  label: string;
-  message: string;
-  onConfirm: () => void;
-}>) {
-  const { t } = useI18n();
-  const [confirming, setConfirming] = useState(false);
-
-  if (!confirming) {
-    return <button className="text-action danger-action" type="button" onClick={() => setConfirming(true)}>{label}</button>;
-  }
-
-  return (
-    <div className="confirm-action" aria-label={message}>
-      <span>{message}</span>
-      <button className="text-action danger-action" type="button" onClick={() => { onConfirm(); setConfirming(false); }}>{t("common.confirm")}</button>
-      <button className="text-action" type="button" onClick={() => setConfirming(false)}>{t("common.cancel")}</button>
+      {conflicting ? (
+        <EditorDialog title={t("conflict.title")} onClose={closeConflict}>
+          <ConflictChoice
+            record={conflicting}
+            readCloud={readCloudVersion}
+            onKeep={(side, cloud) => {
+              onKeepVersion(conflicting, side, cloud);
+              closeConflict();
+            }}
+          />
+        </EditorDialog>
+      ) : null}
     </div>
   );
 }
@@ -2073,7 +2379,10 @@ type LedgerFilterSort =
   | "category-asc"
   | "category-desc";
 
+export type LedgerPreset = { month?: string; category?: string; accountName?: string; /** Opens this entry's editor. */ recordId?: string };
+
 type LedgerFilters = {
+  month: string | null;
   query: string;
   accountName: string | null;
   category: string | null;
@@ -2081,7 +2390,14 @@ type LedgerFilters = {
   sort: LedgerFilterSort;
 };
 
+// A transfer belongs to both of its accounts, or the money that came in would
+// be missing from the list of the account it came to.
+function accountsOf(record: LocalLedgerRecord): string[] {
+  return record.kind === "transfer" ? [record.accountName, record.transferAccountName] : [record.accountName];
+}
+
 const defaultLedgerFilters: LedgerFilters = {
+  month: null,
   query: "",
   accountName: null,
   category: null,
@@ -2100,20 +2416,14 @@ const ledgerSortOptions: ReadonlyArray<{ sort: LedgerFilterSort; labelKey: strin
   { sort: "category-desc", labelKey: "ledger.sortCategoryDesc" },
 ];
 
-// Statistical-period records may not carry a precise localDate; fall back to
-// their period bounds, then to the creation date, so sorting stays stable.
-function ledgerRecordDateKey(record: LocalLedgerRecord): string {
-  return record.localDate || record.periodStart || record.periodEnd || record.createdAt.slice(0, 10);
-}
-
 function compareLedgerRecords(a: LocalLedgerRecord, b: LocalLedgerRecord, sort: LedgerFilterSort): number {
   const byName = (record: LocalLedgerRecord) => record.counterparty || record.reason || record.itemName || "";
   const byCategory = (record: LocalLedgerRecord) => record.category || record.reason || "";
   switch (sort) {
     case "date-desc":
-      return ledgerRecordDateKey(b).localeCompare(ledgerRecordDateKey(a)) || b.createdAt.localeCompare(a.createdAt);
+      return ledgerDateKey(b).localeCompare(ledgerDateKey(a)) || b.createdAt.localeCompare(a.createdAt);
     case "date-asc":
-      return ledgerRecordDateKey(a).localeCompare(ledgerRecordDateKey(b)) || a.createdAt.localeCompare(b.createdAt);
+      return ledgerDateKey(a).localeCompare(ledgerDateKey(b)) || a.createdAt.localeCompare(b.createdAt);
     case "amount-desc":
       return (Number(b.amount) || 0) - (Number(a.amount) || 0);
     case "amount-asc":
@@ -2127,34 +2437,6 @@ function compareLedgerRecords(a: LocalLedgerRecord, b: LocalLedgerRecord, sort: 
     case "category-desc":
       return byCategory(b).localeCompare(byCategory(a), "zh-Hant");
   }
-}
-
-// Refund and 缺漏支出 roll into the 支出 family, fund additions into 收入,
-// so the history reads as money in / money out / movement / corrections.
-const ledgerSectionDefs: ReadonlyArray<{
-  key: string;
-  kinds: LocalLedgerRecord["kind"][];
-  labelKey: string;
-}> = [
-  { key: "expense", kinds: ["expense", "refund", "unresolved-expense"], labelKey: "kind.expense" },
-  { key: "income", kinds: ["income", "fund-addition"], labelKey: "kind.income" },
-  { key: "transfer", kinds: ["transfer"], labelKey: "kind.transfer" },
-  { key: "adjustment", kinds: ["adjustment"], labelKey: "kind.adjustment" },
-];
-
-function ledgerSectionSubtotals(records: LocalLedgerRecord[]): string {
-  const totals = new Map<string, number>();
-  for (const record of records) {
-    if (record.recordState === "voided") continue;
-    const amount = Number(record.amount) || 0;
-    totals.set(record.currency, (totals.get(record.currency) ?? 0) + amount);
-  }
-  return [...totals.entries()]
-    // Glue each code to its amount with a non-breaking space. The summary wraps
-    // once a section holds several currencies, and a normal space lets the
-    // break land inside a total, leaving "JPY" stranded above its own number.
-    .map(([currency, total]) => formatAccountBalance(total, currency).replace(" ", "\u00A0"))
-    .join(" · ");
 }
 
 type LedgerFilterDropdownItem = {
@@ -2174,6 +2456,8 @@ function LedgerFilterDropdown({
   onChange,
   searchable = true,
   showCount = true,
+  clearable = true,
+  selectedId = value,
 }: Readonly<{
   label: string;
   ariaLabel: string;
@@ -2182,6 +2466,10 @@ function LedgerFilterDropdown({
   onChange: (id: string | null) => void;
   searchable?: boolean;
   showCount?: boolean;
+  // Offers 全部, which takes the filter off. A sort order has no such state.
+  clearable?: boolean;
+  // The chosen option, when it is not the text shown on the button.
+  selectedId?: string | null;
 }>) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -2231,21 +2519,23 @@ function LedgerFilterDropdown({
               onChange={(event) => setQuery(event.target.value)}
             />
           ) : null}
-          <button
-            type="button"
-            role="option"
-            aria-selected={value === null}
-            className={value === null ? "selected" : ""}
-            onClick={() => { onChange(null); setOpen(false); setQuery(""); }}
-          >
-            <span>{t("ledger.filterAll")}</span>
-          </button>
+          {clearable ? (
+            <button
+              type="button"
+              role="option"
+              aria-selected={selectedId === null}
+              className={selectedId === null ? "selected" : ""}
+              onClick={() => { onChange(null); setOpen(false); setQuery(""); }}
+            >
+              <span>{t("ledger.filterAll")}</span>
+            </button>
+          ) : null}
           {visible.map((item) => (
             <button
               type="button"
               role="option"
-              aria-selected={value === item.id}
-              className={value === item.id ? "selected" : ""}
+              aria-selected={selectedId === item.id}
+              className={selectedId === item.id ? "selected" : ""}
               key={item.id}
               onClick={() => { onChange(item.id); setOpen(false); setQuery(""); }}
             >
@@ -2263,13 +2553,17 @@ function LedgerFilterDropdown({
 }
 
 function LedgerFilterBar({
+  monthOptions,
   accountOptions,
   categoryOptions,
   merchantOptions,
   filters,
   onChange,
+  onSelect,
 }: Readonly<{
-  accountOptions: string[];
+  onSelect?: () => void;
+  monthOptions: LedgerFilterDropdownItem[];
+  accountOptions: LedgerFilterDropdownItem[];
   categoryOptions: LedgerFilterDropdownItem[];
   merchantOptions: LedgerFilterDropdownItem[];
   filters: LedgerFilters;
@@ -2277,7 +2571,7 @@ function LedgerFilterBar({
 }>) {
   const { t } = useI18n();
   const hasActiveFilters = Boolean(
-    filters.query.trim() || filters.accountName || filters.category || filters.merchant,
+    filters.query.trim() || filters.month || filters.accountName || filters.category || filters.merchant,
   );
   const selectedSort = ledgerSortOptions.find((option) => option.sort === filters.sort) ?? ledgerSortOptions[0];
   return (
@@ -2299,32 +2593,25 @@ function LedgerFilterBar({
             {t("ledger.clearFilters")}
           </button>
         ) : null}
-      </div>
-      <div className="ledger-account-chips" role="group" aria-label={t("ledger.filterAccount")}>
-        <button
-          type="button"
-          className={`account-chip ${filters.accountName === null ? "active" : ""}`}
-          aria-pressed={filters.accountName === null}
-          onClick={() => onChange({ ...filters, accountName: null })}
-        >
-          {t("ledger.filterAll")}
-        </button>
-        {accountOptions.map((accountName) => {
-          const active = filters.accountName === accountName;
-          return (
-            <button
-              type="button"
-              className={`account-chip ${active ? "active" : ""}`}
-              aria-pressed={active}
-              key={accountName}
-              onClick={() => onChange({ ...filters, accountName: active ? null : accountName })}
-            >
-              {accountName}
-            </button>
-          );
-        })}
+        {onSelect ? <button type="button" className="filter-clear" onClick={onSelect}>{t("ledger.select")}</button> : null}
       </div>
       <div className="ledger-filter-row">
+        <LedgerFilterDropdown
+          label={t("ledger.filterMonth")}
+          ariaLabel={t("ledger.filterMonth")}
+          value={monthOptions.find((option) => option.id === filters.month)?.name ?? null}
+          items={monthOptions}
+          selectedId={filters.month ?? undefined}
+          searchable={false}
+          onChange={(month) => onChange({ ...filters, month })}
+        />
+        <LedgerFilterDropdown
+          label={t("ledger.filterAccount")}
+          ariaLabel={t("ledger.filterAccount")}
+          value={filters.accountName}
+          items={accountOptions}
+          onChange={(accountName) => onChange({ ...filters, accountName })}
+        />
         <LedgerFilterDropdown
           label={t("ledger.filterCategory")}
           ariaLabel={t("ledger.filterCategory")}
@@ -2342,10 +2629,12 @@ function LedgerFilterBar({
         <LedgerFilterDropdown
           label={t("ledger.sort")}
           ariaLabel={t("ledger.sort")}
-          value={t(selectedSort.labelKey)}
+          value={selectedSort.sort === defaultLedgerFilters.sort ? null : t(selectedSort.labelKey)}
           items={ledgerSortOptions.map((option) => ({ id: option.sort, name: t(option.labelKey) }))}
           searchable={false}
           showCount={false}
+          clearable={false}
+          selectedId={filters.sort}
           onChange={(sort) => { if (sort) onChange({ ...filters, sort: sort as LedgerFilterSort }); }}
         />
       </div>
@@ -2353,67 +2642,10 @@ function LedgerFilterBar({
   );
 }
 
-type LedgerRecordCardProps = {
-  record: LocalLedgerRecord;
-  onEdit: () => void;
-  onDelete: () => void;
-  deleteAction: DeleteAction;
-};
-
-// Row-level actions stay icon-only: edit opens the floating record dialog
-// (which hosts the context actions that used to live in the ⋯ overflow menu),
-// and delete opens a proper confirm dialog instead of an inline box.
-function LedgerRecordActions({ isVoided, onEdit, onDelete, deleteAction }: Readonly<{
-  isVoided: boolean;
-  onEdit: () => void;
-  onDelete: () => void;
-  deleteAction: DeleteAction;
-}>) {
-  const { t } = useI18n();
-  if (isVoided) return <span className="record-state-label">{t("ledger.voided")}</span>;
-
-  const hardDelete = deleteAction === "hard-delete";
-  const deleteLabel = hardDelete ? t("ledger.delete") : t("ledger.void");
-  return (
-    <div className="record-actions">
-      <button className="icon-action" type="button" aria-label={t("ledger.edit")} title={t("ledger.edit")} onClick={onEdit}><Pencil size={16} aria-hidden="true" /></button>
-      <button className="icon-action" type="button" aria-label={deleteLabel} title={deleteLabel} onClick={onDelete}><Trash2 size={16} aria-hidden="true" /></button>
-    </div>
-  );
-}
-
-function LedgerRecordCard({ record, onEdit, onDelete, deleteAction }: Readonly<LedgerRecordCardProps>) {
-  const isVoided = record.recordState === "voided";
-  const { t } = useI18n();
-  // The title, merchant, and account · category line can all be shortened by
-  // an ellipsis, and an ellipsis changes what is painted, not what exists: the
-  // full value goes in a title so a clipped account name is still readable
-  // instead of lost. The date carries the same affordance; the amount, the
-  // currency, and the actions are never shortened and need none.
-  const itemName = recordTitle(record);
-  const merchantName = record.counterparty || record.reason;
-  const metaLine = recordMetaLine(record);
-  return (
-    <article className={`draft-card ledger-record-card ${isVoided ? "voided-record" : ""}`}>
-      <span className="record-date" title={record.localDate || record.periodStart || record.periodEnd || ""}>{recordShortDate(record)}</span>
-      <span className="record-name">
-        <strong className="record-item" title={itemName}>{itemName}</strong>
-        {record.itemName && !record.itemNameMissing ? <span className="record-merchant" title={merchantName}>{merchantName}</span> : null}
-      </span>
-      <span className="record-meta">
-        <span className="record-detail-line" title={metaLine}>{metaLine}</span>
-      </span>
-      {record.status === "local-only" && !isVoided ? <em className="record-status">{t("ledger.localOnly")}</em> : null}
-      <div className="draft-amount record-amount">
-        <strong>{formatAmountString(record.amount, record.currency)}</strong>
-      </div>
-      <LedgerRecordActions isVoided={isVoided} onEdit={onEdit} onDelete={onDelete} deleteAction={deleteAction} />
-    </article>
-  );
-}
-
 function LedgerPage({
   records,
+  accounts,
+  categories,
   drafts,
   navigate,
   onDiscardDraft,
@@ -2422,22 +2654,43 @@ function LedgerPage({
   onUpdateRecord,
   onConvertUnresolved,
   onDeleteRecord,
+  onRestoreRecord,
+  onRefund,
+  onRecordAgain,
+  onTurnIntoTransfer,
+  onUndoTransfer,
+  onUndoAgain,
+  onSetCategories,
   deleteAction,
+  preset,
 }: Readonly<{
+  preset: LedgerPreset | null;
   records: LocalLedgerRecord[];
+  accounts: LocalAccount[];
+  categories: readonly string[];
   drafts: TransactionDraft[];
   navigate: (item: NavItem) => void;
   onDiscardDraft: (id: string) => void;
   onEditDraft: (draft: TransactionDraft) => void;
   onConfirmDraft: (draft: TransactionDraft) => boolean;
-  onUpdateRecord: (id: string, patch: Partial<EditableRecordFields>) => void;
+  // Returns why the change cannot be saved, or null once it is.
+  onUpdateRecord: (id: string, patch: Partial<EditableRecordFields>) => string | null;
   onConvertUnresolved: (id: string, fields: UnresolvedExpenseConversion) => boolean;
   onDeleteRecord: (id: string) => void;
+  onRestoreRecord: (id: string) => string | null;
+  onRefund: (record: LocalLedgerRecord) => void;
+  // Returns why the entry cannot be recorded again, or null once it is.
+  onRecordAgain: (record: LocalLedgerRecord, id: string) => string | null;
+  onTurnIntoTransfer: (id: string, otherId: string, patch: Partial<EditableRecordFields>, transferId: string) => string | null;
+  onUndoTransfer: (id: string, transferId: string) => string | null;
+  onUndoAgain: (id: string) => void;
+  // The new category of each record named by its id.
+  onSetCategories: (categories: ReadonlyMap<string, string>) => void;
   deleteAction: DeleteAction;
 }>) {
   const { t } = useI18n();
   const draftCount = drafts.length;
-  const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
+  const [editingRecordId, setEditingRecordId] = useState<string | null>(preset?.recordId ?? null);
   const [editingUnresolvedId, setEditingUnresolvedId] = useState<string | null>(null);
   const [deleteConfirmRecordId, setDeleteConfirmRecordId] = useState<string | null>(null);
   const [draftMessage, setDraftMessage] = useState("");
@@ -2445,6 +2698,70 @@ function LedgerPage({
   const editingUnresolved = editingUnresolvedId ? records.find((item) => item.id === editingUnresolvedId) ?? null : null;
   const deleteConfirmRecord = deleteConfirmRecordId ? records.find((item) => item.id === deleteConfirmRecordId) ?? null : null;
   const hardDelete = deleteAction === "hard-delete";
+  // The record just voided, for 復原 right where the user is looking.
+  const [lastVoidedId, setLastVoidedId] = useState<string | null>(null);
+  const [restoreProblem, setRestoreProblem] = useState<string | null>(null);
+  // The entries just given a category together, and what each had before.
+  const [recategorized, setRecategorized] = useState<{ category: string; count: number; before: ReadonlyMap<string, string> } | null>(null);
+  const setCategoryOf = (ids: readonly string[], category: string) => {
+    const chosen = new Set(ids);
+    const changing = records.filter((record) => chosen.has(record.id) && record.category !== category);
+    onSetCategories(new Map(changing.map((record) => [record.id, category])));
+    setRecategorized({ category, count: ids.length, before: new Map(changing.map((record) => [record.id, record.category])) });
+    setLastVoidedId(null);
+    setRestoreProblem(null);
+    setAgain(null);
+    setTurned(null);
+  };
+  const undoCategories = ({ category, before }: NonNullable<typeof recategorized>) => {
+    // An entry changed again since then keeps the later choice.
+    onSetCategories(new Map(records.flatMap((record) => {
+      const old = before.get(record.id);
+      return old !== undefined && record.category === category ? [[record.id, old] as const] : [];
+    })));
+    setRecategorized(null);
+  };
+  const [again, setAgain] = useState<{ id: string; name: string } | null>(null);
+  const recordAgain = (record: LocalLedgerRecord): string | null => {
+    const id = `again-${crypto.randomUUID()}`;
+    const reason = onRecordAgain(record, id);
+    if (reason !== null) return reason;
+    setEditingRecordId(null);
+    setAgain({ id, name: recordTitle(record) });
+    setLastVoidedId(null);
+    setRestoreProblem(null);
+    setRecategorized(null);
+    setTurned(null);
+    return null;
+  };
+  // The entry that just became a transfer, and the transfer that took its place.
+  const [turned, setTurned] = useState<{ id: string; transferId: string; name: string; from: string; to: string } | null>(null);
+  const turnIntoTransfer = (record: LocalLedgerRecord, other: LocalAccount, patch: Partial<EditableRecordFields>): string | null => {
+    const transferId = `transfer-${crypto.randomUUID()}`;
+    const reason = onTurnIntoTransfer(record.id, other.id, patch, transferId);
+    if (reason !== null) return reason;
+    const own = patch.accountName ?? record.accountName;
+    setEditingRecordId(null);
+    setAgain(null);
+    setLastVoidedId(null);
+    setRestoreProblem(null);
+    setRecategorized(null);
+    setTurned({ id: record.id, transferId, name: recordTitle(record), ...(record.kind === "income" ? { from: other.name, to: own } : { from: own, to: other.name }) });
+    return null;
+  };
+  const lastVoided = records.find((item) => item.id === lastVoidedId && item.recordState === "voided");
+  const deleteNow = (id: string) => {
+    onDeleteRecord(id);
+    setLastVoidedId(id);
+    setRestoreProblem(null);
+    setRecategorized(null);
+    setAgain(null);
+    setTurned(null);
+  };
+  const restore = (id: string) => {
+    setRestoreProblem(onRestoreRecord(id));
+    setLastVoidedId(null);
+  };
   return (
     <div className="route-stack ledger-page">
       <LedgerRecordsView
@@ -2456,28 +2773,73 @@ function LedgerPage({
         onEditDraft={onEditDraft}
         onConfirmDraft={onConfirmDraft}
         onDiscardDraft={onDiscardDraft}
-        onUpdateRecord={onUpdateRecord}
-        onConvertUnresolved={onConvertUnresolved}
-        onDeleteRecord={onDeleteRecord}
-        deleteAction={deleteAction}
         onBeginEditRecord={setEditingRecordId}
-        onBeginDeleteRecord={setDeleteConfirmRecordId}
         onReportDraftMessage={setDraftMessage}
+        onRestore={restore}
+        categories={categories}
+        onSetCategory={setCategoryOf}
+        preset={preset}
       />
+      {recategorized ? (
+        <output className="undo-toast">
+          <span>{t("ledger.categoryApplied", { count: recategorized.count, category: recategorized.category })}</span>
+          {recategorized.before.size > 0 ? <button className="quiet-action" type="button" onClick={() => undoCategories(recategorized)}>{t("ai.undo")}</button> : null}
+          <button className="icon-button" type="button" aria-label={t("common.close")} onClick={() => setRecategorized(null)}><X size={18} aria-hidden="true" /></button>
+        </output>
+      ) : null}
+      {again ? (
+        <output className="undo-toast">
+          <span>{t("ledger.recordedAgain", { name: again.name })}<BudgetNote records={records} /></span>
+          <button className="quiet-action" type="button" onClick={() => { onUndoAgain(again.id); setAgain(null); }}>{t("ai.undo")}</button>
+          <button className="icon-button" type="button" aria-label={t("common.close")} onClick={() => setAgain(null)}><X size={18} aria-hidden="true" /></button>
+        </output>
+      ) : null}
+      {turned ? (
+        <output className="undo-toast">
+          <span>{t("ledger.turnedIntoTransfer", { name: turned.name, from: turned.from, to: turned.to })}</span>
+          <button className="quiet-action" type="button" onClick={() => { setRestoreProblem(onUndoTransfer(turned.id, turned.transferId)); setTurned(null); }}>{t("ai.undo")}</button>
+          <button className="icon-button" type="button" aria-label={t("common.close")} onClick={() => setTurned(null)}><X size={18} aria-hidden="true" /></button>
+        </output>
+      ) : null}
+      {lastVoided || restoreProblem ? (
+        <output className="undo-toast">
+          <span>{restoreProblem ?? t("ledger.voidedMessage", { name: lastVoided ? recordTitle(lastVoided) : "" })}</span>
+          {lastVoided ? <button className="quiet-action" type="button" onClick={() => restore(lastVoided.id)}>{t("ai.undo")}</button> : null}
+          <button className="icon-button" type="button" aria-label={t("common.close")} onClick={() => { setLastVoidedId(null); setRestoreProblem(null); }}><X size={18} aria-hidden="true" /></button>
+        </output>
+      ) : null}
       {editingRecord ? (
         <EditorDialog
-          title={t("ledger.editRecordTitle", { name: recordDisplayName(editingRecord) })}
+          title={t("ledger.editRecordTitle", { name: recordTitle(editingRecord) })}
           onClose={() => setEditingRecordId(null)}
         >
+          <RefundNote record={editingRecord} records={records} />
           <RecordEditor
             record={editingRecord}
+            accounts={accounts}
+            categories={categories}
+            deleteLabel={hardDelete ? t("ledger.delete") : t("ledger.void")}
+            onDelete={() => {
+              setEditingRecordId(null);
+              // Voiding can be taken back, so it asks nothing; removing asks first.
+              if (hardDelete) setDeleteConfirmRecordId(editingRecord.id);
+              else deleteNow(editingRecord.id);
+            }}
             onCancel={() => setEditingRecordId(null)}
-            onSave={(patch) => { onUpdateRecord(editingRecord.id, patch); setEditingRecordId(null); }}
+            onSave={(patch) => {
+              const reason = onUpdateRecord(editingRecord.id, patch);
+              if (reason === null) setEditingRecordId(null);
+              return reason;
+            }}
             onCompleteDetails={() => {
               setEditingRecordId(null);
               setEditingUnresolvedId(editingRecord.id);
             }}
             onUpdate={(patch) => onUpdateRecord(editingRecord.id, patch)}
+            onRefund={editingRecord.kind === "expense" ? () => onRefund(editingRecord) : undefined}
+            onAgain={canRepeat(editingRecord) && !accounts.find((account) => account.id === editingRecord.accountId)?.closedAt ? () => recordAgain(editingRecord) : undefined}
+            otherSides={otherSides(editingRecord, accounts, records)}
+            onTransfer={(other, patch) => turnIntoTransfer(editingRecord, other, patch)}
           />
         </EditorDialog>
       ) : null}
@@ -2507,10 +2869,13 @@ function LedgerPage({
       ) : null}
       {deleteConfirmRecord ? (
         <ConfirmActionDialog
-          title={hardDelete ? t("ledger.delete") : t("ledger.void")}
-          message={hardDelete ? t("ledger.deleteConfirm") : t("ledger.voidConfirm")}
+          title={t("ledger.delete")}
+          message={t("ledger.deleteConfirm")}
           onCancel={() => setDeleteConfirmRecordId(null)}
-          onConfirm={() => { onDeleteRecord(deleteConfirmRecord.id); setDeleteConfirmRecordId(null); }}
+          onConfirm={() => {
+            deleteNow(deleteConfirmRecord.id);
+            setDeleteConfirmRecordId(null);
+          }}
         />
       ) : null}
     </div>
@@ -2526,14 +2891,16 @@ function LedgerRecordsView({
   onEditDraft,
   onConfirmDraft,
   onDiscardDraft,
-  onUpdateRecord,
-  onConvertUnresolved,
-  onDeleteRecord,
-  deleteAction,
   onBeginEditRecord,
-  onBeginDeleteRecord,
   onReportDraftMessage,
+  onRestore,
+  categories,
+  onSetCategory,
+  preset,
 }: Readonly<{
+  categories: readonly string[];
+  onSetCategory: (ids: readonly string[], category: string) => void;
+  preset: LedgerPreset | null;
   records: LocalLedgerRecord[];
   drafts: TransactionDraft[];
   draftCount: number;
@@ -2542,35 +2909,34 @@ function LedgerRecordsView({
   onEditDraft: (draft: TransactionDraft) => void;
   onConfirmDraft: (draft: TransactionDraft) => boolean;
   onDiscardDraft: (id: string) => void;
-  onUpdateRecord: (id: string, patch: Partial<EditableRecordFields>) => void;
-  onConvertUnresolved: (id: string, fields: UnresolvedExpenseConversion) => boolean;
-  onDeleteRecord: (id: string) => void;
-  deleteAction: DeleteAction;
   onBeginEditRecord: (id: string) => void;
-  onBeginDeleteRecord: (id: string) => void;
   onReportDraftMessage: (message: string) => void;
+  onRestore: (id: string) => void;
 }>) {
   const { t } = useI18n();
-  const [filters, setFilters] = useState<LedgerFilters>(defaultLedgerFilters);
+  const [filters, setFilters] = useState<LedgerFilters>(() => ({ ...defaultLedgerFilters, month: preset?.month || null, category: preset?.category || null, accountName: preset?.accountName ?? null }));
   const ledgerEntries = records.filter((record) => !isOpeningBalance(record));
 
-  const accountOptions = useMemo(() => {
-    const names = new Set(ledgerEntries.map((record) => record.accountName).filter(Boolean));
-    return [...names].sort((a, b) => a.localeCompare(b, "zh-Hant"));
-  }, [ledgerEntries]);
-
-  const buildOptions = useCallback((pick: (record: LocalLedgerRecord) => string | null) => {
+  const buildOptions = useCallback((pick: (record: LocalLedgerRecord) => string | string[] | null) => {
     const counts = new Map<string, number>();
     for (const record of ledgerEntries) {
-      const name = pick(record);
-      if (!name) continue;
-      counts.set(name, (counts.get(name) ?? 0) + 1);
+      if (record.recordState === "voided") continue;
+      for (const name of [pick(record) ?? []].flat()) {
+        if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+      }
     }
     return [...counts.entries()]
       .sort(([a], [b]) => a.localeCompare(b, "zh-Hant"))
       .map(([name, count]) => ({ id: name, name, count }));
   }, [ledgerEntries]);
 
+  const monthOptions = useMemo(
+    () => buildOptions((record) => ledgerDateKey(record).slice(0, 7) || null)
+      .sort((a, b) => b.id.localeCompare(a.id))
+      .map((option) => ({ ...option, name: friendlyMonth(option.id, localToday()) })),
+    [buildOptions],
+  );
+  const accountOptions = useMemo(() => buildOptions(accountsOf), [buildOptions]);
   const categoryOptions = useMemo(
     () => buildOptions((record) => record.category.trim() || null),
     [buildOptions],
@@ -2580,80 +2946,26 @@ function LedgerRecordsView({
     [buildOptions],
   );
 
-  const visibleRecords = useMemo(() => {
+  const matchingRecords = useMemo(() => {
     let list = ledgerEntries;
-    if (filters.accountName) list = list.filter((record) => record.accountName === filters.accountName);
+    if (filters.month) list = list.filter((record) => ledgerDateKey(record).startsWith(filters.month ?? ""));
+    if (filters.accountName) list = list.filter((record) => accountsOf(record).includes(filters.accountName ?? ""));
     if (filters.category) list = list.filter((record) => record.category === filters.category);
     if (filters.merchant) list = list.filter((record) => record.counterparty === filters.merchant);
-    const query = filters.query.trim().toLowerCase();
-    if (query) {
-      list = list.filter((record) => [record.counterparty, record.category, record.itemName, record.accountName, record.reason, record.note]
-        .some((value) => (value ?? "").toLowerCase().includes(query)));
-    }
-    return [...list].sort((a, b) => compareLedgerRecords(a, b, filters.sort));
+    return searchRecords(list, filters.query, localToday()).sort((a, b) => compareLedgerRecords(a, b, filters.sort));
   }, [filters, ledgerEntries]);
-
-  const sections = useMemo(() => ledgerSectionDefs
-    .map((def) => ({ def, records: visibleRecords.filter((record) => def.kinds.includes(record.kind)) }))
-    .filter((section) => section.records.length > 0), [visibleRecords]);
+  const visibleRecords = matchingRecords.filter((record) => record.recordState !== "voided");
+  // A fee voided with its transfer comes back with it, so only the transfer is listed.
+  const [selected, setSelected] = useState<ReadonlySet<string> | null>(null);
+  const selectable = visibleRecords.filter(takesCategory);
+  // Only what the page shows is ever changed, so an entry filtered out drops out.
+  const chosen = selectable.filter((record) => selected?.has(record.id)).map((record) => record.id);
+  const voidedIds = new Set(ledgerEntries.filter((record) => record.recordState === "voided").map((record) => record.id));
+  const voidedRecords = matchingRecords.filter((record) => voidedIds.has(record.id) && !voidedIds.has(record.linkedRecordId ?? ""));
+  const isFiltered = Boolean(filters.query.trim() || filters.month || filters.accountName || filters.category || filters.merchant);
 
   return (
     <>
-      <header className="ledger-toolbar">
-        <h2>{t("ledger.confirmedPanel")} <span>{ledgerEntries.length}</span></h2>
-        {ledgerEntries.length > 0 ? (
-          <button className="secondary-action align-start" type="button" onClick={() => navigate(navItemFor("capture"))}>
-            <Plus size={18} aria-hidden="true" />
-            {t("ledger.startRecord")}
-          </button>
-        ) : null}
-      </header>
-      {ledgerEntries.length > 0 ? (
-        <section className="ledger-history" aria-label={t("draft.confirmedListAria")}>
-          <div className="draft-list-heading">
-            <div>
-              <p className="eyebrow">{t("draft.confirmedEyebrow")}</p>
-              <h2>{t("draft.historyTitle")}</h2>
-            </div>
-            <span>{t("draft.recordCount", { count: visibleRecords.length })}</span>
-          </div>
-          <LedgerFilterBar
-            accountOptions={accountOptions}
-            categoryOptions={categoryOptions}
-            merchantOptions={merchantOptions}
-            filters={filters}
-            onChange={setFilters}
-          />
-          {visibleRecords.length === 0 ? (
-            <p className="table-empty">{t("ledger.filterEmpty")}</p>
-          ) : null}
-          {sections.map(({ def, records: sectionRecords }) => {
-            const subtotal = ledgerSectionSubtotals(sectionRecords);
-            return (
-              <section className="ledger-kind-section" key={def.key}>
-                <div className="ledger-section-heading">
-                  <h3>{t(def.labelKey)}</h3>
-                  <span>
-                    {t("ledger.sectionCount", { count: sectionRecords.length })}
-                    {subtotal ? ` · ${t("ledger.sectionSubtotal", { total: subtotal })}` : ""}
-                  </span>
-                </div>
-                <div className="ledger-section-rows">
-                  {sectionRecords.map((record) => (
-                    <LedgerRecordCard
-                      key={record.id}
-                      record={record}
-                      onEdit={() => onBeginEditRecord(record.id)}
-                      onDelete={() => onBeginDeleteRecord(record.id)}
-                      deleteAction={deleteAction}
-                    />
-                  ))}
-                </div>
-              </section>
-            );
-          })}
-        </section>
-      ) : null}
       {draftCount > 0 ? (
         <section className="draft-list" aria-label={t("draft.pendingListAria")}>
           <div className="draft-list-heading">
@@ -2676,6 +2988,52 @@ function LedgerRecordsView({
         </section>
       ) : null}
       {draftMessage ? <p className="inline-message" aria-live="polite">{draftMessage}</p> : null}
+      {ledgerEntries.length > 0 ? (
+        <section className="ledger-history" aria-label={t("draft.confirmedListAria")}>
+          <LedgerFilterBar
+            monthOptions={monthOptions}
+            accountOptions={accountOptions}
+            categoryOptions={categoryOptions}
+            merchantOptions={merchantOptions}
+            filters={filters}
+            onChange={setFilters}
+            onSelect={selectable.length > 1 && !selected ? () => setSelected(new Set()) : undefined}
+          />
+          {visibleRecords.length === 0 ? (
+            <p className="table-empty">{isFiltered ? t("ledger.filterEmpty") : t("draft.emptyConfirmed")}</p>
+          ) : null}
+          {isFiltered && visibleRecords.length > 0 ? (
+            <output className="ledger-result"><strong>{t("ledger.filterResult", { count: visibleRecords.length })}</strong><span><FlowSummary records={visibleRecords} /></span></output>
+          ) : null}
+          <LedgerRecordList
+            records={visibleRecords}
+            today={localToday()}
+            byDay={filters.sort === "date-desc" || filters.sort === "date-asc"}
+            onEdit={onBeginEditRecord}
+            showOnlyMonth={!isFiltered}
+            selected={selected}
+            onToggle={(id) => setSelected((current) => {
+              const next = new Set(current);
+              if (!next.delete(id)) next.add(id);
+              return next;
+            })}
+          />
+          {selected ? (
+            <SelectionBar
+              count={chosen.length}
+              total={selectable.length}
+              categories={categories}
+              onSelectAll={() => setSelected(new Set(selectable.map((record) => record.id)))}
+              onApply={(category) => {
+                onSetCategory(chosen, category);
+                setSelected(null);
+              }}
+              onCancel={() => setSelected(null)}
+            />
+          ) : null}
+          <VoidedRecords records={voidedRecords} today={localToday()} onRestore={onRestore} />
+        </section>
+      ) : null}
       {ledgerEntries.length === 0 ? <section className="workspace-empty"><ReceiptText size={32} aria-hidden="true" /><p>{t("draft.emptyConfirmed")}</p><button className="primary-action" type="button" onClick={() => navigate(navItemFor("capture"))}><Plus size={18} aria-hidden="true" />{t("ledger.startRecord")}</button></section> : null}
     </>
   );
@@ -2700,7 +3058,7 @@ function LedgerDraftCard({ draft, onEditDraft, onConfirmDraft, onDiscardDraft, o
       </div>
       <div className="draft-amount">
         <strong>
-          {draft.currency} {draft.amount}
+          {formatAmountString(draft.amount, draft.currency)}
         </strong>
         <span>{kindLabel(draft.kind)}</span>
       </div>
@@ -2734,10 +3092,8 @@ function UnresolvedExpenseEditor({
 }>) {
   const [localDate, setLocalDate] = useState(record.localDate || record.periodStart);
   const [category, setCategory] = useState(record.category);
-  const [counterparty, setCounterparty] = useState(record.counterparty);
-  const [counterpartyMissing, setCounterpartyMissing] = useState(record.counterpartyMissing);
-  const [itemName, setItemName] = useState(record.itemName);
-  const [itemNameMissing, setItemNameMissing] = useState(record.itemNameMissing);
+  const [counterparty, setCounterparty] = useState(record.counterpartyMissing ? "" : record.counterparty);
+  const [itemName, setItemName] = useState(record.itemNameMissing ? "" : record.itemName);
   const [error, setError] = useState("");
   const { t } = useI18n();
 
@@ -2748,9 +3104,7 @@ function UnresolvedExpenseEditor({
       localDate,
       category,
       counterparty,
-      counterpartyMissing,
       itemName,
-      itemNameMissing,
     });
 
     if (!converted) {
@@ -2771,27 +3125,11 @@ function UnresolvedExpenseEditor({
         </label>
         <div className="form-field">
           <label htmlFor={`unresolved-merchant-${record.id}`}>{t("field.merchant")}</label>
-          <input id={`unresolved-merchant-${record.id}`} required pattern=".*\S.*" disabled={counterpartyMissing} value={counterparty} onChange={(event) => setCounterparty(event.target.value)} />
-          <label className="checkbox-field inline-checkbox">
-            <input type="checkbox" checked={counterpartyMissing} onChange={(event) => {
-              const missing = event.target.checked;
-              setCounterpartyMissing(missing);
-              setCounterparty(missing ? missingCounterpartyLabel : "");
-            }} />
-            <span>{t("field.merchantMissing")}</span>
-          </label>
+          <input id={`unresolved-merchant-${record.id}`} placeholder={t("capture.optional")} value={counterparty} onChange={(event) => setCounterparty(event.target.value)} />
         </div>
         <div className="form-field">
           <label htmlFor={`unresolved-item-${record.id}`}>{t("field.itemName")}</label>
-          <input id={`unresolved-item-${record.id}`} required pattern=".*\S.*" disabled={itemNameMissing} value={itemName} onChange={(event) => setItemName(event.target.value)} />
-          <label className="checkbox-field inline-checkbox">
-            <input type="checkbox" checked={itemNameMissing} onChange={(event) => {
-              const missing = event.target.checked;
-              setItemNameMissing(missing);
-              setItemName(missing ? missingItemNameLabel : "");
-            }} />
-            <span>{t("field.itemNameMissing")}</span>
-          </label>
+          <input id={`unresolved-item-${record.id}`} placeholder={t("capture.optional")} value={itemName} onChange={(event) => setItemName(event.target.value)} />
         </div>
         {error ? <p className="form-error full-span" role="alert">{error}</p> : null}
       </div>
@@ -2861,28 +3199,69 @@ function EditorDialog({ title, onClose, children }: Readonly<{ title: string; on
   );
 }
 
+/** What a refund gave back, or what an expense already got back. */
+function RefundNote({ record, records }: Readonly<{ record: LocalLedgerRecord; records: LocalLedgerRecord[] }>) {
+  const { t } = useI18n();
+  const today = localToday();
+  const facts = (other: LocalLedgerRecord) => ({ name: recordTitle(other), date: friendlyDate(other.localDate, today), amount: formatAmountString(other.amount, other.currency) });
+  const lines = record.kind === "refund"
+    ? records.filter((other) => refundedIds(record).includes(other.id)).map((other) => ({ id: other.id, text: t("ledger.refundOf", facts(other)) }))
+    : records
+      .filter((other) => other.kind === "refund" && other.recordState !== "voided" && refundedIds(other).includes(record.id))
+      .map((other) => ({ id: other.id, text: t("ledger.refundedBy", facts(other)) }));
+  return lines.map((line) => <p className="field-help" key={line.id}>{line.text}</p>);
+}
+
 function RecordEditor({
   record,
+  accounts,
+  categories,
+  deleteLabel,
+  onDelete,
   onSave,
   onCancel,
   onCompleteDetails,
   onUpdate,
+  onRefund,
+  onAgain,
+  otherSides: transferChoices = [],
+  onTransfer,
 }: Readonly<{
   record: LocalLedgerRecord;
-  onSave: (patch: Partial<EditableRecordFields>) => void;
+  accounts: LocalAccount[];
+  categories: readonly string[];
+  deleteLabel: string;
+  onDelete: () => void;
+  onSave: (patch: Partial<EditableRecordFields>) => string | null;
   onCancel: () => void;
   onCompleteDetails?: () => void;
   onUpdate?: (patch: Partial<EditableRecordFields>) => void;
+  onRefund?: () => void;
+  // Returns why it cannot be recorded again, or null once it is.
+  onAgain?: () => string | null;
+  // The accounts it could have moved money to or from, and what makes it a transfer.
+  otherSides?: LocalAccount[];
+  onTransfer?: (other: LocalAccount, patch: Partial<EditableRecordFields>) => string | null;
 }>) {
   const [amount, setAmount] = useState(record.amount);
   const [category, setCategory] = useState(record.category);
-  const [counterparty, setCounterparty] = useState(record.counterparty);
-  const [itemName, setItemName] = useState(record.itemName);
+  const [counterparty, setCounterparty] = useState(record.counterpartyMissing ? "" : record.counterparty);
+  const [itemName, setItemName] = useState(record.itemNameMissing ? "" : record.itemName);
   const [reason, setReason] = useState(record.reason);
   const [note, setNote] = useState(record.note);
+  const [localDate, setLocalDate] = useState(record.localDate);
+  const [accountId, setAccountId] = useState(record.accountId);
+  const [problem, setProblem] = useState<string | null>(null);
   const [recurrenceChoice, setRecurrenceChoice] = useState<RecurrenceChoice>(record.recurrenceChoice);
   const [recurrenceAmountMode, setRecurrenceAmountMode] = useState<RecurrenceAmountMode>(record.recurrenceAmountMode);
+  const [repeatEvery, setRepeatEvery] = useState<RepeatEvery>(record.repeatEvery ?? "month");
   const { t } = useI18n();
+  // The amount stays in the record's own currency, so an entry can only move
+  // to an account that holds the same one. A transfer cannot end where it began.
+  const accountChoices = accountsToOffer(accounts, record.accountName).filter((account) => account.currency === record.currency && account.id !== record.transferAccountId);
+  // An entry that covers a period has no single day to change.
+  const hasDay = Boolean(record.localDate);
+  const usesCategory = record.kind === "expense" || record.kind === "income" || Boolean(record.category);
   // Same rule as the capture form: only expenses, income, and transfers carry
   // a next-cycle intent.
   const supportsRecurrence = record.kind === "expense" || record.kind === "income" || record.kind === "transfer";
@@ -2901,39 +3280,76 @@ function RecordEditor({
       : t("capture.currentCycleOnly");
   const amountModeLabel = recurrenceAmountMode === "variable" ? t("ledger.variableAmount") : t("ledger.fixedAmount");
 
+  // What the form holds now, as changes to the entry.
+  const editedFields = (): Partial<EditableRecordFields> => {
+    const patch: Partial<EditableRecordFields> = { amount, category, reason, note };
+    // An unknown name left blank stays exactly as it was stored.
+    if (counterparty || !record.counterpartyMissing) patch.counterparty = counterparty;
+    if (itemName || !record.itemNameMissing) patch.itemName = itemName;
+    if (hasDay && localDate) patch.localDate = localDate;
+    const account = accountChoices.find((choice) => choice.id === accountId);
+    if (account && account.id !== record.accountId) {
+      patch.accountId = account.id;
+      patch.accountName = account.name;
+    }
+    if (supportsRecurrence && (
+      recurrenceChoice !== record.recurrenceChoice
+      || recurrenceAmountMode !== record.recurrenceAmountMode
+      || repeatEvery !== (record.repeatEvery ?? "month")
+      // Switched on again after it was stopped, with the same choice as then.
+      || (recurrenceExpanded && !isRecurring && recurrenceChoice !== "current-cycle-only")
+    )) {
+      patch.recurrenceChoice = recurrenceChoice;
+      patch.recurrenceAmountMode = recurrenceAmountMode;
+      patch.repeatEvery = repeatEvery;
+      // Choosing a next-cycle intent marks the record as recurring; going
+      // back to current-cycle-only turns the recurrence off again.
+      patch.recurrenceStatus = recurrenceChoice === "current-cycle-only" ? "inactive" : "active";
+    }
+    return patch;
+  };
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [otherId, setOtherId] = useState("");
+  const otherAccounts = transferChoices.filter((account) => account.id !== accountId);
+  const otherAccount = otherAccounts.find((account) => account.id === otherId) ?? otherAccounts[0];
+
   return (
-    <form className="record-editor" aria-label={t("ledger.editRecordTitle", { name: recordDisplayName(record) })} onSubmit={(event) => {
+    <form className="record-editor" aria-label={t("ledger.editRecordTitle", { name: recordTitle(record) })} onSubmit={(event) => {
       event.preventDefault();
-      const patch: Partial<EditableRecordFields> = { amount, category, counterparty, itemName, reason, note };
-      if (supportsRecurrence && (
-        recurrenceChoice !== record.recurrenceChoice
-        || recurrenceAmountMode !== record.recurrenceAmountMode
-      )) {
-        patch.recurrenceChoice = recurrenceChoice;
-        patch.recurrenceAmountMode = recurrenceAmountMode;
-        // Choosing a next-cycle intent marks the record as recurring; going
-        // back to current-cycle-only turns the recurrence off again.
-        patch.recurrenceStatus = recurrenceChoice === "current-cycle-only" ? "inactive" : "active";
-      }
-      onSave(patch);
+      setProblem(onSave(editedFields()));
     }}>
       <div className="record-editor-fields">
+      <label className="full-span">
+        <span>{t("field.itemName")}</span>
+        <input value={itemName} onChange={(event) => setItemName(event.target.value)} />
+      </label>
       <AmountField id="record-editor-amount" label={t("field.amount")} currency={record.currency} required value={amount} allowNegative={record.kind === "adjustment"} onChange={setAmount} />
+      {hasDay ? (
+        <label>
+          <span>{t("field.date")}</span>
+          <input type="date" required value={localDate} onChange={(event) => setLocalDate(event.target.value)} />
+        </label>
+      ) : null}
+      {usesCategory ? (
+        <label>
+          <span>{t("field.category")}</span>
+          <select value={category} onChange={(event) => setCategory(event.target.value)}>
+            {category === "" ? <option value="">{t("ai.choose")}</option> : null}
+            <CategoryOptions categories={!category || categories.includes(category) ? categories : [category, ...categories]} />
+          </select>
+        </label>
+      ) : null}
       <label>
-        <span>{t("field.category")}</span>
-        <input value={category} onChange={(event) => setCategory(event.target.value)} />
+        <span>{record.kind === "transfer" ? t("ai.field.sourceAccount") : t("field.account")}</span>
+        <select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
+          {/* The account may since have been removed; the entry still names it. */}
+          {accountChoices.some((account) => account.id === record.accountId) ? null : <option value={record.accountId}>{record.accountName}</option>}
+          {accountChoices.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+        </select>
       </label>
       <label>
         <span>{counterpartyLabelForKind(record.kind)}</span>
         <input value={counterparty} onChange={(event) => setCounterparty(event.target.value)} />
-      </label>
-      {/* When the reason field is hidden (non-adjustment records without
-          imported/voice reason data) the item-name field must span the full
-          grid width — otherwise it sits alone in the left column with an
-          empty half next to it. */}
-      <label className={record.kind === "adjustment" || Boolean(reason.trim()) ? undefined : "full-span"}>
-        <span>{t("field.itemName")}</span>
-        <input value={itemName} onChange={(event) => setItemName(event.target.value)} />
       </label>
       {/* 原因 only belongs to adjustments (調整原因, like the capture form);
           for other kinds it is a redundant free-text field, so it stays hidden
@@ -2954,19 +3370,19 @@ function RecordEditor({
             {t("capture.nextCycleLegend")}
             {recurrenceExpanded && recurrenceChoice !== "current-cycle-only" ? (
               <span className="recurrence-legend-date">
-                {" · "}{t("ledger.monthlyCadence")}{nextCycleShortDate(record) ? ` ${nextCycleShortDate(record)}` : ""}
+                {" · "}{nextRepeatText({ ...record, repeatEvery }, localDate)}
               </span>
             ) : null}
           </legend>
           {isRecurring && !recurrenceExpanded ? (
             <div className="recurrence-summary">
               <div className="recurrence-summary-schedule">
-                <strong>{t("ledger.monthlyCadence")}{nextCycleShortDate(record) ? ` ${nextCycleShortDate(record)}` : ""}</strong>
+                <strong>{nextRepeatText({ ...record, repeatEvery }, localDate)}</strong>
                 {record.recurrenceStatus === "paused" ? <span className="recurrence-paused-badge">{t("ledger.pausedBadge")}</span> : null}
               </div>
               <span className="recurrence-summary-text">
-                {behaviorLabel}
-                {recurrenceAmountMode === "variable" || !amount.trim() ? ` · ${amountModeLabel}` : ` · ${record.currency} ${amount}`}
+                {t(`repeat.every.${repeatEvery}`)} · {behaviorLabel}
+                {recurrenceAmountMode === "variable" || !amount.trim() ? ` · ${amountModeLabel}` : ` · ${formatAmountString(amount, record.currency)}`}
               </span>
               <div className="recurrence-summary-actions">
                 {onUpdate ? (
@@ -2987,7 +3403,7 @@ function RecordEditor({
               <label htmlFor="record-editor-recurrence-choice" className="recurrence-behavior-label">
                 <span>{t("capture.recordBehavior")}</span>
               </label>
-              <div className={`recurrence-behavior${recurrenceChoice === "current-cycle-only" ? " full-span" : ""}`}>
+              <div className="recurrence-behavior">
                 <select
                   id="record-editor-recurrence-choice"
                   value={recurrenceChoice}
@@ -3002,6 +3418,10 @@ function RecordEditor({
                 <p className="field-help">{t("ledger.currentCycleOnlyHint")}</p>
               ) : (
                 <>
+                  <label className="repeat-every">
+                    <span>{t("repeat.howOften")}</span>
+                    <select value={repeatEvery} onChange={(event) => setRepeatEvery(event.target.value as RepeatEvery)}><RepeatEveryOptions /></select>
+                  </label>
                   <label className="checkbox-field inline-checkbox">
                     <input
                       type="checkbox"
@@ -3028,6 +3448,7 @@ function RecordEditor({
                   if (!isRecurring) {
                     setRecurrenceChoice(record.recurrenceChoice);
                     setRecurrenceAmountMode(record.recurrenceAmountMode);
+                    setRepeatEvery(record.repeatEvery ?? "month");
                   }
                   setRecurrenceExpanded(false);
                 }}
@@ -3045,8 +3466,8 @@ function RecordEditor({
           type="button"
           onClick={() => {
             setRecurrenceExpanded(true);
-            // Clicking 設為週期 expresses recurring intent: default to the safe
-            // "ask me next cycle" choice instead of leaving 僅本期 selected.
+            // Asking for a repeat means one is wanted: start from the safe
+            // "ask me first" choice instead of leaving it off.
             if (record.recurrenceChoice === "current-cycle-only") setRecurrenceChoice("prompt-next-cycle");
           }}
         >
@@ -3058,55 +3479,63 @@ function RecordEditor({
           {t("ledger.completeDetails")}
         </button>
       ) : null}
+      {onAgain ? (
+        <button className="set-recurrence-toggle" type="button" onClick={() => setProblem(onAgain())}>
+          {t("ledger.recordAgain")}
+        </button>
+      ) : null}
+      {otherAccounts.length > 0 && onTransfer && !transferOpen ? (
+        <button className="set-recurrence-toggle" type="button" onClick={() => setTransferOpen(true)}>
+          {t(record.kind === "income" ? "ledger.wasTransferIn" : "ledger.wasTransferOut")}
+        </button>
+      ) : null}
+      {otherAccounts.length > 0 && onTransfer && transferOpen ? (
+        <fieldset className="turn-into-transfer full-span">
+          <legend>{t(record.kind === "income" ? "ledger.wasTransferIn" : "ledger.wasTransferOut")}</legend>
+          <label>
+            <span>{t(record.kind === "income" ? "ledger.transferCameFrom" : "ledger.transferWentTo")}</span>
+            <select value={otherAccount?.id ?? ""} onChange={(event) => setOtherId(event.target.value)}>
+              {otherAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+            </select>
+          </label>
+          <button className="secondary-action" type="button" onClick={() => { if (otherAccount) setProblem(onTransfer(otherAccount, editedFields())); }}>{t("ledger.turnIntoTransfer")}</button>
+        </fieldset>
+      ) : null}
+      {onRefund ? (
+        <button className="set-recurrence-toggle" type="button" onClick={onRefund}>
+          {t("ledger.recordRefund")}
+        </button>
+      ) : null}
       </div>
       <div className="record-editor-footer full-span">
+        {problem ? <p className="form-error" role="alert">{problem}</p> : null}
         <div className="record-editor-actions">
           <button className="primary-action" type="submit">{t("ledger.saveChanges")}</button>
           <button className="quiet-action" type="button" onClick={onCancel}>{t("ledger.cancel")}</button>
+          <button className="text-action danger-action record-editor-delete" type="button" onClick={onDelete}><Trash2 size={18} aria-hidden="true" />{deleteLabel}</button>
         </div>
       </div>
     </form>
   );
 }
 
-function HistorySuggestions({
-  records,
-  source,
-  onApply,
-}: Readonly<{
-  records: LocalLedgerRecord[];
-  source: "merchant" | "item";
-  onApply: (field: "counterparty" | "itemName" | "amount" | "account" | "category" | "currency", value: string) => void;
+/** What to fill in from an earlier entry, spelled out so one tap holds no surprise. */
+function HistorySuggestions({ suggestions, onApply }: Readonly<{
+  suggestions: readonly HistorySuggestion[];
+  onApply: (patch: HistorySuggestion["patch"]) => void;
 }>) {
   const { t } = useI18n();
+  if (suggestions.length === 0) return null;
   return (
-    <section className="history-suggestions" aria-label={source === "merchant" ? t("ledger.merchantSuggestionsAria") : t("ledger.itemSuggestionsAria")}>
-      <span className="suggestion-label">{t("ledger.historyLabel")}</span>
-      {records.map((record) => (
-        <div className="suggestion-row" key={record.id}>
-          <strong>{source === "merchant" ? record.counterparty : record.itemName}</strong>
-          <div className="suggestion-actions">
-            {source === "item" ? (
-              <SuggestionButton label={t("ledger.useMerchant", { value: record.counterparty })} onClick={() => onApply("counterparty", record.counterparty)} />
-            ) : null}
-            {source === "merchant" ? (
-              <SuggestionButton label={t("ledger.useItem", { value: record.itemName })} onClick={() => onApply("itemName", record.itemName)} />
-            ) : null}
-            <SuggestionButton label={t("ledger.useAmount", { value: `${record.currency} ${record.amount}` })} onClick={() => onApply("amount", record.amount)} />
-            <SuggestionButton label={t("ledger.useAccount", { value: record.accountName })} onClick={() => onApply("account", record.accountName)} />
-            <SuggestionButton label={t("ledger.useCategory", { value: record.category })} onClick={() => onApply("category", record.category)} />
-            <button className="suggestion-clear" type="button" onClick={() => onApply(source === "merchant" ? "counterparty" : "itemName", "")}>
-              {source === "merchant" ? t("ledger.clearMerchant") : t("ledger.clearItem")}
-            </button>
-          </div>
-        </div>
+    <section className="history-suggestions" aria-label={t("ledger.historyAria")}>
+      {suggestions.map(({ id, patch }) => (
+        <button key={id} type="button" onClick={() => onApply(patch)}>
+          <span>{[patch.itemName, patch.counterparty, patch.category, patch.account].filter(Boolean).join(" · ")}</span>
+          {patch.amount ? <strong>{formatAmountString(patch.amount, patch.currency ?? "TWD")}</strong> : null}
+        </button>
       ))}
     </section>
   );
-}
-
-function SuggestionButton({ label, onClick }: Readonly<{ label: string; onClick: () => void }>) {
-  return <button className="suggestion-button" type="button" onClick={onClick}>{label}</button>;
 }
 
 function adjustAmount(value: string, delta: number, allowNegative: boolean): string {
@@ -3116,7 +3545,9 @@ function adjustAmount(value: string, delta: number, allowNegative: boolean): str
     return delta > 0 || allowNegative ? String(delta) : "";
   }
 
-  return String(allowNegative ? current + delta : Math.max(0, current + delta));
+  // 64.1 - 10 is 54.099999999999994 to a computer.
+  const next = Number((current + delta).toFixed(2));
+  return String(allowNegative ? next : Math.max(0, next));
 }
 
 function AmountField({
@@ -3149,7 +3580,7 @@ function AmountField({
         <label htmlFor={id}>
           <span>{label}</span>
         </label>
-        {currency ? <span className="amount-currency">{currency}</span> : null}
+        {currency ? <span className="amount-currency">{currencyMark(currency)}</span> : null}
         <div className={`amount-steps ${visibleSteps.length === 3 ? "positive-only" : ""}`} aria-label={t("ledger.quickAdjustAria", { label })}>
           {visibleSteps.map((step) => (
             <button
@@ -3352,8 +3783,9 @@ function useMealCapture(
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const cameraVideoRef = useRef<HTMLVideoElement>(null);
 
-  const appendMealPhotos = (files: PhotoInput) => {
-    const incoming = Array.from(files ?? []);
+  const removeMealPhoto = (file: File) => setMealPhotoFiles((current) => current.filter((item) => item !== file));
+
+  const appendMealPhotos = (incoming: File[]) => {
     if (incoming.length === 0) return;
     setMealPhotoFiles((current) => {
       const existing = new Set(current.map((file) => `${file.name}:${file.size}:${file.lastModified}`));
@@ -3439,7 +3871,8 @@ function useMealCapture(
     onSaveMeal(meal);
     onQueueUploads(queuedMedia, mealPhotoFiles);
     setMealError("");
-    setMealSavedMessage(t("meal.savedWithPhotos", { count: meal.mediaAssetIds.length }));
+    setMealSavedMessage(t("meal.saved"));
+    setMealOccurredAt(localDateTime());
     setMealNote("");
     setMealPhotoFiles([]);
   };
@@ -3457,6 +3890,7 @@ function useMealCapture(
     cameraError,
     cameraVideoRef,
     appendMealPhotos,
+    removeMealPhoto,
     stopCamera,
     openCamera,
     captureCameraPhoto,
@@ -3469,35 +3903,24 @@ function useScanCapture(
   onSaveScans: (scans: TemporaryScan[]) => void,
   onQueueUploads: (items: UploadQueueItem[], files?: File[]) => void,
 ) {
-  const [scanFiles, setScanFiles] = useState<File[]>([]);
   const [scanError, setScanError] = useState("");
-  const [scanSavedMessage, setScanSavedMessage] = useState("");
 
-  const handleScanSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const addScans = (files: File[]) => {
     setScanError("");
-    setScanSavedMessage("");
-    if (scanFiles.length === 0 || (captureIntent !== "scan-invoice" && captureIntent !== "scan-receipt")) {
-      setScanError(t("scan.needImageError"));
-      return;
-    }
-    const mediaValidation = validateMediaBatch(scanFiles);
+    if (files.length === 0 || (captureIntent !== "scan-invoice" && captureIntent !== "scan-receipt")) return;
+    const mediaValidation = validateMediaBatch(files);
     if (!mediaValidation.ok) {
       setScanError(mediaValidation.error ?? t("scan.overLimit"));
       return;
     }
-    const queuedMedia = queueUploadFiles(scanFiles, `scan-${crypto.randomUUID()}`, captureIntent === "scan-invoice" ? "invoice-scan" : "receipt-scan");
-    const nextScans = scanFiles
+    const queuedMedia = queueUploadFiles(files, `scan-${crypto.randomUUID()}`, captureIntent === "scan-invoice" ? "invoice-scan" : "receipt-scan");
+    onSaveScans(files
       .map((file, index) => createTemporaryScan({ intent: captureIntent, fileName: file.name, mimeType: file.type, byteSize: file.size }, queuedMedia[index].id))
-      .filter((scan): scan is TemporaryScan => Boolean(scan));
-    onSaveScans(nextScans);
-    onQueueUploads(queuedMedia, scanFiles);
-    event.currentTarget.reset();
-    setScanFiles([]);
-    setScanSavedMessage(t("scan.savedMessage", { count: nextScans.length }));
+      .filter((scan): scan is TemporaryScan => Boolean(scan)));
+    onQueueUploads(queuedMedia, files);
   };
 
-  return { scanFiles, setScanFiles, scanError, setScanError, scanSavedMessage, handleScanSubmit };
+  return { scanError, addScans };
 }
 
 function CaptureStartPanel({
@@ -3505,18 +3928,20 @@ function CaptureStartPanel({
   selectedCaptureAction,
   actionIcons,
   onSelectIntent,
+  waiting,
 }: Readonly<{
   captureIntent: CaptureIntent;
   selectedCaptureAction: (typeof captureIntents)[number];
   actionIcons: Record<CaptureIntent, LucideIcon>;
   onSelectIntent: (intent: CaptureIntent) => void;
+  /** Photos that still wait for their entry, so the badge on 專區 can be followed. */
+  waiting: Partial<Record<CaptureIntent, number>>;
 }>) {
   const { t } = useI18n();
   return (
     <section className="capture-start" aria-labelledby="capture-start-title">
       <div className="capture-start-heading">
         <div>
-          <p className="eyebrow">{t("capture.quickEyebrow")}</p>
           <h2 id="capture-start-title">{t("capture.whatToRecord")}</h2>
         </div>
       </div>
@@ -3534,6 +3959,7 @@ function CaptureStartPanel({
             >
               <Icon size={18} aria-hidden="true" />
               <span>{t(action.labelKey)}</span>
+              {waiting[action.id] ? <strong className="capture-intent-count" aria-label={t("scan.waitingCount", { count: waiting[action.id] ?? 0 })}>{waiting[action.id]}</strong> : null}
             </button>
           );
         })}
@@ -3554,18 +3980,23 @@ type ManualLedgerFormProps = {
   counterpartyLabel: string;
   sourceOptions: string[];
   refundableRecords: LocalLedgerRecord[];
+  selectRefunded: (ids: string[]) => void;
+  setRefundSubtype: (subtype: DraftForm["refundSubtype"]) => void;
   selectedRefundIds: string[];
   selectedRefundHasDifferentCurrency: boolean;
   refundDifferenceNeedsClassification: boolean;
   refundDifferenceLabel: string;
-  merchantSuggestions: LocalLedgerRecord[];
-  itemSuggestions: LocalLedgerRecord[];
+  merchantSuggestions: HistorySuggestion[];
+  itemSuggestions: HistorySuggestion[];
   supportsRecurrence: boolean;
   autoRecordAllowed: boolean;
   hasUnsavedChanges: boolean;
   showCancelChoices: boolean;
   formError: string | null;
   savedMessage: string;
+  onUndoSaved: (() => void) | null;
+  budgetNote: ReactNode;
+  onOpenLedger: () => void;
   quickAccountField: QuickAccountField | null;
   quickAccountProps: React.ComponentProps<typeof QuickAccountSetup>;
   isAddingCategory: boolean;
@@ -3580,6 +4011,7 @@ type ManualLedgerFormProps = {
   updateForm: (field: keyof DraftForm, value: string) => void;
   handleSubmit: (event: FormEvent<HTMLFormElement>) => void;
   beginQuickAccountSetup: (field: QuickAccountField) => void;
+  onStartWithCash: () => void;
   setTimePrecision: (precision: DraftForm["timePrecision"]) => void;
   setMonthRange: (month: string) => void;
   selectSourceAccount: (name: string) => void;
@@ -3587,8 +4019,7 @@ type ManualLedgerFormProps = {
   selectFeeAccount: (name: string) => void;
   setTransferMode: (mode: DraftForm["transferMode"]) => void;
   setRecordKind: (kind: DraftForm["kind"]) => void;
-  setMissingExpenseField: (field: "counterparty" | "itemName", missing: boolean) => void;
-  applySuggestion: (field: "counterparty" | "itemName" | "amount" | "account" | "category" | "currency", value: string) => void;
+  applySuggestion: (patch: HistorySuggestion["patch"]) => void;
   setIsAddingCategory: Dispatch<SetStateAction<boolean>>;
   setQuickCategoryName: Dispatch<SetStateAction<string>>;
   setQuickCategoryError: Dispatch<SetStateAction<string>>;
@@ -3612,6 +4043,8 @@ type ManualLedgerDetailsProps = Pick<ManualLedgerFormProps,
   | "counterpartyLabel"
   | "sourceOptions"
   | "refundableRecords"
+  | "selectRefunded"
+  | "setRefundSubtype"
   | "selectedRefundIds"
   | "selectedRefundHasDifferentCurrency"
   | "refundDifferenceNeedsClassification"
@@ -3632,7 +4065,6 @@ type ManualLedgerDetailsProps = Pick<ManualLedgerFormProps,
   | "selectDestinationAccount"
   | "selectFeeAccount"
   | "setTransferMode"
-  | "setMissingExpenseField"
   | "applySuggestion"
   | "setIsAddingCategory"
   | "setQuickCategoryName"
@@ -3646,17 +4078,17 @@ type ManualLedgerDetailsProps = Pick<ManualLedgerFormProps,
 
 type ManualLedgerPartyFieldsProps = Pick<ManualLedgerDetailsProps,
   | "form" | "needsCategory" | "categoryOptions" | "needsCounterparty" | "counterpartyLabel" | "sourceOptions"
-  | "refundableRecords" | "selectedRefundIds" | "merchantSuggestions" | "itemSuggestions" | "isAddingCategory"
+  | "refundableRecords" | "selectRefunded" | "setRefundSubtype" | "selectedRefundIds" | "merchantSuggestions" | "itemSuggestions" | "isAddingCategory"
   | "quickCategoryName" | "quickCategoryError" | "isAddingSource" | "quickSourceName" | "quickSourceError"
-  | "setForm" | "updateForm" | "setMissingExpenseField" | "applySuggestion" | "setIsAddingCategory"
+  | "setForm" | "updateForm" | "applySuggestion" | "setIsAddingCategory"
   | "setQuickCategoryName" | "setQuickCategoryError" | "addQuickCategory" | "setIsAddingSource"
   | "setQuickSourceName" | "setQuickSourceError" | "addQuickSource"
 >;
 
 function ManualLedgerPartyFields({
-  form, needsCategory, categoryOptions, needsCounterparty, counterpartyLabel, sourceOptions, refundableRecords,
+  form, needsCategory, categoryOptions, needsCounterparty, counterpartyLabel, sourceOptions, refundableRecords, selectRefunded, setRefundSubtype,
   selectedRefundIds, merchantSuggestions, itemSuggestions, isAddingCategory, quickCategoryName, quickCategoryError,
-  isAddingSource, quickSourceName, quickSourceError, setForm, updateForm, setMissingExpenseField, applySuggestion,
+  isAddingSource, quickSourceName, quickSourceError, setForm, updateForm, applySuggestion,
   setIsAddingCategory, setQuickCategoryName, setQuickCategoryError, addQuickCategory, setIsAddingSource,
   setQuickSourceName, setQuickSourceError, addQuickSource,
 }: Readonly<ManualLedgerPartyFieldsProps>) {
@@ -3669,7 +4101,7 @@ function ManualLedgerPartyFields({
           <div className="field-control-row">
             <select id="entry-category" required value={form.category} onChange={(event) => updateForm("category", event.target.value)}>
               <option value="">{t("capture.selectCategory")}</option>
-              {categoryOptions.map((category) => <option key={category} value={category}>{category}</option>)}
+              <CategoryOptions categories={categoryOptions} />
             </select>
             <button className="icon-button" type="button" aria-label={t("capture.addCategory")} title={t("capture.addCategory")} onClick={() => { setIsAddingCategory(true); setQuickCategoryError(""); }}>
               <Plus size={18} aria-hidden="true" />
@@ -3692,13 +4124,10 @@ function ManualLedgerPartyFields({
           form={form}
           counterpartyLabel={counterpartyLabel}
           sourceOptions={sourceOptions}
-          merchantSuggestions={merchantSuggestions}
           isAddingSource={isAddingSource}
           quickSourceName={quickSourceName}
           quickSourceError={quickSourceError}
           updateForm={updateForm}
-          setMissingExpenseField={setMissingExpenseField}
-          applySuggestion={applySuggestion}
           setIsAddingSource={setIsAddingSource}
           setQuickSourceName={setQuickSourceName}
           setQuickSourceError={setQuickSourceError}
@@ -3707,33 +4136,30 @@ function ManualLedgerPartyFields({
       ) : null}
       {form.kind === "refund" ? (
         <>
-          <label><span>{t("field.refundType")}</span><select value={form.refundSubtype} onChange={(event) => updateForm("refundSubtype", event.target.value as DraftForm["refundSubtype"])}><option value="refund">{t("capture.storeRefund")}</option><option value="payback">{t("capture.friendPayback")}</option></select></label>
-          {form.refundSubtype === "payback" ? (
-            <label htmlFor="entry-refund-links"><span>{t("field.originalExpense")}</span><select id="entry-refund-links" aria-label={t("field.originalExpense")} required multiple value={selectedRefundIds} onChange={(event) => { const ids = [...event.target.selectedOptions].map((option) => option.value).filter(Boolean); setForm((current) => ({ ...current, refundLinkedRecordId: ids[0] ?? "", refundLinkedRecordIds: ids })); }}><option value="">{t("capture.selectLinkedExpense")}</option>{refundableRecords.map((record) => <option key={record.id} value={record.id}>{record.localDate} · {record.counterparty} · {record.currency} {record.amount}</option>)}</select><small>{t("capture.linkedExpenseHint")}</small></label>
-          ) : null}
+          <label><span>{t("field.refundType")}</span><select value={form.refundSubtype} onChange={(event) => setRefundSubtype(event.target.value as DraftForm["refundSubtype"])}><option value="refund">{t("capture.storeRefund")}</option><option value="payback">{t("capture.friendPayback")}</option></select></label>
+          <RefundPicker expenses={refundableRecords} selectedIds={selectedRefundIds} onChange={selectRefunded} />
         </>
       ) : null}
       {form.kind === "expense" ? (
         <div className="form-field entry-item-name-field">
           <label htmlFor="entry-item-name"><span>{t("field.itemName")}</span></label>
-          <input id="entry-item-name" required pattern=".*\S.*" disabled={form.itemNameMissing} value={form.itemName} onChange={(event) => updateForm("itemName", event.target.value)} />
-          <label className="checkbox-field inline-checkbox"><input type="checkbox" checked={form.itemNameMissing} onChange={(event) => setMissingExpenseField("itemName", event.target.checked)} /><span>{t("field.itemNameMissing")}</span></label>
-          {itemSuggestions.length > 0 && !form.itemNameMissing ? <HistorySuggestions records={itemSuggestions} source="item" onApply={applySuggestion} /> : null}
+          <input id="entry-item-name" placeholder={t("capture.optional")} value={form.itemName} onChange={(event) => updateForm("itemName", event.target.value)} />
         </div>
       ) : null}
+      <HistorySuggestions suggestions={itemSuggestions.length > 0 ? itemSuggestions : merchantSuggestions} onApply={applySuggestion} />
     </>
   );
 }
 
 type ManualLedgerCounterpartyFieldProps = Pick<ManualLedgerPartyFieldsProps,
-  | "form" | "counterpartyLabel" | "sourceOptions" | "merchantSuggestions" | "isAddingSource"
-  | "quickSourceName" | "quickSourceError" | "updateForm" | "setMissingExpenseField" | "applySuggestion"
+  | "form" | "counterpartyLabel" | "sourceOptions" | "isAddingSource"
+  | "quickSourceName" | "quickSourceError" | "updateForm"
   | "setIsAddingSource" | "setQuickSourceName" | "setQuickSourceError" | "addQuickSource"
 >;
 
 function ManualLedgerCounterpartyField({
-  form, counterpartyLabel, sourceOptions, merchantSuggestions, isAddingSource, quickSourceName, quickSourceError,
-  updateForm, setMissingExpenseField, applySuggestion, setIsAddingSource, setQuickSourceName, setQuickSourceError,
+  form, counterpartyLabel, sourceOptions, isAddingSource, quickSourceName, quickSourceError,
+  updateForm, setIsAddingSource, setQuickSourceName, setQuickSourceError,
   addQuickSource,
 }: Readonly<ManualLedgerCounterpartyFieldProps>) {
   const { t } = useI18n();
@@ -3769,9 +4195,7 @@ function ManualLedgerCounterpartyField({
   return (
     <div className="form-field">
       <label htmlFor="entry-counterparty"><span>{counterpartyLabel}</span></label>
-      <input id="entry-counterparty" required pattern=".*\S.*" title={t("capture.enterMerchantTitle", { label: counterpartyLabel })} value={form.counterparty} disabled={form.kind === "expense" && form.counterpartyMissing} onChange={(event) => updateForm("counterparty", event.target.value)} />
-      {form.kind === "expense" ? <label className="checkbox-field inline-checkbox"><input type="checkbox" checked={form.counterpartyMissing} onChange={(event) => setMissingExpenseField("counterparty", event.target.checked)} /><span>{t("field.merchantMissing")}</span></label> : null}
-      {form.kind === "expense" && merchantSuggestions.length > 0 && !form.counterpartyMissing ? <HistorySuggestions records={merchantSuggestions} source="merchant" onApply={applySuggestion} /> : null}
+      <input id="entry-counterparty" {...(form.kind === "expense" ? { placeholder: t("capture.optional") } : { required: true, pattern: String.raw`.*\S.*`, title: t("capture.enterMerchantTitle", { label: counterpartyLabel }) })} value={form.counterparty} onChange={(event) => updateForm("counterparty", event.target.value)} />
     </div>
   );
 }
@@ -3808,7 +4232,7 @@ function RefundFields({ form, selectedRefundHasDifferentCurrency, refundDifferen
     : t("capture.differenceExcess");
   return (
     <>
-      <label className="full-span"><span>{t("field.refundReason")}</span><textarea required value={form.refundReason} onChange={(event) => updateForm("refundReason", event.target.value)} /></label>
+      <label className="full-span"><span>{t("field.refundReason")}</span><input placeholder={t("capture.optional")} value={form.refundReason} onChange={(event) => updateForm("refundReason", event.target.value)} /></label>
       {refundDifferenceNeedsClassification ? (
         <label className="full-span warning-field">
           <span>{refundDifferenceLabel}</span>
@@ -3825,11 +4249,23 @@ function RefundFields({ form, selectedRefundHasDifferentCurrency, refundDifferen
   );
 }
 
+/** Spending and income start with how much and what for; the rest is mostly filled in already. */
+// 現金, and Savings (USD): the currency is said when it is not the usual one.
+function accountOption(account: LocalAccount): string {
+  return account.currency === "TWD" ? account.name : `${account.name} (${account.currency})`;
+}
+
+function startsWithAmount(form: DraftForm): boolean {
+  return form.kind === "expense" || form.kind === "income";
+}
+
 function ManualLedgerDetails(props: Readonly<ManualLedgerDetailsProps>) {
+  const amountFirst = startsWithAmount(props.form);
   return (
     <fieldset className="entry-details">
+      {amountFirst ? <ManualLedgerMoneyFields {...props} /> : null}
       <ManualLedgerPartyFields {...props} />
-      <ManualLedgerMoneyFields {...props} />
+      {amountFirst ? null : <ManualLedgerMoneyFields {...props} />}
     </fieldset>
   );
 }
@@ -3850,7 +4286,7 @@ function ManualLedgerAccountField({
       <div className="field-control-row">
         <select id="entry-account" required disabled={accounts.length === 0} value={form.account} onChange={(event) => selectSourceAccount(event.target.value)}>
           <option value="">{accounts.length === 0 ? t("capture.addAccount") : t("capture.selectAccount")}</option>
-          {accounts.map((account) => <option key={account.id} value={account.name}>{account.name} ({account.currency})</option>)}
+          {accountsToOffer(accounts, form.account).map((account) => <option key={account.id} value={account.name}>{accountOption(account)}</option>)}
         </select>
         <button className="icon-button" type="button" aria-label={t("capture.addAccount")} title={t("capture.addAccount")} onClick={() => beginQuickAccountSetup("account")}><Plus size={18} aria-hidden="true" /></button>
       </div>
@@ -3910,22 +4346,24 @@ function ManualLedgerTimingFields({
 function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
   const {
     form, accounts, hasSelectedAccount, isUnresolvedExpense, isTransfer, needsCategory, categoryOptions,
-    needsCounterparty, counterpartyLabel, sourceOptions, refundableRecords, selectedRefundIds,
+    needsCounterparty, counterpartyLabel, sourceOptions, refundableRecords, selectRefunded, setRefundSubtype, selectedRefundIds,
     selectedRefundHasDifferentCurrency, refundDifferenceNeedsClassification, refundDifferenceLabel,
     merchantSuggestions, itemSuggestions, supportsRecurrence, autoRecordAllowed, hasUnsavedChanges,
-    showCancelChoices, formError, savedMessage, quickAccountField, quickAccountProps, isAddingCategory, quickCategoryName,
+    showCancelChoices, formError, savedMessage, onUndoSaved, budgetNote, onOpenLedger, quickAccountField, quickAccountProps, isAddingCategory, quickCategoryName,
     quickCategoryError, isAddingSource, quickSourceName,
      quickSourceError, setForm, setFormError, setSavedMessage, updateForm, handleSubmit, beginQuickAccountSetup, setTimePrecision, setMonthRange,
     selectSourceAccount, selectDestinationAccount, selectFeeAccount, setTransferMode, setRecordKind,
-    setMissingExpenseField, applySuggestion, setIsAddingCategory, setQuickCategoryName, setQuickCategoryError,
+    applySuggestion, setIsAddingCategory, setQuickCategoryName, setQuickCategoryError,
     addQuickCategory, setIsAddingSource, setQuickSourceName, setQuickSourceError, addQuickSource, resetEntry,
     keepEntryAsDraft, setShowCancelChoices,
   } = props;
   const { t } = useI18n();
+  const accountLast = hasSelectedAccount && startsWithAmount(form);
+  const accountField = <ManualLedgerAccountField form={form} accounts={accounts} isTransfer={isTransfer} quickAccountField={quickAccountField} quickAccountProps={quickAccountProps} beginQuickAccountSetup={beginQuickAccountSetup} selectSourceAccount={selectSourceAccount} />;
   return (
-    <form className={`draft-form ${hasSelectedAccount ? "has-selected-account" : "needs-account"}`} id="manual-draft-form" onSubmit={handleSubmit}>
+    <form className={`draft-form ${hasSelectedAccount ? "has-selected-account" : "needs-account"}${accountLast ? " account-last" : ""}`} id="manual-draft-form" onSubmit={handleSubmit}>
               <ManualLedgerTimingFields form={form} hasSelectedAccount={hasSelectedAccount} isUnresolvedExpense={isUnresolvedExpense} setTimePrecision={setTimePrecision} setMonthRange={setMonthRange} updateForm={updateForm} setRecordKind={setRecordKind} />
-              <ManualLedgerAccountField form={form} accounts={accounts} isTransfer={isTransfer} quickAccountField={quickAccountField} quickAccountProps={quickAccountProps} beginQuickAccountSetup={beginQuickAccountSetup} selectSourceAccount={selectSourceAccount} />
+              {accountLast ? null : accountField}
               {hasSelectedAccount ? (
                 <ManualLedgerDetails
                   form={form}
@@ -3937,6 +4375,8 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                   counterpartyLabel={counterpartyLabel}
                   sourceOptions={sourceOptions}
                   refundableRecords={refundableRecords}
+                  selectRefunded={selectRefunded}
+                  setRefundSubtype={setRefundSubtype}
                   selectedRefundIds={selectedRefundIds}
                   selectedRefundHasDifferentCurrency={selectedRefundHasDifferentCurrency}
                   refundDifferenceNeedsClassification={refundDifferenceNeedsClassification}
@@ -3957,7 +4397,6 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                   selectDestinationAccount={selectDestinationAccount}
                   selectFeeAccount={selectFeeAccount}
                   setTransferMode={setTransferMode}
-                  setMissingExpenseField={setMissingExpenseField}
                   applySuggestion={applySuggestion}
                   setIsAddingCategory={setIsAddingCategory}
                   setQuickCategoryName={setQuickCategoryName}
@@ -3974,20 +4413,23 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                   <span>{t("capture.selectAccountFirstDetail")}</span>
                 </div>
               )}
+              {accountLast ? accountField : null}
               {supportsRecurrence && hasSelectedAccount ? (
-                <fieldset className="recurrence-control full-span" aria-label={t("capture.nextCycleLegend")}>
+                <details className="recurrence-details full-span" open={form.recurrenceChoice !== "current-cycle-only" || undefined}>
+                <summary>{t("capture.repeatsMonthly")}</summary>
+                <fieldset className="recurrence-control" aria-label={t("capture.nextCycleLegend")}>
                   <legend>
                     {t("capture.nextCycleLegend")}
-                    {form.recurrenceChoice !== "current-cycle-only" && (form.date || form.periodStart) ? (
+                    {form.recurrenceChoice !== "current-cycle-only" && form.date ? (
                       <span className="recurrence-legend-date">
-                        {" · "}{t("ledger.monthlyCadence")}{form.date || form.periodStart ? ` ${shortDateOf(addMonthsClamped(form.date || form.periodStart, 1))}` : ""}
+                        {" · "}{t("repeat.next", { date: friendlyDate(firstRepeatDate(form.date, localToday(), undefined, form.repeatEvery), localToday()) })}
                       </span>
                     ) : null}
                   </legend>
                   <label htmlFor="entry-recurrence-choice" className="recurrence-behavior-label">
                     <span>{t("capture.recordBehavior")}</span>
                   </label>
-                  <div className={`recurrence-behavior${form.recurrenceChoice === "current-cycle-only" ? " full-span" : ""}`}>
+                  <div className="recurrence-behavior">
                     <select
                       id="entry-recurrence-choice"
                       disabled={!hasSelectedAccount}
@@ -4003,6 +4445,10 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                     <p className="field-help">{t("ledger.currentCycleOnlyHint")}</p>
                   ) : (
                     <>
+                      <label className="repeat-every">
+                        <span>{t("repeat.howOften")}</span>
+                        <select value={form.repeatEvery ?? "month"} onChange={(event) => updateForm("repeatEvery", event.target.value as RepeatEvery)}><RepeatEveryOptions /></select>
+                      </label>
                       <label className="checkbox-field inline-checkbox">
                         <input
                           type="checkbox"
@@ -4027,9 +4473,20 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                     <p className="field-help">{t("capture.autoRecordHint")}</p>
                   ) : null}
                 </fieldset>
+                </details>
               ) : null}
               {formError ? <p className="form-error full-span" role="alert">{formError}</p> : null}
-              {savedMessage ? <p className="form-success full-span" aria-live="polite">{savedMessage}</p> : null}
+              {savedMessage ? (
+                <output className="form-success full-span">
+                  <span>{savedMessage}{onUndoSaved ? budgetNote : null}</span>
+                  {onUndoSaved ? (
+                    <>
+                      <button className="quiet-action" type="button" onClick={onUndoSaved}>{t("ai.undo")}</button>
+                      <button className="quiet-action" type="button" onClick={onOpenLedger}>{t("capture.openLedger")}</button>
+                    </>
+                  ) : null}
+                </output>
+              ) : null}
               {hasSelectedAccount ? (
                 <>
                   {showCancelChoices ? (
@@ -4053,16 +4510,17 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
 }
 
 function ManualLedgerPanel(props: Readonly<ManualLedgerFormProps>) {
-  const { accounts, beginQuickAccountSetup, quickAccountField, quickAccountProps } = props;
+  const { accounts, beginQuickAccountSetup, onStartWithCash, quickAccountField, quickAccountProps } = props;
   const { t } = useI18n();
   return (
-    <Panel key="manual-ledger" title={t("capture.manualPanelTitle")} eyebrow={t("capture.manualPanelEyebrow")}>
+    <Panel key="manual-ledger" title={t("capture.manualPanelTitle")}>
       {accounts.length === 0 ? (
         <section className="manual-empty-state" aria-label={t("capture.needAccountAria")} aria-live="polite">
           <span className="eyebrow">{t("capture.needAccountEyebrow")}</span>
           <h3>{t("capture.createFirstAccount")}</h3>
           <p>{t("capture.needAccountCopy")}</p>
-          <button className="primary-action align-start" type="button" onClick={() => beginQuickAccountSetup("account")}>{t("capture.createFirstAccountAction")}</button>
+          <button className="primary-action align-start" type="button" onClick={onStartWithCash}>{t("capture.startWithCash")}</button>
+          <button className="quiet-action align-start" type="button" onClick={() => beginQuickAccountSetup("account")}>{t("capture.createFirstAccountAction")}</button>
         </section>
       ) : (
         <ManualLedgerForm {...props} />
@@ -4115,6 +4573,8 @@ function resolveNewEntitiesFor(
 
 function VoiceCapturePage({
   accounts,
+  records,
+  onOpenLedger,
   entityPolicy,
   mode,
   onModeChange,
@@ -4122,9 +4582,20 @@ function VoiceCapturePage({
   setCustomCategories,
   onAddAccount,
   onSaveRecord,
+  onUndoSave,
+  onFixRecord,
+  onRemoveRecord,
   onSaveDraft,
+  onImport,
+  onUndoImport,
+  onMoveStart,
 }: Readonly<{
   accounts: LocalAccount[];
+  records: LocalLedgerRecord[];
+  onImport: StatementImportProps["onImport"];
+  onUndoImport: StatementImportProps["onUndoImport"];
+  onMoveStart: StatementImportProps["onMoveStart"];
+  onOpenLedger: () => void;
   entityPolicy: AiEntityPolicy;
   mode: "a" | "b";
   onModeChange: (mode: "a" | "b") => void;
@@ -4132,28 +4603,58 @@ function VoiceCapturePage({
   setCustomCategories: Dispatch<SetStateAction<string[]>>;
   onAddAccount: (account: LocalAccount) => void;
   onSaveRecord: (draft: TransactionDraft, extraAccounts?: LocalAccount[]) => string | null;
+  onUndoSave: (draftIds: string[]) => void;
+  onFixRecord: (id: string, to: Fix) => string | null;
+  onRemoveRecord: (id: string) => void;
   onSaveDraft: (draft: TransactionDraft) => void;
 }>) {
   const categories = useMemo(
     () => [...new Set([...expenseCategories, ...incomeCategories, ...customCategories])],
     [customCategories],
   );
+  const history = useMemo(() => captureHistory(records), [records]);
+  const usual = useMemo(() => usualEntries(records, accountsToOffer(accounts), localToday()), [records, accounts]);
 
   const resolveNewEntities = (suggestion: NewEntityCarrier): LocalAccount[] | false =>
     resolveNewEntitiesFor(suggestion, accounts, customCategories, setCustomCategories, onAddAccount);
+
+  // Someone who has no account yet can still say a sentence: the first save
+  // creates a cash account, marked as new on the entry before they confirm.
+  const starting = accounts.length === 0;
+  const [withStatement, setWithStatement] = useState(() => window.location.hash === "#statement");
+  const { state: authState, identities } = useAuth();
+
+  if (withStatement) {
+    return (
+      <section className="capture-layout">
+        <button className="quiet-action statement-back" type="button" onClick={() => { window.history.replaceState(null, "", window.location.pathname); setWithStatement(false); }}>{t("statement.back")}</button>
+        <StatementImport accounts={accounts} records={records} categories={categories} onAddAccount={onAddAccount} onImport={onImport} onUndoImport={onUndoImport} onMoveStart={onMoveStart} onOpenLedger={onOpenLedger} signInEmail={authState === "signed-in" ? googleAddress(identities) : ""} />
+      </section>
+    );
+  }
 
   return (
     <section className="capture-layout">
       <AiLedgerPanel
         accounts={accounts}
         categories={categories}
-        entityPolicy={entityPolicy}
+        defaultAccount={starting ? t("capture.starterAccount") : defaultCaptureAccount(accountsToOffer(accounts), records)}
+        history={history}
+        records={records}
+        usual={usual}
+        onOpenLedger={onOpenLedger}
+        entityPolicy={starting ? { ...entityPolicy, account: "auto" } : entityPolicy}
         mode={mode}
         onModeChange={onModeChange}
         onResolveNewEntities={resolveNewEntities}
         onSaveRecord={onSaveRecord}
+        onUndoSave={onUndoSave}
+        onFixRecord={onFixRecord}
+        onRemoveRecord={onRemoveRecord}
+        balanceOf={balanceReader(accounts, records)}
         onSaveDraft={onSaveDraft}
       />
+      <button className="quiet-action statement-entry" type="button" onClick={() => setWithStatement(true)}>{t("statement.heading")}</button>
     </section>
   );
 }
@@ -4171,8 +4672,13 @@ function CapturePage({
   onAddAccount,
   onSaveInitialFunding,
   onSaveRecord,
+  onUndoSave,
+  onFixRecord,
+  onRemoveRecord,
   onSaveDraft,
+  meals,
   onSaveMeal,
+  onDeleteMeal,
   scans,
   onSaveScans,
   onUpdateScan,
@@ -4193,8 +4699,13 @@ function CapturePage({
   onAddAccount: (account: LocalAccount) => void;
   onSaveInitialFunding: (account: LocalAccount, draft: TransactionDraft) => boolean;
   onSaveRecord: (draft: TransactionDraft, extraAccounts?: LocalAccount[]) => string | null;
+  onUndoSave: (draftIds: string[]) => void;
+  onFixRecord: (id: string, to: Fix) => string | null;
+  onRemoveRecord: (id: string) => void;
   onSaveDraft: (draft: TransactionDraft) => void;
+  meals: MealEntry[];
   onSaveMeal: (meal: MealEntry) => void;
+  onDeleteMeal: (meal: MealEntry) => void;
   scans: TemporaryScan[];
   onSaveScans: (scans: TemporaryScan[]) => void;
   onUpdateScan: (scan: TemporaryScan) => void;
@@ -4203,8 +4714,16 @@ function CapturePage({
   onQueueUploads: (items: UploadQueueItem[], files?: File[]) => void;
   onClearUploads: (ids: string[]) => void;
 }>) {
-  const initialForm: DraftForm = draftToEdit ? { ...draftToEdit } : createEmptyDraftForm();
+  // Most entries come from the account used last, so the form starts there.
+  const emptyForm = (): DraftForm => {
+    const account = accounts.find((item) => item.name === defaultCaptureAccount(accountsToOffer(accounts), records));
+    const empty = createEmptyDraftForm();
+    return account ? { ...empty, account: account.name, currency: account.currency } : empty;
+  };
+  const [cameWithDraft] = useState(draftToEdit !== null);
+  const initialForm: DraftForm = draftToEdit ? withBlankNames(draftToEdit) : emptyForm();
   const [form, setForm] = useState<DraftForm>(initialForm);
+  const [guessedCategory, setGuessedCategory] = useState("");
   const [cleanForm, setCleanForm] = useState<DraftForm>(initialForm);
   const [formError, setFormError] = useState<string | null>(null);
   const [showCancelChoices, setShowCancelChoices] = useState(false);
@@ -4214,7 +4733,7 @@ function CapturePage({
   const [quickAccountType, setQuickAccountType] = useState("cash");
   const [quickAccountAllowNegative, setQuickAccountAllowNegative] = useState(true);
   const [quickAccountBalance, setQuickAccountBalance] = useState("");
-  const [quickAccountBalanceDate, setQuickAccountBalanceDate] = useState(localDate());
+  const [quickAccountBalanceDate, setQuickAccountBalanceDate] = useState(localToday());
   const [quickAccountError, setQuickAccountError] = useState("");
   const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [quickCategoryName, setQuickCategoryName] = useState("");
@@ -4225,9 +4744,7 @@ function CapturePage({
   const [quickSourceError, setQuickSourceError] = useState("");
   const [savedMessage, setSavedMessage] = useState("");
   const [captureIntent, setCaptureIntent] = useState<CaptureIntent>("manual-ledger");
-  const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
   const [attachmentError, setAttachmentError] = useState("");
-  const [attachmentSavedMessage, setAttachmentSavedMessage] = useState("");
   const {
     mealOccurredAt,
     setMealOccurredAt,
@@ -4241,38 +4758,34 @@ function CapturePage({
     cameraError,
     cameraVideoRef,
     appendMealPhotos,
+    removeMealPhoto,
     stopCamera,
     openCamera,
     captureCameraPhoto,
     handleMealSubmit,
   } = useMealCapture(onSaveMeal, onQueueUploads);
-  const {
-    scanFiles,
-    setScanFiles,
-    scanError,
-    setScanError,
-    scanSavedMessage,
-    handleScanSubmit,
-  } = useScanCapture(captureIntent, onSaveScans, onQueueUploads);
+  const { scanError, addScans } = useScanCapture(captureIntent, onSaveScans, onQueueUploads);
+  // The receipt being typed in by hand, shown above the form until it is saved.
+  // The entry just saved and what the form held, for 復原.
+  const [lastSaved, setLastSaved] = useState<{ id: string; form: DraftForm } | null>(null);
+  const [referenceScanId, setReferenceScanId] = useState<string | null>(null);
+  const waitingScans = (intent: CaptureIntent) => scans.filter((scan) => scan.intent === intent && (scan.state === "temporary" || scan.state === "retained")).length;
+  const referenceScan = scans.find((scan) => scan.id === referenceScanId && (scan.state === "temporary" || scan.state === "retained")) ?? null;
+  const removeScan = (scan: TemporaryScan) => {
+    onUpdateScan(discardTemporaryScan(scan));
+    onClearUploads(uploadQueue.filter((item) => item.id === scan.id && item.status !== "uploaded").map((item) => item.id));
+  };
   const hasUnsavedChanges = JSON.stringify(form) !== JSON.stringify(cleanForm);
 
-  const handleAttachmentSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const addAttachments = (files: File[]) => {
     setAttachmentError("");
-    setAttachmentSavedMessage("");
-    if (attachmentFiles.length === 0) {
-      setAttachmentError(t("attach.needPhoto"));
-      return;
-    }
-    const mediaValidation = validateMediaBatch(attachmentFiles);
+    if (files.length === 0) return;
+    const mediaValidation = validateMediaBatch(files);
     if (!mediaValidation.ok) {
       setAttachmentError(mediaValidation.error ?? t("attach.overLimit"));
       return;
     }
-    const queuedMedia = queueUploadFiles(attachmentFiles, `attachment-${crypto.randomUUID()}`, "attachment");
-    onQueueUploads(queuedMedia, attachmentFiles);
-    setAttachmentFiles([]);
-    setAttachmentSavedMessage(t("attach.saved", { count: queuedMedia.length }));
+    onQueueUploads(queueUploadFiles(files, `attachment-${crypto.randomUUID()}`, "attachment"), files);
   };
 
   useEffect(() => {
@@ -4296,7 +4809,15 @@ function CapturePage({
   const updateForm = (field: keyof DraftForm, value: string) => {
     setFormError(null);
     setSavedMessage("");
-    setForm((current) => ({ ...current, [field]: value }));
+    if (field === "category") setGuessedCategory("");
+    const patch: Partial<DraftForm> = { [field]: value };
+    // A category the user chose stays; only an empty one, or an earlier guess, follows the words.
+    if (form.kind === "expense" && (field === "itemName" || field === "counterparty") && (!form.category || form.category === guessedCategory)) {
+      const guess = guessCategory(field === "itemName" ? value : form.itemName, field === "counterparty" ? value : form.counterparty, { categories: expenseCategories.concat(customCategories), history: aiHistory, hour: new Date().getHours() });
+      setGuessedCategory(guess);
+      patch.category = guess;
+    }
+    setForm((current) => ({ ...current, ...patch }));
   };
 
   const isTransfer = form.kind === "transfer";
@@ -4307,6 +4828,7 @@ function CapturePage({
   const hasSelectedAccount = accounts.some((account) => account.name === form.account);
   const categoryOptions = (form.kind === "income" ? incomeCategories : expenseCategories).concat(customCategories);
   const aiCategories = [...new Set([...expenseCategories, ...incomeCategories, ...customCategories])];
+  const aiHistory = useMemo(() => captureHistory(records), [records]);
 
   // Creates the not-yet-existing accounts/categories an AI suggestion carries,
   // right before the confirmed write (see ADR 0012). New accounts follow the
@@ -4320,21 +4842,14 @@ function CapturePage({
     [customSources, records],
   );
   const refundableRecords = records.filter((record) => record.kind === "expense" && record.recordState !== "voided");
-  const merchantSuggestions = form.counterparty.trim()
-    ? records.filter((record) => record.recordState !== "voided" && record.counterparty.toLocaleLowerCase().includes(form.counterparty.trim().toLocaleLowerCase())).slice(0, 5)
-    : [];
-  const itemSuggestions = form.itemName.trim()
-    ? records.filter((record) => record.recordState !== "voided" && record.itemName?.toLocaleLowerCase().includes(form.itemName.trim().toLocaleLowerCase())).slice(0, 5)
-    : [];
+  const merchantSuggestions = suggestFromHistory("counterparty", form, records, accounts);
+  const itemSuggestions = suggestFromHistory("itemName", form, records, accounts);
   const selectedRefundIds = selectedRefundIdsFor(form);
   const selectedRefundRecords = refundableRecords.filter((record) => selectedRefundIds.includes(record.id));
   const selectedRefundHasDifferentCurrency = selectedRefundRecords.some((record) => record.currency !== form.currency);
-  const linkedRefundAmount = selectedRefundRecords
-    .filter((record) => record.currency === form.currency)
-    .reduce((total, record) => total + Number(record.amount), 0);
+  const linkedRefundAmount = refundableAmount(selectedRefundRecords, form.currency, records);
   const refundDifferenceNeedsClassification = Boolean(
     form.kind === "refund"
-      && form.refundSubtype === "payback"
       && selectedRefundRecords.length > 0
       && (selectedRefundHasDifferentCurrency || Number(form.amount) > linkedRefundAmount),
   );
@@ -4387,14 +4902,48 @@ function CapturePage({
     });
   };
 
+  const startWithCash = () => {
+    const account = createLocalAccount(t("capture.starterAccount"), "TWD", crypto.randomUUID(), "cash");
+    if (!account) return;
+    onAddAccount(account);
+    setForm((current) => ({ ...current, account: account.name, currency: account.currency }));
+  };
+
   const beginQuickAccountSetup = (field: QuickAccountField) => {
     setQuickAccountField(field);
     setQuickAccountName("");
     setQuickAccountType("cash");
     setQuickAccountAllowNegative(true);
     setQuickAccountBalance("");
-    setQuickAccountBalanceDate(localDate());
+    setQuickAccountBalanceDate(localToday());
     setQuickAccountError("");
+  };
+
+  const selectRefunded = (ids: string[]) => {
+    setFormError(null);
+    setSavedMessage("");
+    const chosen = refundableRecords.filter((record) => ids.includes(record.id));
+    const before = refundableAmount(selectedRefundRecords, form.currency, records);
+    const total = refundableAmount(chosen, form.currency, records);
+    const suggested = total > 0 ? String(total) : "";
+    setForm((current) => ({
+      ...current,
+      refundLinkedRecordId: ids[0] ?? "",
+      refundLinkedRecordIds: ids,
+      category: current.category || chosen[0]?.category || "",
+      // An amount the user typed stays; one that was filled in follows the choice.
+      amount: !current.amount || Number(current.amount) === before ? suggested : current.amount,
+      counterparty: current.counterparty || (current.refundSubtype === "refund" && chosen[0] ? recordMerchant(chosen[0]) || recordTitle(chosen[0]) : ""),
+    }));
+  };
+
+  // A shop gives back its own sale, but a friend is someone else.
+  const setRefundSubtype = (refundSubtype: DraftForm["refundSubtype"]) => {
+    const shop = selectedRefundRecords[0] ? recordMerchant(selectedRefundRecords[0]) || recordTitle(selectedRefundRecords[0]) : "";
+    setForm((current) => {
+      const cleared = current.counterparty === shop ? "" : current.counterparty;
+      return { ...current, refundSubtype, counterparty: refundSubtype === "payback" ? cleared : current.counterparty || shop };
+    });
   };
 
   const setRecordKind = (kind: DraftForm["kind"]) => {
@@ -4442,28 +4991,18 @@ function CapturePage({
     setIsAddingSource(false);
   };
 
-  const applySuggestion = (field: "counterparty" | "itemName" | "amount" | "account" | "category" | "currency", value: string) => {
-    if (field === "account") {
-      selectSourceAccount(value);
-      return;
-    }
-
-    updateForm(field, value);
-  };
-
-  const setMissingExpenseField = (field: "counterparty" | "itemName", missing: boolean) => {
+  const applySuggestion = (patch: HistorySuggestion["patch"]) => {
     setFormError(null);
     setSavedMessage("");
-    setForm((current) => ({
-      ...current,
-      ...missingExpenseFieldPatch(field, missing),
-    }));
+    setForm((current) => ({ ...current, ...patch }));
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError(null);
-    const nextDraft = createTransactionDraft(form, draftId(), accounts);
+    // The type already says why the money came back, so a reason is extra.
+    const reason = form.refundReason.trim() || t(form.refundSubtype === "payback" ? "capture.friendPayback" : "capture.storeRefund");
+    const nextDraft = createTransactionDraft(form.kind === "refund" ? { ...form, refundReason: reason } : form, draftId(), accounts);
 
     if (!nextDraft) {
       setFormError(t("ledger.fillRequired"));
@@ -4483,6 +5022,8 @@ function CapturePage({
 
     const nextCleanForm: DraftForm = {
       ...form,
+      // The next thing is rarely of the same kind, and a leftover one files it wrongly.
+      category: "",
       counterparty: "",
       counterpartyMissing: false,
       itemName: "",
@@ -4505,7 +5046,12 @@ function CapturePage({
       periodStart: "",
       periodEnd: "",
     };
+    // A temporary receipt has done its job once its record is in the ledger; one
+    // the user chose to keep stays.
+    if (referenceScan?.state === "temporary") removeScan(referenceScan);
+    setReferenceScanId(null);
     setSavedMessage(t("ledger.savedMessage"));
+    setLastSaved({ id: nextDraft.id, form });
     setForm(nextCleanForm);
     setCleanForm(nextCleanForm);
     if (draftToEdit) {
@@ -4515,18 +5061,31 @@ function CapturePage({
     setShowCancelChoices(false);
   };
 
+  const undoSaved = () => {
+    if (!lastSaved) return;
+    onUndoSave([lastSaved.id]);
+    setForm(lastSaved.form);
+    setLastSaved(null);
+    setSavedMessage(t("ai.undone"));
+  };
+
   const resetEntry = () => {
-    const nextForm = createEmptyDraftForm();
+    const nextForm = emptyForm();
     setForm(nextForm);
     setCleanForm(nextForm);
     setFormError(null);
     setSavedMessage(t("ledger.cancelledMessage"));
+    setLastSaved(null);
     setShowCancelChoices(false);
+    if (draftToEdit) onFinishDraftEdit();
   };
 
   const keepEntryAsDraft = () => {
+    // Kept changes replace the draft they were made to.
+    if (draftToEdit) onDiscardDraft(draftToEdit.id);
     onSaveDraft({ ...normalizeDraftForm(form), id: draftId() });
     resetEntry();
+    setSavedMessage(t("ai.savedToQueue"));
   };
 
   const addQuickAccount = () => {
@@ -4580,7 +5139,7 @@ function CapturePage({
     setQuickAccountType("cash");
     setQuickAccountAllowNegative(true);
     setQuickAccountBalance("");
-    setQuickAccountBalanceDate(localDate());
+    setQuickAccountBalanceDate(localToday());
     setQuickAccountError("");
   };
 
@@ -4622,7 +5181,7 @@ function CapturePage({
     onInitialBalanceChange: (value) => { setQuickAccountBalance(value); setQuickAccountError(""); },
     onInitialBalanceDateChange: (value) => { setQuickAccountBalanceDate(value); setQuickAccountError(""); },
     onConfirm: addQuickAccount,
-    onCancel: () => { setQuickAccountField(null); setQuickAccountBalance(""); setQuickAccountBalanceDate(localDate()); setQuickAccountError(""); },
+    onCancel: () => { setQuickAccountField(null); setQuickAccountBalance(""); setQuickAccountBalanceDate(localToday()); setQuickAccountError(""); },
   };
 
   const manualLedgerProps: ManualLedgerFormProps = {
@@ -4637,6 +5196,8 @@ function CapturePage({
     counterpartyLabel,
     sourceOptions,
     refundableRecords,
+    selectRefunded,
+    setRefundSubtype,
     selectedRefundIds,
     selectedRefundHasDifferentCurrency,
     refundDifferenceNeedsClassification,
@@ -4649,6 +5210,9 @@ function CapturePage({
     showCancelChoices,
     formError,
     savedMessage,
+    onUndoSaved: savedMessage && lastSaved ? undoSaved : null,
+    budgetNote: <BudgetNote records={records} />,
+    onOpenLedger: () => navigate(navItemFor("ledger")),
     quickAccountField,
     quickAccountProps,
     isAddingCategory,
@@ -4663,6 +5227,7 @@ function CapturePage({
     updateForm,
     handleSubmit,
     beginQuickAccountSetup,
+    onStartWithCash: startWithCash,
     setTimePrecision,
     setMonthRange,
     selectSourceAccount,
@@ -4670,7 +5235,6 @@ function CapturePage({
     selectFeeAccount,
     setTransferMode,
     setRecordKind,
-    setMissingExpenseField,
     applySuggestion,
     setIsAddingCategory,
     setQuickCategoryName,
@@ -4687,12 +5251,17 @@ function CapturePage({
 
   return (
     <section className="capture-layout">
-      <CaptureStartPanel
-        captureIntent={captureIntent}
-        selectedCaptureAction={selectedCaptureAction}
-        actionIcons={actionIcons}
-        onSelectIntent={setCaptureIntent}
-      />
+      {/* Someone who came to finish a draft or a refund has already chosen. */}
+      {draftToEdit || (cameWithDraft && lastSaved && savedMessage) ? null : (
+        <CaptureStartPanel
+          captureIntent={captureIntent}
+          selectedCaptureAction={selectedCaptureAction}
+          actionIcons={actionIcons}
+          onSelectIntent={setCaptureIntent}
+          waiting={{ "scan-invoice": waitingScans("scan-invoice"), "scan-receipt": waitingScans("scan-receipt") }}
+        />
+      )}
+      {captureIntent === "manual-ledger" && referenceScan ? <ReferencePhoto scan={referenceScan} url={mediaPreviewUrls[referenceScan.id]} onClose={() => setReferenceScanId(null)} /> : null}
       <CaptureIntentPanel
         captureIntent={captureIntent}
         manualLedgerProps={manualLedgerProps}
@@ -4705,10 +5274,13 @@ function CapturePage({
           isCameraOpen,
           cameraError,
           cameraVideoRef,
-          uploadQueue,
+          meals,
+          previewUrls: mediaPreviewUrls,
           onMealTimeChange: (value) => { setMealOccurredAt(value); setMealError(""); },
           onMealNoteChange: setMealNote,
           onAppendPhotos: appendMealPhotos,
+          onRemovePhoto: removeMealPhoto,
+          onDeleteMeal,
           onOpenCamera: openCamera,
           onCapturePhoto: captureCameraPhoto,
           onStopCamera: stopCamera,
@@ -4716,35 +5288,42 @@ function CapturePage({
         }}
         scanProps={{
           captureIntent: captureIntent === "scan-invoice" || captureIntent === "scan-receipt" ? captureIntent : "scan-receipt",
-          scanFiles,
           scanError,
-          scanSavedMessage,
           scans,
           uploadQueue,
-          mediaPreviewUrls,
-          onScanFilesChange: (files) => { setScanFiles(files); setScanError(""); },
-          onSubmit: handleScanSubmit,
-           onUpdateScan,
-           onClearUploads,
-         }}
+          previewUrls: mediaPreviewUrls,
+          onAddScans: addScans,
+          onRecordFromScan: (scan) => {
+            setReferenceScanId(scan.id);
+            setSavedMessage("");
+            setCaptureIntent("manual-ledger");
+          },
+          onUpdateScan,
+          onRemoveScan: removeScan,
+        }}
         attachmentProps={{
-          attachmentFiles,
           attachmentError,
-          attachmentSavedMessage,
           uploadQueue,
-           onFilesChange: (files) => { setAttachmentFiles(files); setAttachmentError(""); setAttachmentSavedMessage(""); },
-           onSubmit: handleAttachmentSubmit,
-           onClearUploads,
-         }}
+          previewUrls: mediaPreviewUrls,
+          onAddPhotos: addAttachments,
+          onClearUploads,
+        }}
         aiProps={{
           accounts,
           categories: aiCategories,
+          defaultAccount: defaultCaptureAccount(accountsToOffer(accounts), records),
+          history: aiHistory,
+          records,
           entityPolicy: aiEntityPolicy,
           onResolveNewEntities: resolveNewEntities,
           onSaveRecord,
+          onUndoSave,
+          onFixRecord,
+          onRemoveRecord,
+          balanceOf: balanceReader(accounts, records),
           onSaveDraft,
           onApplyToForm: (suggestion) => {
-            const form = buildPrefillForm(suggestion.input, accounts, aiCategories, localDate());
+            const form = buildPrefillForm(suggestion.input, accounts, aiCategories, localToday());
             setForm(form);
             setCleanForm(form);
             setFormError(null);
@@ -4753,7 +5332,6 @@ function CapturePage({
           },
         }}
        />
-      {captureIntent === "manual-ledger" ? <SavedRecordPanel recordCount={records.length} navigate={navigate} /> : null}
     </section>
   );
 }
@@ -4781,96 +5359,6 @@ function CaptureIntentPanel({ captureIntent, manualLedgerProps, mealProps, scanP
     return <ScanCapturePanel {...scanProps} />;
   }
   return <AttachmentCapturePanel {...attachmentProps} />;
-}
-
-function MealCaptureForm({
-  mealOccurredAt,
-  mealNote,
-  mealPhotoFiles,
-  mealError,
-  mealSavedMessage,
-  isCameraOpen,
-  cameraError,
-  cameraVideoRef,
-  uploadQueue,
-  onMealTimeChange,
-  onMealNoteChange,
-  onAppendPhotos,
-  onOpenCamera,
-  onCapturePhoto,
-  onStopCamera,
-  onSubmit,
-}: Readonly<{
-  mealOccurredAt: string;
-  mealNote: string;
-  mealPhotoFiles: File[];
-  mealError: string;
-  mealSavedMessage: string;
-  isCameraOpen: boolean;
-  cameraError: string;
-  cameraVideoRef: React.RefObject<HTMLVideoElement>;
-  uploadQueue: UploadQueueItem[];
-  onMealTimeChange: (value: string) => void;
-  onMealNoteChange: (value: string) => void;
-   onAppendPhotos: (files: PhotoInput) => void;
-  onOpenCamera: () => Promise<void>;
-  onCapturePhoto: () => void;
-  onStopCamera: () => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-}>) {
-  const { t } = useI18n();
-  return (
-    <form className="meal-form" onSubmit={onSubmit}>
-      <label>
-        <span>{t("meal.time")}</span>
-        <input required type="datetime-local" value={mealOccurredAt} onChange={(event) => onMealTimeChange(event.target.value)} />
-      </label>
-      <label>
-        <span>{t("meal.note")}</span>
-        <textarea value={mealNote} onChange={(event) => onMealNoteChange(event.target.value)} placeholder={t("meal.optionalPlaceholder")} />
-      </label>
-      <MealPhotoPicker onOpenCamera={onOpenCamera} onAppendPhotos={onAppendPhotos} />
-      {isCameraOpen ? <MealCameraDialog cameraVideoRef={cameraVideoRef} onCapturePhoto={onCapturePhoto} onStopCamera={onStopCamera} /> : null}
-      {cameraError ? <p className="quick-account-error" role="alert">{cameraError}</p> : null}
-      {mealPhotoFiles.length > 0 ? <p className="field-help">{t("meal.photosReady", { count: mealPhotoFiles.length })}</p> : null}
-      <button className="primary-action align-start" type="submit">{t("meal.save")}</button>
-      {mealError ? <p className="quick-account-error" role="alert">{mealError}</p> : null}
-      {mealSavedMessage ? <p className="auth-message" aria-live="polite">{mealSavedMessage}</p> : null}
-      {uploadQueue.length > 0 ? <p className="field-help">{t("meal.queueCount", { count: uploadQueue.length })}</p> : null}
-    </form>
-  );
-}
-
-function MealPhotoPicker({ onOpenCamera, onAppendPhotos }: Readonly<{ onOpenCamera: () => Promise<void>; onAppendPhotos: (files: PhotoInput) => void }>) {
-  const { t } = useI18n();
-  return (
-    <div className="meal-photo-picker">
-      <span className="meal-field-label">{t("meal.photos")}</span>
-      <div className="meal-photo-actions">
-        <button className="meal-file-action" type="button" onClick={() => { onOpenCamera().catch(() => undefined); }}><Camera size={18} aria-hidden="true" /><span>{t("meal.takePhoto")}</span></button>
-        <label className="meal-file-action" htmlFor="meal-photos"><ImagePlus size={18} aria-hidden="true" /><span>{t("meal.choosePhoto")}</span><input id="meal-photos" aria-label={t("meal.photos")} accept="image/*" multiple type="file" onChange={(event) => onAppendPhotos(event.target.files)} /></label>
-      </div>
-    </div>
-  );
-}
-
-function MealCameraDialog({ cameraVideoRef, onCapturePhoto, onStopCamera }: Readonly<{ cameraVideoRef: React.RefObject<HTMLVideoElement>; onCapturePhoto: () => void; onStopCamera: () => void }>) {
-  const { t } = useI18n();
-  return (
-    <dialog className="camera-capture-dialog" aria-label={t("meal.dialogTitle")} open>
-      <video className="camera-preview" ref={cameraVideoRef} autoPlay playsInline muted aria-label={t("meal.cameraAria")} />
-      <div className="camera-capture-actions"><button className="primary-action" type="button" onClick={onCapturePhoto}>{t("meal.takePhoto")}</button><button className="secondary-action" type="button" onClick={onStopCamera}>{t("common.cancel")}</button></div>
-    </dialog>
-  );
-}
-
-function MealCapturePanel(props: Readonly<React.ComponentProps<typeof MealCaptureForm>>) {
-  const { t } = useI18n();
-  return (
-    <Panel key="record-meal" title={t("meal.panelTitle")} eyebrow={t("meal.panelEyebrow")}>
-      <MealCaptureForm {...props} />
-    </Panel>
-  );
 }
 
 function TransferFields({
@@ -4905,7 +5393,7 @@ function TransferModeField({ transferMode, onSetTransferMode }: Readonly<{ trans
 
 function TransferDestinationField({ form, accounts, quickAccountField, quickAccountProps, onBeginQuickAccountSetup, onSelectDestinationAccount }: Readonly<{ form: DraftForm; accounts: LocalAccount[]; quickAccountField: QuickAccountField | null; quickAccountProps: React.ComponentProps<typeof QuickAccountSetup>; onBeginQuickAccountSetup: (field: QuickAccountField) => void; onSelectDestinationAccount: (name: string) => void }>) {
   const { t } = useI18n();
-  return <div className="form-field"><label htmlFor="entry-destination-account"><span>{t("capture.destinationAccount")}</span></label><div className="field-control-row"><select id="entry-destination-account" required disabled={accounts.length < 2} value={form.transferAccount} onChange={(event) => onSelectDestinationAccount(event.target.value)}><option value="">{accounts.length < 2 ? t("capture.addAnotherAccount") : t("capture.selectDestinationAccount")}</option>{accounts.filter((account) => account.name !== form.account && (form.transferMode !== "same-currency" || account.currency === form.currency)).map((account) => <option key={account.id} value={account.name}>{account.name} ({account.currency})</option>)}</select><button className="icon-button" type="button" aria-label={t("capture.addDestinationAccount")} title={t("capture.addDestinationAccount")} onClick={() => onBeginQuickAccountSetup("transferAccount")}><Plus size={18} aria-hidden="true" /></button></div>{accounts.length < 2 ? <p className="field-help">{t("capture.transferNeedsTwo")}</p> : null}{quickAccountField === "transferAccount" ? <QuickAccountSetup {...quickAccountProps} /> : null}</div>;
+  return <div className="form-field"><label htmlFor="entry-destination-account"><span>{t("capture.destinationAccount")}</span></label><div className="field-control-row"><select id="entry-destination-account" required disabled={accounts.length < 2} value={form.transferAccount} onChange={(event) => onSelectDestinationAccount(event.target.value)}><option value="">{accounts.length < 2 ? t("capture.addAnotherAccount") : t("capture.selectDestinationAccount")}</option>{accountsToOffer(accounts, form.transferAccount).filter((account) => account.name !== form.account && (form.transferMode !== "same-currency" || account.currency === form.currency)).map((account) => <option key={account.id} value={account.name}>{accountOption(account)}</option>)}</select><button className="icon-button" type="button" aria-label={t("capture.addDestinationAccount")} title={t("capture.addDestinationAccount")} onClick={() => onBeginQuickAccountSetup("transferAccount")}><Plus size={18} aria-hidden="true" /></button></div>{accounts.length < 2 ? <p className="field-help">{t("capture.transferNeedsTwo")}</p> : null}{quickAccountField === "transferAccount" ? <QuickAccountSetup {...quickAccountProps} /> : null}</div>;
 }
 
 function FeeFields({
@@ -4937,197 +5425,14 @@ function FeeFields({
 
 function FeeAccountField({ form, accounts, quickAccountField, quickAccountProps, onBeginQuickAccountSetup, onSelectFeeAccount }: Readonly<{ form: DraftForm; accounts: LocalAccount[]; quickAccountField: QuickAccountField | null; quickAccountProps: React.ComponentProps<typeof QuickAccountSetup>; onBeginQuickAccountSetup: (field: QuickAccountField) => void; onSelectFeeAccount: (name: string) => void }>) {
   const { t } = useI18n();
-  return <div className="form-field"><label htmlFor="entry-fee-account"><span>{t("field.feeAccount")}</span></label><div className="field-control-row"><select id="entry-fee-account" value={form.feeAccount} onChange={(event) => onSelectFeeAccount(event.target.value)}><option value="">{t("capture.selectFeeAccount")}</option>{accounts.map((account) => <option key={account.id} value={account.name}>{account.name} ({account.currency})</option>)}</select><button className="icon-button" type="button" aria-label={t("capture.addFeeAccount")} title={t("capture.addFeeAccount")} onClick={() => onBeginQuickAccountSetup("feeAccount")}><Plus size={18} aria-hidden="true" /></button></div>{quickAccountField === "feeAccount" ? <QuickAccountSetup {...quickAccountProps} /> : null}</div>;
-}
-
-function ScanCapturePanel({
-  captureIntent,
-  scanFiles,
-  scanError,
-  scanSavedMessage,
-  scans,
-  uploadQueue,
-  mediaPreviewUrls,
-  onScanFilesChange,
-  onSubmit,
-  onUpdateScan,
-  onClearUploads,
-}: Readonly<{
-  captureIntent: "scan-invoice" | "scan-receipt";
-  scanFiles: File[];
-  scanError: string;
-  scanSavedMessage: string;
-  scans: TemporaryScan[];
-  uploadQueue: UploadQueueItem[];
-  mediaPreviewUrls: Record<string, string>;
-  onScanFilesChange: (files: File[]) => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onUpdateScan: (scan: TemporaryScan) => void;
-  onClearUploads: (ids: string[]) => void;
-}>) {
-  const scanKind = captureIntent === "scan-invoice" ? "invoice-scan" : "receipt-scan";
-  const scanQueue = uploadQueue.filter((item) => item.kind === scanKind);
-  const queuedScanCount = scanQueue.filter((item) => item.status !== "uploaded" && item.bytesStatus !== "metadata-only").length;
-  const unavailableScanCount = scanQueue.filter((item) => item.status !== "uploaded" && item.bytesStatus === "metadata-only").length;
-
-  const removeScan = (scan: TemporaryScan) => {
-    onUpdateScan(discardTemporaryScan(scan));
-    const media = scanQueue.find((item) => item.id === scan.id);
-    if (media && media.status !== "uploaded") onClearUploads([media.id]);
-  };
-
-  const { t } = useI18n();
-  return (
-    <Panel key={captureIntent} title={captureIntentLabel(captureIntent)} eyebrow={t("scan.temporarySource")}>
-      <form className="meal-form" onSubmit={onSubmit}>
-        <label>
-          <span>{t("scan.images")}</span>
-          <input accept="image/*" multiple type="file" onChange={(event) => onScanFilesChange(Array.from(event.target.files ?? []))} />
-        </label>
-        {scanFiles.length > 0 ? <p className="field-help">{t("scan.selectedCount", { count: scanFiles.length })}</p> : null}
-        <div className="capture-actions">
-          <button className="primary-action" type="submit" disabled={scanFiles.length === 0}>{t("scan.keepDraft")}</button>
-          {scanFiles.length > 0 ? <button className="quiet-action" type="button" onClick={(event) => { event.currentTarget.form?.reset(); onScanFilesChange([]); }}>{t("scan.clearSelected")}</button> : null}
-        </div>
-        {scanError ? <p className="quick-account-error" role="alert">{scanError}</p> : null}
-        {scanSavedMessage ? <p className="auth-message" aria-live="polite">{scanSavedMessage}</p> : null}
-        {queuedScanCount > 0 ? <p className="field-help">{t("scan.queueCount", { count: queuedScanCount })}</p> : null}
-        {unavailableScanCount > 0 ? <p className="field-help">{t("scan.needsReselect", { count: unavailableScanCount })}</p> : null}
-      </form>
-      <div className="source-list" aria-label={t("scan.tempListAria")}>
-        {scans.filter((scan) => scan.intent === captureIntent && ["temporary", "retained"].includes(scan.state)).map((scan) => {
-          const media = scanQueue.find((item) => item.id === scan.id);
-          const previewUrl = mediaPreviewUrls[scan.id];
-          const storageStatus = scanStorageStatus(media);
-
-          return (
-            <article className="source-list-row" key={scan.id}>
-              <div className="source-preview-frame">
-                {previewUrl
-                  ? <img src={previewUrl} alt={t("scan.previewAlt", { name: scan.fileName })} />
-                  : <span>{t("scan.noPreview")}</span>}
-              </div>
-              <div className="source-list-copy">
-                <strong>{scan.fileName}</strong>
-                <small>{scan.state === "temporary" ? t("scan.tempStatus") : t("scan.retainedStatus")}</small>
-                <small>{storageStatus}</small>
-              </div>
-              {scan.state === "temporary" ? (
-                <div className="source-list-actions">
-                  <button className="quiet-action" type="button" onClick={() => onUpdateScan(retainTemporaryScan(scan))}>{t("scan.keepSource")}</button>
-                  <button className="quiet-action" type="button" onClick={() => removeScan(scan)}>{t("scan.discard")}</button>
-                </div>
-              ) : <button className="quiet-action source-remove-action" type="button" onClick={() => removeScan(scan)}>{t("scan.removeSource")}</button>}
-            </article>
-          );
-        })}
-      </div>
-    </Panel>
-  );
-}
-
-function scanStorageStatus(media?: UploadQueueItem): string {
-  if (media?.status === "uploaded") return t("scan.uploadedCloud");
-  if (!media || media.bytesStatus === "metadata-only") return t("scan.reselectOriginal");
-  return t("scan.storedOnDevice");
-}
-
-type AttachmentQueueSummary = {
-  synced: number;
-  metadataPending: number;
-  failed: number;
-  needsReselect: number;
-  local: number;
-  pendingIds: string[];
-};
-
-function summarizeAttachmentQueue(queue: UploadQueueItem[]): AttachmentQueueSummary {
-  const summary: AttachmentQueueSummary = {
-    synced: 0,
-    metadataPending: 0,
-    failed: 0,
-    needsReselect: 0,
-    local: 0,
-    pendingIds: [],
-  };
-  for (const item of queue) {
-    if (item.status !== "uploaded") summary.pendingIds.push(item.id);
-    if (item.status === "uploaded" && item.metadataStatus === "synced") summary.synced += 1;
-    else if (item.status === "uploaded") summary.metadataPending += 1;
-    else if (item.status === "failed") summary.failed += 1;
-    else if (item.bytesStatus === "metadata-only") summary.needsReselect += 1;
-    else summary.local += 1;
-  }
-  return summary;
-}
-
-function AttachmentUploadSummary({ queue, onClearUploads }: Readonly<{
-  queue: UploadQueueItem[];
-  onClearUploads: (ids: string[]) => void;
-}>) {
-  const { t } = useI18n();
-  if (queue.length === 0) return null;
-  const summary = summarizeAttachmentQueue(queue);
-  return (
-    <div className="field-help upload-queue-summary" aria-live="polite">
-      {summary.synced > 0 ? <p>{t("attach.synced", { count: summary.synced })}</p> : null}
-      {summary.metadataPending > 0 ? <p>{t("attach.metadataPending", { count: summary.metadataPending })}</p> : null}
-      {summary.failed > 0 ? <p>{t("attach.failed", { count: summary.failed })}</p> : null}
-      {summary.needsReselect > 0 ? <p>{t("attach.needsReselect", { count: summary.needsReselect })}</p> : null}
-      {summary.local > 0 ? <p>{t("attach.local", { count: summary.local })}</p> : null}
-      {summary.pendingIds.length > 0 ? <button className="quiet-action" type="button" onClick={() => onClearUploads(summary.pendingIds)}>{t("attach.clearPending")}</button> : null}
-    </div>
-  );
-}
-
-function AttachmentCapturePanel({ attachmentFiles, attachmentError, attachmentSavedMessage, uploadQueue, onFilesChange, onSubmit, onClearUploads }: Readonly<{
-  attachmentFiles: File[];
-  attachmentError: string;
-  attachmentSavedMessage: string;
-  uploadQueue: UploadQueueItem[];
-  onFilesChange: (files: File[]) => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onClearUploads: (ids: string[]) => void;
-}>) {
-  const attachmentQueue = uploadQueue.filter((item) => item.kind === "attachment");
-
-  const { t } = useI18n();
-  return (
-    <Panel key="attach-photo" title={t("attach.panelTitle")} eyebrow={t("attach.eyebrow")}>
-      <form className="meal-form" onSubmit={onSubmit}>
-        <label>
-          <span>{t("attach.photoLabel")}</span>
-          <input aria-label={t("attach.photoAria")} accept="image/*" multiple type="file" onChange={(event) => onFilesChange(Array.from(event.target.files ?? []))} />
-        </label>
-        {attachmentFiles.length > 0 ? <p className="field-help">{t("attach.ready", { count: attachmentFiles.length })}</p> : null}
-        <div className="capture-actions">
-          <button className="primary-action" type="submit" disabled={attachmentFiles.length === 0}>{t("attach.keep")}</button>
-          {attachmentFiles.length > 0 ? <button className="quiet-action" type="button" onClick={() => onFilesChange([])}>{t("attach.clearSelected")}</button> : null}
-        </div>
-        {attachmentError ? <p className="quick-account-error" role="alert">{attachmentError}</p> : null}
-        {attachmentSavedMessage ? <p className="auth-message" aria-live="polite">{attachmentSavedMessage}</p> : null}
-        <AttachmentUploadSummary queue={attachmentQueue} onClearUploads={onClearUploads} />
-      </form>
-    </Panel>
-  );
-}
-
-function SavedRecordPanel({ recordCount, navigate }: Readonly<{ recordCount: number; navigate: (item: NavItem) => void }>) {
-  const { t } = useI18n();
-  if (recordCount === 0) return null;
-  return (
-    <Panel title={t("capture.savedRecordsPanel")} eyebrow={t("capture.savedRecordsEyebrow")}>
-      <p className="panel-copy">{t("capture.savedRecordsCopy", { count: recordCount })}</p>
-      <button className="secondary-action align-start" type="button" onClick={() => navigate(navItemFor("ledger"))}>
-        {t("capture.openLedger")}
-      </button>
-    </Panel>
-  );
+  return <div className="form-field"><label htmlFor="entry-fee-account"><span>{t("field.feeAccount")}</span></label><div className="field-control-row"><select id="entry-fee-account" value={form.feeAccount} onChange={(event) => onSelectFeeAccount(event.target.value)}><option value="">{t("capture.selectFeeAccount")}</option>{accountsToOffer(accounts, form.feeAccount).map((account) => <option key={account.id} value={account.name}>{accountOption(account)}</option>)}</select><button className="icon-button" type="button" aria-label={t("capture.addFeeAccount")} title={t("capture.addFeeAccount")} onClick={() => onBeginQuickAccountSetup("feeAccount")}><Plus size={18} aria-hidden="true" /></button></div>{quickAccountField === "feeAccount" ? <QuickAccountSetup {...quickAccountProps} /> : null}</div>;
 }
 
 type AccountSetupPanelProps = {
   accounts: LocalAccount[];
+  onEdit: (account: LocalAccount) => void;
   balances: ReturnType<typeof calculateAccountBalances>;
+  records: LocalLedgerRecord[];
   accountName: string;
   accountCurrency: string;
   accountType: string;
@@ -5147,7 +5452,7 @@ type AccountSetupPanelProps = {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 };
 
-type AccountSetupFormProps = Omit<AccountSetupPanelProps, "accounts" | "balances" | "onReopenOnboarding">;
+type AccountSetupFormProps = Omit<AccountSetupPanelProps, "accounts" | "onEdit" | "balances" | "records" | "onReopenOnboarding">;
 
 function AccountSetupForm({
   accountName, accountCurrency, accountType, allowNegativeBalance, balanceMode, balance, balanceDate, accountError,
@@ -5174,7 +5479,7 @@ function AccountSetupForm({
 }
 
 function AccountSetupPanel({
-  accounts, balances, accountName, accountCurrency, accountType, allowNegativeBalance, balanceMode, balance, balanceDate, accountError,
+  accounts, balances, records, onEdit, accountName, accountCurrency, accountType, allowNegativeBalance, balanceMode, balance, balanceDate, accountError,
   onAccountNameChange, onAccountCurrencyChange, onAccountTypeChange, onAllowNegativeBalanceChange, onBalanceModeChange,
   onBalanceChange, onBalanceDateChange, onReopenOnboarding, onSubmit,
 }: Readonly<AccountSetupPanelProps>) {
@@ -5183,7 +5488,7 @@ function AccountSetupPanel({
   useEffect(() => setAdding(false), [accounts.length]);
   return (
     <Panel title={t("settings.accountPanelTitle")} eyebrow={t("settings.accountPanelEyebrow")}>
-      {accounts.length > 0 ? <ul className="account-list" aria-label={t("settings.availableAccountsAria")}>{accounts.map((account) => <li key={account.id}><div><strong>{account.name}</strong><span>{t(`field.accountType${(account.accountType || "cash").replace(/^./, (letter) => letter.toUpperCase())}`)} · {account.currency}</span></div><strong>{formatAccountBalance(balances.find((item) => item.id === account.id)?.balance ?? 0, account.currency)}</strong></li>)}</ul> : null}
+      {accounts.length > 0 ? <ul className="account-list" aria-label={t("settings.availableAccountsAria")}>{[...accountsToOffer(accounts), ...accounts.filter((account) => account.closedAt)].map((account) => <li key={account.id}><div><strong>{account.name}</strong><span>{t(`field.accountType${(account.accountType || "cash").replace(/^./, (letter) => letter.toUpperCase())}`)} · {account.currency}{account.closedAt ? ` · ${t("settings.accountClosedMark")}` : ""}</span></div><strong>{balanceText(account, balances.find((item) => item.id === account.id)?.balance ?? 0, records)}</strong><button className="quiet-action" type="button" aria-label={t("settings.editAccountTitle", { name: account.name })} onClick={() => onEdit(account)}>{t("ledger.edit")}</button></li>)}</ul> : null}
       {accounts.length > 0 && !adding ? <button className="secondary-action align-start" type="button" onClick={() => setAdding(true)}><Plus size={18} aria-hidden="true" />{t("settings.addAccount")}</button> : null}
       {accounts.length === 0 || adding ? <AccountSetupForm
         accountName={accountName}
@@ -5208,7 +5513,13 @@ function AccountSetupPanel({
   );
 }
 
-function LedgerAccountsPanel({ accounts, records, onAddAccount, onSaveInitialFunding, onReopenOnboarding }: Readonly<{
+type AccountEditProps = {
+  drafts: TransactionDraft[];
+  onEditAccount: (account: LocalAccount, patch: AccountPatch) => string | null;
+  onRemoveAccount: (account: LocalAccount) => void;
+};
+
+function LedgerAccountsPanel({ accounts, records, drafts, onAddAccount, onEditAccount, onRemoveAccount, onSaveInitialFunding, onReopenOnboarding }: Readonly<AccountEditProps & {
   accounts: LocalAccount[];
   records: LocalLedgerRecord[];
   onAddAccount: (account: LocalAccount) => void;
@@ -5221,8 +5532,9 @@ function LedgerAccountsPanel({ accounts, records, onAddAccount, onSaveInitialFun
   const [allowNegativeBalance, setAllowNegativeBalance] = useState(false);
   const [balanceMode, setBalanceMode] = useState<"zero" | "current">("zero");
   const [balance, setBalance] = useState("");
-  const [balanceDate, setBalanceDate] = useState(localDate());
+  const [balanceDate, setBalanceDate] = useState(localToday());
   const [accountError, setAccountError] = useState("");
+  const [editing, setEditing] = useState<LocalAccount | null>(null);
   const handleAccountSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setAccountError("");
@@ -5248,32 +5560,55 @@ function LedgerAccountsPanel({ accounts, records, onAddAccount, onSaveInitialFun
   };
 
   return (
-    <AccountSetupPanel
-      accounts={accounts}
-      balances={calculateAccountBalances(accounts, records)}
-      accountName={accountName}
-      accountCurrency={accountCurrency}
-      accountType={accountType}
-      allowNegativeBalance={allowNegativeBalance}
-      balanceMode={balanceMode}
-      balance={balance}
-      balanceDate={balanceDate}
-      accountError={accountError}
-      onAccountNameChange={setAccountName}
-      onAccountCurrencyChange={setAccountCurrency}
-      onAccountTypeChange={setAccountType}
-      onAllowNegativeBalanceChange={setAllowNegativeBalance}
-      onBalanceModeChange={setBalanceMode}
-      onBalanceChange={setBalance}
-      onBalanceDateChange={setBalanceDate}
-      onReopenOnboarding={onReopenOnboarding}
-      onSubmit={handleAccountSubmit}
-    />
+    <>
+      <AccountSetupPanel
+        accounts={accounts}
+        onEdit={setEditing}
+        balances={calculateAccountBalances(accounts, records)}
+        records={records}
+        accountName={accountName}
+        accountCurrency={accountCurrency}
+        accountType={accountType}
+        allowNegativeBalance={allowNegativeBalance}
+        balanceMode={balanceMode}
+        balance={balance}
+        balanceDate={balanceDate}
+        accountError={accountError}
+        onAccountNameChange={setAccountName}
+        onAccountCurrencyChange={setAccountCurrency}
+        onAccountTypeChange={setAccountType}
+        onAllowNegativeBalanceChange={setAllowNegativeBalance}
+        onBalanceModeChange={setBalanceMode}
+        onBalanceChange={setBalance}
+        onBalanceDateChange={setBalanceDate}
+        onReopenOnboarding={onReopenOnboarding}
+        onSubmit={handleAccountSubmit}
+      />
+      {editing ? (
+        <EditorDialog title={t("settings.editAccountTitle", { name: editing.name })} onClose={() => setEditing(null)}>
+          <AccountEditor
+            account={editing}
+            entryCount={recordsOfAccount(records, editing.id).length}
+            unused={isAccountUnused(editing, records, drafts)}
+            onSave={(patch) => {
+              const problem = onEditAccount(editing, patch);
+              if (problem === null) setEditing(null);
+              return problem;
+            }}
+            onRemove={() => {
+              onRemoveAccount(editing);
+              setEditing(null);
+            }}
+            onCancel={() => setEditing(null)}
+          />
+        </EditorDialog>
+      ) : null}
+    </>
   );
 }
 
 
-type SettingsPageProps = AccountPageProps & {
+type SettingsPageProps = AccountPageProps & AccountEditProps & {
   accounts: LocalAccount[];
   records: LocalLedgerRecord[];
   entityPolicy: AiEntityPolicy;
@@ -5286,14 +5621,35 @@ type SettingsPageProps = AccountPageProps & {
   onNegativeBalancePolicyChange: (policy: NegativeBalancePolicy) => void;
   customCategories: string[];
   setCustomCategories: Dispatch<SetStateAction<string[]>>;
+  // Moves the records filed under a renamed category to its new name.
+  onRenameCategory: (previous: string, name: string) => void;
   onAddAccount: (account: LocalAccount) => void;
   onSaveInitialFunding: (account: LocalAccount, draft: TransactionDraft) => boolean;
   onReopenOnboarding: () => void;
-  onImportRecord: (row: NormalizedImportRow, importId: string) => boolean;
-  onMergeImportDraft: (row: NormalizedImportRow, importId: string) => boolean;
+  onImport: ComponentProps<typeof ImportExportPanel>["onImport"];
+  onUndoImport: StatementImportProps["onUndoImport"];
+  onMoveStart: StatementImportProps["onMoveStart"];
+  onDraft: (entry: ImportEntry) => boolean;
+  onOpenLedger: () => void;
 };
 
-type SettingsSection = "account" | "data" | "categories" | "preferences";
+type SettingsSection = "account" | "accounts" | "data" | "categories" | "preferences";
+
+const THEME_OPTIONS: Array<{ value: ThemeMode; labelKey: string }> = [
+  { value: "dark", labelKey: "settings.themeDark" },
+  { value: "light", labelKey: "settings.themeLight" },
+  { value: "system", labelKey: "settings.themeSystem" },
+];
+
+const DELETE_ACTION_OPTIONS: Array<{ value: DeleteAction; labelKey: string; hintKey: string }> = [
+  { value: "void", labelKey: "settings.deleteVoid", hintKey: "settings.deleteVoidHint" },
+  { value: "hard-delete", labelKey: "settings.deleteHard", hintKey: "settings.deleteHardHint" },
+];
+
+const NEGATIVE_BALANCE_OPTIONS: Array<{ value: NegativeBalancePolicy; labelKey: string; hintKey: string }> = [
+  { value: "allow", labelKey: "settings.negativeAllow", hintKey: "settings.negativeAllowHint" },
+  { value: "reject", labelKey: "settings.negativeReject", hintKey: "settings.negativeRejectHint" },
+];
 
 function SettingsPage({
   accounts,
@@ -5308,11 +5664,18 @@ function SettingsPage({
   onNegativeBalancePolicyChange,
   customCategories,
   setCustomCategories,
+  onRenameCategory,
+  drafts,
+  onEditAccount,
+  onRemoveAccount,
   onAddAccount,
   onSaveInitialFunding,
   onReopenOnboarding,
-  onImportRecord,
-  onMergeImportDraft,
+  onImport,
+  onUndoImport,
+  onMoveStart,
+  onDraft,
+  onOpenLedger,
   ...accountProps
 }: Readonly<SettingsPageProps>) {
   const { t } = useI18n();
@@ -5322,27 +5685,20 @@ function SettingsPage({
     <section className="settings-section" aria-labelledby="settings-preferences-heading">
       <h2 id="settings-preferences-heading">{t("settings.preferencesTab")}</h2>
       <div className="route-stack">
-        <LedgerAccountsPanel
-          accounts={accounts}
-          records={records}
-          onAddAccount={onAddAccount}
-          onSaveInitialFunding={onSaveInitialFunding}
-          onReopenOnboarding={onReopenOnboarding}
-        />
         <section className="settings-preferences-block" aria-labelledby="preferences-theme-title">
           <p className="eyebrow">{t("settings.appearanceEyebrow")}</p>
           <h2 id="preferences-theme-title">{t("settings.themeTitle")}</h2>
-          <ThemeControl value={themeMode} onChange={onThemeModeChange} />
+          <ChoiceGroup name="theme" legend={t("settings.themeLegend")} options={THEME_OPTIONS} value={themeMode} onChange={onThemeModeChange} />
         </section>
         <section className="settings-preferences-block" aria-labelledby="preferences-delete-title">
           <p className="eyebrow">{t("settings.ledgerEyebrow")}</p>
           <h2 id="preferences-delete-title">{t("settings.deleteBehaviorTitle")}</h2>
-          <DeleteActionControl value={deleteAction} onChange={onDeleteActionChange} />
+          <ChoiceGroup name="delete-action" legend={t("settings.deleteActionLegend")} options={DELETE_ACTION_OPTIONS} value={deleteAction} onChange={onDeleteActionChange} />
         </section>
         <section className="settings-preferences-block" aria-labelledby="preferences-negative-title">
           <p className="eyebrow">{t("settings.accountingEyebrow")}</p>
           <h2 id="preferences-negative-title">{t("settings.negativePolicyTitle")}</h2>
-          <NegativeBalancePolicyControl value={negativeBalancePolicy} onChange={onNegativeBalancePolicyChange} />
+          <ChoiceGroup name="negative-balance" legend={t("settings.negativeLegend")} options={NEGATIVE_BALANCE_OPTIONS} value={negativeBalancePolicy} onChange={onNegativeBalancePolicyChange} />
         </section>
         <section className="settings-preferences-block" aria-labelledby="preferences-localization-title">
           <h2 id="preferences-localization-title">{t("settings.localeTitle")}</h2>
@@ -5351,31 +5707,62 @@ function SettingsPage({
         <section className="settings-preferences-block" aria-labelledby="preferences-ai-title">
           <p className="eyebrow">{t("settings.voiceEyebrow")}</p>
           <h2 id="preferences-ai-title">{t("settings.aiPreferenceTitle")}</h2>
-          <EntityPolicyRow
-            label={t("settings.entityAccount")}
+          <ChoiceGroup
+            name="entity-account"
+            legend={t("settings.entityAccount")}
+            showLegend
+            options={ENTITY_POLICY_OPTIONS}
             value={entityPolicy.account}
             onChange={(value) => onEntityPolicyChange({ ...entityPolicy, account: value })}
           />
-          <EntityPolicyRow
-            label={t("settings.entityCategory")}
+          <ChoiceGroup
+            name="entity-category"
+            legend={t("settings.entityCategory")}
+            showLegend
+            options={CATEGORY_POLICY_OPTIONS}
             value={entityPolicy.category}
             onChange={(value) => onEntityPolicyChange({ ...entityPolicy, category: value })}
           />
         </section>
+        <a className="privacy-link" href="/privacy">{t("privacy.title")}</a>
       </div>
     </section>
   );
 
-  const content = section === "account"
-    ? <AccountPage {...accountProps} />
-    : section === "data"
-      ? <ImportExportPanel accounts={accounts} records={records} onImportRecord={onImportRecord} onMergeImportDraft={onMergeImportDraft} />
-      : section === "categories"
-        ? <CategoriesPanel records={records} customCategories={customCategories} setCustomCategories={setCustomCategories} />
-        : renderPreferences();
+  const contents: Record<SettingsSection, () => ReactNode> = {
+    account: () => <AccountPage {...accountProps} />,
+    accounts: () => (
+      <LedgerAccountsPanel
+        accounts={accounts}
+        records={records}
+        drafts={drafts}
+        onAddAccount={onAddAccount}
+        onEditAccount={onEditAccount}
+        onRemoveAccount={onRemoveAccount}
+        onSaveInitialFunding={onSaveInitialFunding}
+        onReopenOnboarding={onReopenOnboarding}
+      />
+    ),
+    data: () => (
+      <ImportExportPanel
+        accounts={accounts}
+        records={records}
+        categories={[...new Set([...expenseCategories, ...incomeCategories, ...customCategories])]}
+        onAddAccount={onAddAccount}
+        onImport={onImport}
+        onUndoImport={onUndoImport}
+        onMoveStart={onMoveStart}
+        onDraft={onDraft}
+        onOpenLedger={onOpenLedger}
+      />
+    ),
+    categories: () => <CategoriesPanel records={records} customCategories={customCategories} setCustomCategories={setCustomCategories} onRename={onRenameCategory} />,
+    preferences: renderPreferences,
+  };
 
   const tabs: Array<{ id: SettingsSection; label: string }> = [
     { id: "account", label: t("settings.accountTab") },
+    { id: "accounts", label: t("settings.accountsTab") },
     { id: "data", label: t("settings.dataTab") },
     { id: "categories", label: t("settings.categoriesTab") },
     { id: "preferences", label: t("settings.preferencesTab") },
@@ -5398,110 +5785,82 @@ function SettingsPage({
         ))}
       </div>
       <div className="settings-content" role="tabpanel">
-        {content}
+        {contents[section]()}
       </div>
     </section>
   );
 }
 
-const THEME_OPTIONS: Array<{ value: ThemeMode; labelKey: string }> = [
-  { value: "dark", labelKey: "settings.themeDark" },
-  { value: "light", labelKey: "settings.themeLight" },
-  { value: "system", labelKey: "settings.themeSystem" },
-];
+type ChoiceOption<Value extends string> = { value: Value; labelKey: string; hintKey?: string };
 
-const DELETE_ACTION_OPTIONS: Array<{ value: DeleteAction; labelKey: string; hintKey: string }> = [
-  { value: "void", labelKey: "settings.deleteVoid", hintKey: "settings.deleteVoidHint" },
-  { value: "hard-delete", labelKey: "settings.deleteHard", hintKey: "settings.deleteHardHint" },
-];
-
-const NEGATIVE_BALANCE_OPTIONS: Array<{ value: NegativeBalancePolicy; labelKey: string; hintKey: string }> = [
-  { value: "allow", labelKey: "settings.negativeAllow", hintKey: "settings.negativeAllowHint" },
-  { value: "reject", labelKey: "settings.negativeReject", hintKey: "settings.negativeRejectHint" },
-];
-
-function NegativeBalancePolicyControl({ value, onChange }: Readonly<{ value: NegativeBalancePolicy; onChange: (policy: NegativeBalancePolicy) => void }>) {
+/**
+ * One setting with its choices. What a choice does is written under it: a hover
+ * title is out of reach on a phone, and 作廢 against 真正刪除 is not something
+ * to find out by trying.
+ */
+function ChoiceGroup<Value extends string>({ name, legend, showLegend = false, options, value, onChange }: Readonly<{
+  name: string;
+  legend: string;
+  // Only needed when one heading covers several groups.
+  showLegend?: boolean;
+  options: ReadonlyArray<ChoiceOption<Value>>;
+  value: Value;
+  onChange: (value: Value) => void;
+}>) {
   const { t } = useI18n();
+  const id = useId();
   return (
-    <fieldset className="entity-policy-row">
-      <legend>{t("settings.negativeLegend")}</legend>
-      {NEGATIVE_BALANCE_OPTIONS.map((option) => (
-        <label key={option.value} className="entity-policy-option" title={t(option.hintKey)}>
-          <input type="radio" name="negative-balance" value={option.value} checked={value === option.value} onChange={() => onChange(option.value)} />
-          <span>{t(option.labelKey)}</span>
+    <fieldset className={`choice-group ${options.some((option) => option.hintKey) ? "with-hints" : ""}`}>
+      <legend className={showLegend ? undefined : "visually-hidden"}>{legend}</legend>
+      {options.map((option) => (
+        <label key={option.value} className="choice-option">
+          <input
+            type="radio"
+            name={name}
+            value={option.value}
+            checked={value === option.value}
+            aria-labelledby={`${id}-${option.value}`}
+            aria-describedby={option.hintKey ? `${id}-${option.value}-hint` : undefined}
+            onChange={() => onChange(option.value)}
+          />
+          <span id={`${id}-${option.value}`}>{t(option.labelKey)}</span>
+          {option.hintKey ? <small id={`${id}-${option.value}-hint`}>{t(option.hintKey)}</small> : null}
         </label>
       ))}
     </fieldset>
   );
 }
 
-function DeleteActionControl({ value, onChange }: Readonly<{ value: DeleteAction; onChange: (action: DeleteAction) => void }>) {
-  const { t } = useI18n();
-  return (
-    <fieldset className="entity-policy-row">
-      <legend>{t("settings.deleteActionLegend")}</legend>
-      {DELETE_ACTION_OPTIONS.map((option) => (
-        <label key={option.value} className="entity-policy-option" title={t(option.hintKey)}>
-          <input type="radio" name="delete-action" value={option.value} checked={value === option.value} onChange={() => onChange(option.value)} />
-          <span>{t(option.labelKey)}</span>
-        </label>
-      ))}
-    </fieldset>
-  );
-}
-
-function ThemeControl({ value, onChange }: Readonly<{ value: ThemeMode; onChange: (mode: ThemeMode) => void }>) {
-  const { t } = useI18n();
-  return (
-    <fieldset className="entity-policy-row">
-      <legend className="visually-hidden">{t("settings.themeLegend")}</legend>
-      {THEME_OPTIONS.map((option) => (
-        <label key={option.value} className="entity-policy-option">
-          <input type="radio" name="theme" value={option.value} checked={value === option.value} onChange={() => onChange(option.value)} />
-          <span>{t(option.labelKey)}</span>
-        </label>
-      ))}
-    </fieldset>
-  );
-}
+const LOCALE_OPTIONS: Array<{ value: "zh-TW" | "en-US"; labelKey: string }> = [
+  { value: "zh-TW", labelKey: "settings.localeZhTW" },
+  { value: "en-US", labelKey: "settings.localeEnUS" },
+];
 
 // Language switcher for the 本地化 preferences block. Changing the locale
 // persists it, updates <html lang>, and re-renders every subscribed component
 // through the i18n context (see src/i18n).
 function LanguageControl() {
-  const { locale, setLocale } = useI18n();
-  return (
-    <fieldset className="entity-policy-row">
-      <legend className="visually-hidden">{t("settings.localeTitle")}</legend>
-      {["zh-TW", "en-US"].map((code) => (
-        <label key={code} className="entity-policy-option">
-          <input
-            type="radio"
-            name="locale"
-            value={code}
-            checked={locale === code}
-            onChange={() => setLocale(code as "zh-TW" | "en-US")}
-          />
-          <span>{code === "zh-TW" ? t("settings.localeZhTW") : t("settings.localeEnUS")}</span>
-        </label>
-      ))}
-    </fieldset>
-  );
+  const { t, locale, setLocale } = useI18n();
+  return <ChoiceGroup name="locale" legend={t("settings.localeTitle")} options={LOCALE_OPTIONS} value={locale === "en-US" ? "en-US" : "zh-TW"} onChange={setLocale} />;
 }
 
-function CategoriesPanel({ records, customCategories, setCustomCategories }: Readonly<{
+function CategoriesPanel({ records: allRecords, customCategories, setCustomCategories, onRename }: Readonly<{
   records: LocalLedgerRecord[];
   customCategories: string[];
   setCustomCategories: Dispatch<SetStateAction<string[]>>;
+  onRename: (previous: string, name: string) => void;
 }>) {
   const { t } = useI18n();
+  const records = allRecords.filter((record) => record.recordState !== "voided");
   const used = new Set(records.map((record) => record.category).filter((value): value is string => Boolean(value)));
-  const all = [...new Set([...expenseCategories, ...incomeCategories, ...customCategories, ...used])].sort((a, b) => a.localeCompare(b));
-  const counts = new Map<string, number>();
+    const counts = new Map<string, number>();
   for (const record of records) {
     if (!record.category) continue;
     counts.set(record.category, (counts.get(record.category) ?? 0) + 1);
   }
+  // Used ones first, then the user's own, then the rest in their usual order.
+  const all = [...new Set([...customCategories, ...expenseCategories, ...incomeCategories, ...used])]
+    .sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0));
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -5538,6 +5897,7 @@ function CategoriesPanel({ records, customCategories, setCustomCategories }: Rea
       return;
     }
     setCustomCategories((current) => current.map((item) => item.toLocaleLowerCase() === previous.toLocaleLowerCase() ? name : item));
+    if (name !== previous) onRename(previous, name);
     setEditing(null);
     setError("");
   };
@@ -5575,6 +5935,7 @@ function CategoriesPanel({ records, customCategories, setCustomCategories }: Rea
                   </span>
                 ) : (
                   <>
+                    <CategoryTile category={category} size={32} />
                     <span className="category-list-name">{category}</span>
                     {count ? <span className="category-list-count">{t("settings.categoryCount", { count })}</span> : null}
                     {isCustom(category) ? (
@@ -5604,20 +5965,11 @@ const ENTITY_POLICY_OPTIONS: Array<{ value: AiEntityPolicyOption; labelKey: stri
   { value: "auto", labelKey: "settings.entityPolicyAuto", hintKey: "settings.entityPolicyAutoHint" },
 ];
 
-function EntityPolicyRow({ label, value, onChange }: Readonly<{ label: string; value: AiEntityPolicyOption; onChange: (value: AiEntityPolicyOption) => void }>) {
-  const { t } = useI18n();
-  return (
-    <fieldset className="entity-policy-row">
-      <legend>{label}</legend>
-      {ENTITY_POLICY_OPTIONS.map((option) => (
-        <label key={option.value} className="entity-policy-option" title={t(option.hintKey)}>
-          <input type="radio" name={label} value={option.value} checked={value === option.value} onChange={() => onChange(option.value)} />
-          <span>{t(option.labelKey)}</span>
-        </label>
-      ))}
-    </fieldset>
-  );
-}
+const CATEGORY_POLICY_OPTIONS: typeof ENTITY_POLICY_OPTIONS = [
+  { value: "existing", labelKey: "settings.entityPolicyExisting", hintKey: "settings.entityPolicyCategoryExistingHint" },
+  { value: "ask", labelKey: "settings.entityPolicyAsk", hintKey: "settings.entityPolicyAskHint" },
+  { value: "auto", labelKey: "settings.entityPolicyAuto", hintKey: "settings.entityPolicyCategoryAutoHint" },
+];
 
 function PasswordInput({ id, value, autoComplete, visible, onValueChange, onToggleVisible }: Readonly<{
   id: string;
@@ -5650,7 +6002,7 @@ function PasswordInput({ id, value, autoComplete, visible, onValueChange, onTogg
   );
 }
 
-function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches, handoffCounts, storageStatus, identities, onSignIn, onSignUp, onRequestPasswordReset, onRecoverPasswordFromLink, onUpdatePassword, onSignInWithOAuth, onLinkIdentity, onUnlinkIdentity, onClaimLocalWorkspace, onSignOut }: AccountPageProps) {
+function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches, handoffCounts, storageStatus, identities, onSignIn, onSignUp, onRequestPasswordReset, onRecoverPasswordFromLink, onUpdatePassword, onSignInWithOAuth, onLinkIdentity, onUnlinkIdentity, onClaimLocalWorkspace, cloudRestore, onFindStatements, onSignOut }: AccountPageProps) {
   const isSignedIn = authState === "signed-in";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -5666,6 +6018,8 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
   const { t } = useI18n();
   const [authView, setAuthView] = useState<"sign-in" | "sign-up" | "forgot-password">("sign-in");
   const [signUpError, setSignUpError] = useState("");
+  // A message that is there on arrival comes from the way back from Google.
+  const [usedProvider, setUsedProvider] = useState(true);
 
   const switchAuthView = (view: "sign-in" | "sign-up" | "forgot-password") => {
     setAuthView(view);
@@ -5687,6 +6041,7 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
 
   const handleSignIn = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setUsedProvider(false);
     onSignIn(email, password).catch(() => undefined);
   };
 
@@ -5696,6 +6051,7 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
       setSignUpError(t("auth.passwordMismatch"));
       return;
     }
+    setUsedProvider(false);
     onSignUp(email, password).catch(() => undefined);
   };
 
@@ -5728,17 +6084,25 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
     </fieldset>
   );
 
+  const signInWith = (provider: "google" | "facebook") => {
+    setUsedProvider(true);
+    onSignInWithOAuth(provider).catch(() => undefined);
+  };
+
+  // One tap comes before a form with a password, and what went wrong is said
+  // next to the button that was pressed.
   const renderProviderActions = () => (
     <>
-      <p className="auth-divider">{t("auth.orUse")}</p>
       <div className="auth-provider-actions">
-        <button className="auth-provider-action" type="button" onClick={() => onSignInWithOAuth("google").catch(() => undefined)}>
+        <button className="auth-provider-action" type="button" onClick={() => signInWith("google")}>
           <img className="auth-provider-mark" src={googleG} alt="" /> {t("auth.continueWithGoogle")}
         </button>
-        <button className="auth-provider-action" type="button" onClick={() => onSignInWithOAuth("facebook").catch(() => undefined)}>
+        <button className="auth-provider-action" type="button" onClick={() => signInWith("facebook")}>
           <img className="auth-provider-mark" src={facebookF} alt="" /> {t("auth.continueWithFacebook")}
         </button>
       </div>
+      {authMessage && usedProvider ? <p className="auth-message" role="alert">{authMessage}</p> : null}
+      <p className="auth-divider">{t("auth.orUse")}</p>
     </>
   );
 
@@ -5795,6 +6159,8 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
 
   const renderAuthForm = () => (
     <form className="auth-form account-page-form" onSubmit={authView === "sign-up" ? handleSignUp : handleSignIn}>
+      <p className="field-help">{t("auth.whySignIn")}</p>
+      {renderProviderActions()}
       {renderAuthModeSwitch()}
       <label htmlFor="account-email">{t("auth.email")}</label>
       <input id="account-email" type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
@@ -5814,8 +6180,7 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
         {authView === "sign-up" ? <UserPlus size={18} aria-hidden="true" /> : <LogIn size={18} aria-hidden="true" />}
         {accountSubmitLabel()}
       </button>
-      {authMessage ? <p className="auth-message" role="alert">{authMessage}</p> : null}
-      {renderProviderActions()}
+      {authMessage && !usedProvider ? <p className="auth-message" role="alert">{authMessage}</p> : null}
     </form>
   );
 
@@ -5848,6 +6213,8 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
           <strong>{storageStatus.label}</strong>
           <span>{storageStatus.detail}</span>
         </output>
+        <RestoreFromCloud {...cloudRestore} />
+        <MailOffer email={googleAddress(identities)} onLook={onFindStatements} />
         <fieldset className="linked-identities">
           <legend>{t("auth.signInMethods")}</legend>
           <ul>
@@ -5912,199 +6279,6 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
   );
 }
 
-function ImportExportPanel({ headingId, accounts, records, onImportRecord, onMergeImportDraft }: Readonly<{
-  headingId?: string;
-  accounts: LocalAccount[];
-  records: LocalLedgerRecord[];
-  onImportRecord: (row: NormalizedImportRow, importId: string) => boolean;
-  onMergeImportDraft: (row: NormalizedImportRow, importId: string) => boolean;
-}>) {
-  const { t } = useI18n();
-  const [importMessage, setImportMessage] = useState(t("import.initialMessage"));
-  const [selectedFileName, setSelectedFileName] = useState("");
-  const [importItems, setImportItems] = useState<ImportReviewItem[]>([]);
-  const [exportMessage, setExportMessage] = useState("");
-  const [exportProgress, setExportProgress] = useState(0);
-  const [exporting, setExporting] = useState(false);
-  const [exportFormat, setExportFormat] = useState("csv");
-
-  const handleCsvSelection = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
-
-    setSelectedFileName(file.name);
-
-    const result = validateCsvBytes(new Uint8Array(await file.arrayBuffer()));
-    if (!result.ok) {
-      setImportMessage(t("import.rejected", { errors: result.errors.join(" ") }));
-      setImportItems([]);
-      return;
-    }
-
-    const headerMapping = mapImportHeaders(result.headers);
-    const mappedFields = Object.keys(headerMapping.mapping).join(", ");
-    const unmapped = headerMapping.unmappedHeaders.length > 0 ? t("import.unmapped", { fields: headerMapping.unmappedHeaders.join(", ") }) : "";
-    const conflicts = headerMapping.conflicts.length > 0 ? t("import.conflicts", { fields: headerMapping.conflicts.join(" ") }) : "";
-    const rowResults = validateImportRows(result.rows.map((row) => mapImportRow(result.headers, row, headerMapping)), accounts);
-    const duplicateReviews = detectImportDuplicates(rowResults.map((row) => ({ rowNumber: row.rowNumber, normalized: row.normalized })), records);
-    const aliasReviews = rowResults.flatMap((row) => {
-      if (!(["expense", "income", "refund"] as string[]).includes(row.normalized.kind ?? "")) {
-        return [];
-      }
-      const summary = categoryReviewSummary(row.normalized.category ?? "");
-      return summary ? [{ rowNumber: row.rowNumber, summary }] : [];
-    });
-    const reviewRows = rowResults.filter((row) => !row.ok).map((row) => row.rowNumber);
-    const reviewedRowNumbers = new Set([...reviewRows, ...aliasReviews.map((item) => item.rowNumber)]);
-    duplicateReviews.forEach((_, rowNumber) => reviewedRowNumbers.add(rowNumber));
-    const reviewCount = reviewedRowNumbers.size;
-    const aliasMessage = formatAliasReviewMessage(aliasReviews);
-    const duplicateMessage = formatDuplicateReviewMessage([...duplicateReviews.keys()]);
-    setImportItems(rowResults.map((row) => ({
-      ...row,
-      reviewId: `import-row-${Date.now()}-${row.rowNumber}`,
-      aliasReview: aliasReviews.find((item) => item.rowNumber === row.rowNumber)?.summary ?? null,
-      duplicates: duplicateReviews.get(row.rowNumber) ?? [],
-      status: "pending",
-    })));
-    setImportMessage(t("import.ready", {
-      rows: result.rowCount,
-      columns: result.headers.length,
-      mapped: mappedFields || t("import.noMapped"),
-      ready: result.rowCount - reviewCount,
-      review: reviewCount,
-      unmapped,
-      conflicts,
-      aliases: aliasMessage,
-      duplicates: duplicateMessage,
-    }));
-  };
-
-  const confirmImport = (item: ImportReviewItem) => {
-    if (!item.ok || item.aliasReview || item.duplicates.length > 0 || item.status !== "pending") {
-      return;
-    }
-
-    const imported = onImportRecord(item.normalized, item.reviewId);
-    setImportItems((current) => current.map((candidate) => candidate.reviewId === item.reviewId ? { ...candidate, status: importStatus("confirmed", imported) } : candidate));
-    setImportMessage(imported ? t("import.rowImported", { row: item.rowNumber }) : t("import.rowImportFailed", { row: item.rowNumber }));
-  };
-
-  const keepSeparate = (item: ImportReviewItem) => {
-    if (!item.ok || item.status !== "pending" || item.duplicates.length === 0) {
-      return;
-    }
-
-    const imported = onImportRecord(item.normalized, item.reviewId);
-    setImportItems((current) => current.map((candidate) => candidate.reviewId === item.reviewId ? { ...candidate, status: importStatus("kept-separate", imported) } : candidate));
-    setImportMessage(imported ? t("import.rowKeptSeparate", { row: item.rowNumber }) : t("import.rowKeepFailed", { row: item.rowNumber }));
-  };
-
-  const linkExisting = (item: ImportReviewItem) => {
-    const candidate = item.duplicates[0];
-    if (!candidate || item.status !== "pending") {
-      return;
-    }
-
-    setImportItems((current) => current.map((reviewItem) => reviewItem.reviewId === item.reviewId ? { ...reviewItem, status: "linked" } : reviewItem));
-    setImportMessage(t("import.rowLinked", { row: item.rowNumber, candidate: duplicateCandidateName(candidate) }));
-  };
-
-  const mergeIntoDraft = (item: ImportReviewItem) => {
-    if (!item.ok || item.status !== "pending" || item.duplicates.length === 0) {
-      return;
-    }
-
-    const merged = onMergeImportDraft(item.normalized, item.reviewId);
-    setImportItems((current) => current.map((candidate) => candidate.reviewId === item.reviewId ? { ...candidate, status: importStatus("merged", merged) } : candidate));
-    setImportMessage(merged ? t("import.rowMerged", { row: item.rowNumber }) : t("import.rowMergeFailed", { row: item.rowNumber }));
-  };
-
-  const skipImport = (item: ImportReviewItem) => {
-    setImportItems((current) => current.map((candidate) => candidate.reviewId === item.reviewId ? { ...candidate, status: "skipped" } : candidate));
-    setImportMessage(t("import.rowSkipped", { row: item.rowNumber }));
-  };
-
-  const exportZip = async () => {
-    if (exporting) {
-      return;
-    }
-
-    setExporting(true);
-    setExportProgress(0);
-    setExportMessage(t("export.zipPreparing"));
-    try {
-      const bundle = await createMultiTableExportWithProgress(accounts, records, (percentage, stage) => {
-        setExportProgress(percentage);
-        setExportMessage(exportStageMessage(stage));
-      });
-      downloadBinaryFile(bundle.zip, "mealledger-export.zip", "application/zip");
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  return (
-    <Panel id={headingId} title={t("import.panelTitle")} eyebrow={t("import.panelEyebrow")}>
-      <section className="portability-section" aria-labelledby="ledger-export-heading">
-        <h3 id="ledger-export-heading">{t("import.exportHeading")}</h3>
-        <div className="export-actions">
-          <select aria-label={t("import.exportFormat")} value={exportFormat} disabled={exporting} onChange={(event) => setExportFormat(event.target.value)}><option value="csv">CSV</option><option value="json">JSON</option><option value="zip">ZIP</option></select>
-          <button className="primary-action" type="button" disabled={exporting} onClick={() => {
-            if (exportFormat === "zip") { exportZip().catch(() => undefined); return; }
-            downloadTextFile(exportFormat === "csv" ? serializeCleanCsv(records) : serializeCleanJson(records), `mealledger-ledger.${exportFormat}`, exportFormat === "csv" ? "text/csv;charset=utf-8" : "application/json;charset=utf-8");
-            setExportMessage(t(exportFormat === "csv" ? "import.csvDownloaded" : "import.jsonDownloaded"));
-          }}>{exporting ? t("import.exportZipProgress", { percent: exportProgress }) : t(exportFormat === "csv" ? "import.exportCsv" : exportFormat === "json" ? "import.exportJson" : "import.exportZip")}</button>
-        </div>
-        {exportMessage ? <p className="panel-copy" aria-live="polite">{exportMessage}</p> : null}
-      </section>
-      <section className="portability-section" aria-labelledby="csv-import-heading">
-        <h3 id="csv-import-heading">{t("import.importCsvHeading")}</h3>
-        <div className="file-picker">
-          <input id="csv-import-file" className="file-picker-input" aria-label={t("import.csvFileAria")} accept=".csv,text/csv" type="file" onChange={handleCsvSelection} />
-          <label className="secondary-action file-picker-button" htmlFor="csv-import-file">{t("import.chooseCsv")}</label>
-          <span className="file-picker-name" aria-live="polite">{selectedFileName || t("import.noFileSelected")}</span>
-        </div>
-        {selectedFileName ? <p className="panel-copy" aria-live="polite">{importMessage}</p> : null}
-      </section>
-      {importItems.length > 0 ? (
-        <section className="draft-list" aria-label={t("import.reviewEyebrow")}>
-          <div className="draft-list-heading">
-            <div>
-              <p className="eyebrow">{t("import.reviewEyebrow")}</p>
-              <h3>{t("import.pendingRows")}</h3>
-            </div>
-            <span>{t("import.pendingCount", { count: importItems.filter((item) => item.status === "pending").length })}</span>
-          </div>
-          {importItems.map((item) => (
-            <article className="draft-card" key={item.reviewId}>
-              <div>
-                <strong>{t("import.rowTitle", { row: item.rowNumber, kind: item.normalized.kind || t("import.unknownKind") })}</strong>
-                <span>{item.normalized.date || item.normalized.period_start || t("import.noDate")} · {item.normalized.account || t("import.noAccount")} · {item.normalized.amount || t("import.noAmount")}</span>
-                {item.errors.length > 0 ? <span>{item.errors.join(" ")}</span> : null}
-                {item.aliasReview ? <span>{item.aliasReview}</span> : null}
-                {item.duplicates.length > 0 ? <span>{t("import.duplicates", { items: item.duplicates.map(duplicateCandidateLabel).join("; ") })}</span> : null}
-                {item.status !== "pending" ? <span>{t("import.status", { status: item.status })}</span> : null}
-              </div>
-                <div className="record-actions">
-                <button className="text-action" type="button" disabled={!item.ok || Boolean(item.aliasReview) || item.duplicates.length > 0 || item.status !== "pending"} onClick={() => confirmImport(item)}>{t("import.confirmRow", { row: item.rowNumber })}</button>
-                {item.duplicates.length > 0 ? <>
-                  <button className="text-action" type="button" disabled={!item.ok || Boolean(item.aliasReview) || item.status !== "pending"} onClick={() => keepSeparate(item)}>{t("import.keepSeparateRow", { row: item.rowNumber })}</button>
-                  <button className="text-action" type="button" disabled={item.status !== "pending"} onClick={() => linkExisting(item)}>{t("import.linkExistingRow", { row: item.rowNumber })}</button>
-                  <button className="text-action" type="button" disabled={!item.ok || Boolean(item.aliasReview) || item.status !== "pending"} onClick={() => mergeIntoDraft(item)}>{t("import.mergeDraftRow", { row: item.rowNumber })}</button>
-                </> : null}
-                <button className="text-action danger-action" type="button" disabled={item.status !== "pending"} onClick={() => skipImport(item)}>{t("import.skipRow", { row: item.rowNumber })}</button>
-              </div>
-            </article>
-          ))}
-        </section>
-      ) : null}
-    </Panel>
-  );
-}
-
 function NotFoundPage({ navigate }: Readonly<{ navigate: (item: NavItem) => void }>) {
   const { t } = useI18n();
   return (
@@ -6130,20 +6304,6 @@ function Panel({ title, eyebrow, id, children }: Readonly<{ title: string; eyebr
       {children}
     </article>
   );
-}
-
-const kindLabelKeys: Record<DraftForm["kind"], string> = {
-  expense: "kind.expense",
-  income: "kind.income",
-  transfer: "kind.transfer",
-  refund: "kind.refund",
-  "fund-addition": "kind.fundAddition",
-  adjustment: "kind.adjustment",
-  "unresolved-expense": "kind.unresolvedExpense",
-};
-
-function kindLabel(kind: DraftForm["kind"]): string {
-  return t(kindLabelKeys[kind]);
 }
 
 function routeTitle(route: AppRoute) {

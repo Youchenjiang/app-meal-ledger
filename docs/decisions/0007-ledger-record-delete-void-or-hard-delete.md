@@ -34,6 +34,8 @@ Becomes easier:
 
 - The default path preserves history and audit, keeping accounting consistent
   for everyone by default.
+- A voided record can be restored, so a mistaken delete costs nothing. It stays
+  out of the days of the ledger until then.
 - Users who want real removal get it without changing the default for
   everyone.
 
