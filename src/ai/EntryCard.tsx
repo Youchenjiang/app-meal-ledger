@@ -117,6 +117,7 @@ export function EntryCard({ suggestion, today, open, accounts, categories, warni
       ]),
     ...(repeats === "current-cycle-only" ? [] : [{ key: "repeats", value: t(repeats === "auto-record-next-cycle" ? "ai.repeatsAuto" : "ai.repeatsAsk"), inferred: false }]),
     ...(values.itemName && values.counterparty ? [{ key: "counterparty", value: values.counterparty, inferred: false }] : []),
+    { key: "note", value: text(input.note), inferred: false },
   ].filter((detail) => detail.value);
 
   return (

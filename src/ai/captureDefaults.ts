@@ -110,11 +110,17 @@ function isBlank(value: unknown): boolean {
  */
 export function withCaptureDefaults(
   input: AiSuggestionInput,
-  defaults: Readonly<{ account?: string; categories: readonly string[] }>,
+  defaults: Readonly<{ account?: string; accounts?: ReadonlyArray<{ name: string }>; categories: readonly string[] }>,
 ): AiSuggestionInput {
   if (!defaults.account) return input;
   const next: AiSuggestionInput = { ...input, explicit: Array.isArray(input.explicit) ? input.explicit : [] };
-  if (isBlank(next.account)) next.account = defaults.account;
+  if (isBlank(next.account)) {
+    // Money cannot move from an account to itself: after a ride paid with 悠遊卡,
+    // 儲值悠遊卡 comes from another account.
+    next.account = next.kind === "transfer" && next.transferAccount === defaults.account
+      ? defaults.accounts?.find(({ name }) => name !== next.transferAccount)?.name ?? defaults.account
+      : defaults.account;
+  }
   if (isBlank(next.category) && next.kind !== "transfer") {
     const fallback = next.kind === "income" ? FALLBACK_INCOME_CATEGORY : FALLBACK_EXPENSE_CATEGORY;
     if (defaults.categories.includes(fallback)) next.category = fallback;

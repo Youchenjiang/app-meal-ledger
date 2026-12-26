@@ -118,6 +118,19 @@ describe("AiLedgerPanel", () => {
     expect(screen.getByText(/已存入 1 筆/u)).toBeInTheDocument();
   });
 
+  test("tops a card up from another account, and shows what is still to come back", async () => {
+    vi.mocked(requestAiJson).mockResolvedValue({ ok: false, message: "" } as never);
+    const user = userEvent.setup();
+    const two = [{ id: "acc-easy", name: "悠遊卡", currency: "TWD" }, { id: "acc-cash", name: "現金", currency: "TWD" }];
+    renderPanel(<AiLedgerPanel accounts={two} categories={["午餐", "其他"]} defaultAccount="悠遊卡" onSaveRecord={vi.fn(() => null)} onSaveDraft={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("記帳內容"), "儲值悠遊卡500，牛肉麵我付了360他之後要還我180");
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
+    expect(await screen.findByText("現金 → 悠遊卡")).toBeInTheDocument();
+    expect(screen.getByText("他之後要還我 180")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /全部存入|存入/u })).toBeEnabled();
+  });
+
   test("an entry said to come every month is saved that way, and the card can change it", async () => {
     vi.mocked(requestAiJson).mockResolvedValue({
       ok: true,

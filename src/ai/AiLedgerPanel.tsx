@@ -4,7 +4,7 @@ import { t } from "../i18n";
 import { useI18n } from "../i18n/react";
 import { friendlyDate, localToday } from "../appShell/dates";
 import type { TransactionDraft } from "../appShell/drafts";
-import type { LocalAccount } from "../manualLedger/accounts";
+import { accountsToOffer, type LocalAccount } from "../manualLedger/accounts";
 import { formatAmountString, minorUnitsToMajorNumber, parseMinorUnits } from "../manualLedger/money";
 import { alreadyRecorded, pastedTwice, type RecordedEntry } from "./alreadyRecorded";
 import { withCaptureDefaults, type UsualEntry } from "./captureDefaults";
@@ -309,7 +309,7 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
   const inFlight = useRef(false);
 
   const toSuggestions = (inputs: AiSuggestionInput[], today: string) => parseDraftSuggestions(
-    inputs.map((input) => withCaptureDefaults(input, { account: defaultAccount, categories })),
+    inputs.map((input) => withCaptureDefaults(input, { account: defaultAccount, accounts: accountsToOffer(accounts), categories })),
     accounts, categories, today, entityPolicy,
   );
 
