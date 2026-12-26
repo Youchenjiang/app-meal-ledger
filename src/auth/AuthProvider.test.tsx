@@ -233,6 +233,46 @@ describe("auth provider", () => {
     expect(screen.getByLabelText("auth-state")).toHaveTextContent("loading");
   });
 
+  test("stays on the page and says so when the server for signing in does not answer", async () => {
+    const user = userEvent.setup();
+    vi.stubEnv("VITE_SUPABASE_URL", "https://gone.example.com");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    const authMock = createAuthMock();
+    await renderAuthHarness(authMock);
+    await waitFor(() => expect(screen.getByLabelText("auth-state")).toHaveTextContent("signed-out"));
+
+    await user.click(screen.getByRole("button", { name: "Google sign in" }));
+    expect(await screen.findByText(/連不上伺服器.*記錄都還在這台裝置/u)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Link Google" }));
+    expect(await screen.findByText(/連不上伺服器/u)).toBeInTheDocument();
+    expect(authMock.signInWithOAuth).not.toHaveBeenCalled();
+    expect(authMock.linkIdentity).not.toHaveBeenCalled();
+
+    // An answer the browser may not show is still an answer.
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, { mode }: RequestInit) => {
+      if (mode === "no-cors") return new Response();
+      throw new TypeError("Failed to fetch");
+    }));
+    await user.click(screen.getByRole("button", { name: "Google sign in" }));
+    await waitFor(() => expect(authMock.signInWithOAuth).toHaveBeenCalledTimes(1));
+
+    authMock.signInWithPassword.mockResolvedValue({ data: null, error: Object.assign(new Error("{}"), { name: "AuthRetryableFetchError" }) });
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText(/連不上伺服器/u)).toBeInTheDocument();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  test("treats a server that answers with its own failure as down", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://paused.example.com");
+    const { serverAnswers } = await import("./serverCheck");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response("", { status: 540 })).mockResolvedValueOnce(new Response("", { status: 401 })));
+    expect(await serverAnswers()).toBe(false);
+    expect(await serverAnswers()).toBe(true);
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
   test("finishes password recovery from a pasted reset link", async () => {
     const user = userEvent.setup();
     const authMock = createAuthMock();

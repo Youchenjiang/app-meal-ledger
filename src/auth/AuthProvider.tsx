@@ -3,7 +3,8 @@ import type { DependencyList, Dispatch, EffectCallback, ReactNode, SetStateActio
 import type { AuthState } from "../types";
 import { t } from "../i18n";
 import { authRedirectBaseUrl, isLocalDevelopmentMode, supabase } from "../lib/supabase";
-import { linkIdentity, recoverPasswordFromLink, requestPasswordReset, restoreOAuthCallbackSession, signInWithOAuth, signInWithPassword, signUpWithPassword, unlinkIdentity, updatePassword, type LinkedIdentity, type OAuthProvider } from "./authActions";
+import { authFailureMessage, linkIdentity, recoverPasswordFromLink, requestPasswordReset, restoreOAuthCallbackSession, signInWithOAuth, signInWithPassword, signUpWithPassword, unlinkIdentity, updatePassword, type LinkedIdentity, type OAuthProvider } from "./authActions";
+import { serverAnswers } from "./serverCheck";
 
 type AuthContextValue = {
   state: AuthState;
@@ -24,10 +25,6 @@ type AuthContextValue = {
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : t("auth.fallback");
-}
 
 const configurationError = !isLocalDevelopmentMode && !supabase;
 
@@ -152,7 +149,7 @@ export function AuthProvider({ children }: Readonly<{ children: ReactNode }>) {
       if (error) {
         if (mounted) {
           setState("auth-error");
-          setMessage(errorMessage(error));
+          setMessage(authFailureMessage(error));
         }
         return;
       }
@@ -161,7 +158,7 @@ export function AuthProvider({ children }: Readonly<{ children: ReactNode }>) {
     restoreSession().catch((error: unknown) => {
       if (mounted) {
         setState("auth-error");
-        setMessage(errorMessage(error));
+        setMessage(authFailureMessage(error));
       }
     });
 
@@ -313,6 +310,12 @@ export function AuthProvider({ children }: Readonly<{ children: ReactNode }>) {
         setMessage(configurationMessage());
         return;
       }
+      setMessage(t("auth.oauthOpening", { provider }));
+      if (!await serverAnswers()) {
+        setState("auth-error");
+        setMessage(t("auth.serverDown"));
+        return;
+      }
       const result = await signInWithOAuth(supabase, provider, authRedirect());
       setState(result.ok ? "loading" : "auth-error");
       setMessage(result.message);
@@ -327,6 +330,11 @@ export function AuthProvider({ children }: Readonly<{ children: ReactNode }>) {
       if (!supabase) {
         setState("auth-error");
         setMessage(configurationMessage());
+        return;
+      }
+      setMessage(t("auth.oauthOpening", { provider }));
+      if (!await serverAnswers()) {
+        setMessage(t("auth.serverDown"));
         return;
       }
       const result = await linkIdentity(supabase, provider, authRedirect());
@@ -363,7 +371,7 @@ export function AuthProvider({ children }: Readonly<{ children: ReactNode }>) {
       const { error } = await supabase.auth.signOut();
       if (error) {
         setState("auth-error");
-        setMessage(errorMessage(error));
+        setMessage(authFailureMessage(error));
         return;
       }
       setUserId("");

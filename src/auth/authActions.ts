@@ -52,6 +52,7 @@ export type IdentityLinkClient = {
 };
 
 import { t } from "../i18n";
+import { isUnanswered } from "./serverCheck";
 
 export type PasswordSession = { user?: { id?: string } } | null;
 export type PasswordAuthResult = { ok: true; session: PasswordSession } | { ok: false; message: string };
@@ -67,7 +68,8 @@ function validatePasswordCredentials(email: string, password: string): PasswordA
   return null;
 }
 
-function authFailureMessage(error: unknown): string {
+export function authFailureMessage(error: unknown): string {
+  if (isUnanswered(error)) return t("auth.serverDown");
   return error instanceof Error ? error.message : t("auth.failed");
 }
 

@@ -8,7 +8,7 @@ describe("cloud retry policy", () => {
   });
 
   test("tells the user in their own words and keeps the answer of the cloud beside it", () => {
-    expect(classifyCloudError({ message: "fetch failed" }, "ledger_records")).toMatchObject({ code: "transport", retryable: true, message: "現在連不上雲端，等一下會再試。", detail: "fetch failed" });
+    expect(classifyCloudError({ message: "fetch failed" }, "ledger_records")).toMatchObject({ code: "transport", retryable: true, message: "現在連不上雲端。記錄都還在這台裝置，等一下會再試。", detail: "fetch failed" });
   });
 
   test("uses bounded exponential retry delays", () => {

@@ -282,7 +282,7 @@ describe("cloud sync service", () => {
       queue: enqueue({ accounts: [account] }),
     }));
 
-    expect(result.queue).toMatchObject([{ state: "retryable-error", lastError: "現在連不上雲端，等一下會再試。" }]);
+    expect(result.queue).toMatchObject([{ state: "retryable-error", lastError: "現在連不上雲端。記錄都還在這台裝置，等一下會再試。" }]);
   });
 
   test("bootstraps references and marks a successful record synced", async () => {
@@ -492,7 +492,7 @@ describe("cloud sync service", () => {
     const result = await syncLocalChanges(input({ client: failedClient }));
 
     expect(result.records[0].status).toBe("local-only");
-    expect(result.queue[0]).toMatchObject({ state: "retryable-error", lastError: "現在連不上雲端，等一下會再試。" });
+    expect(result.queue[0]).toMatchObject({ state: "retryable-error", lastError: "現在連不上雲端。記錄都還在這台裝置，等一下會再試。" });
   });
 
   test("does not retry an incomplete reference bootstrap forever without changing local data", async () => {
