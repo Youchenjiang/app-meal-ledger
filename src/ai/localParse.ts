@@ -505,7 +505,7 @@ const BETWEEN_PEOPLE: ReadonlyArray<[RegExp, string]> = [
   [/^(.{1,6}?)還(?:給)?我(?:錢|的錢)?$/u, "還錢"],
   [/^(.{1,6}?)還(?:給)?我(.{2,})$/u, ""],
   [/^(?:收到)?([^還]{1,6})還(?:了|的)(?:錢)?$/u, "還錢"],
-  [/^(.{1,6}?)(?:給|包給|轉給|匯給)我(?:的)?(紅包|零用錢|獎金|生活費|禮金|)$/u, ""],
+  [/^(.{1,6}?)(?:給|包給|轉給|匯給)我(?:的)?(紅包|零用錢|獎金|生活費|禮金)?$/u, ""],
   [/^還(?:給)?(?!款|債|卡|信用|錢$|書|要|是|需|.?貸)(.{1,4}?)(?:錢|的錢)?$/u, "還錢"],
   [/^借(?:給|了)?(?!款|書|錢|車|用|閱|給我|我)(.{1,4}?)(?:錢)?$/u, "借出"],
   [/^(?:跟|向|找)(.{1,6}?)借(?:了|錢|了錢)?$/u, "借入"],
@@ -555,20 +555,20 @@ function hasWords(text: string): boolean {
 const EACH = /^(.*?)([兩二三四五六七八九十]|\d{1,2})\s*(杯|個|份|盒|包|瓶|罐|顆|片|支|件|雙|碗|盤|串|張|本|條)(.+?)\s*(?:各|每\3|一\3|單價)$/u;
 
 // 電影票兩張各 320.
-const EACH_AFTER = /^(.+?)([兩二三四五六七八九十]|\d{1,2})\s*(杯|個|份|盒|包|瓶|罐|顆|片|支|件|雙|碗|盤|串|張|本|條)()\s*(?:各|每\3|一\3|單價)$/u;
+const EACH_AFTER = /^(.+?)([兩二三四五六七八九十]|\d{1,2})\s*(杯|個|份|盒|包|瓶|罐|顆|片|支|件|雙|碗|盤|串|張|本|條)\s*(?:各|每\3|一\3|單價)$/u;
 
 function withQuantity(entry: Entry): Entry {
   const each = EACH.exec(entry.text.trim()) ?? EACH_AFTER.exec(entry.text.trim());
   if (!each || !entry.amount) return entry;
   const count = chineseNumber(each[2]) ?? Number(each[2]);
-  return { ...entry, text: each.slice(1, 5).join(""), amount: decimalText(Number(entry.amount) * count) };
+  return { ...entry, text: each.slice(1).join(""), amount: decimalText(Number(entry.amount) * count) };
 }
 
 const MISSPOKEN = /^(?:啊|喔|欸|呃|不對|說錯了?|講錯了?|打錯了?|錯了|更正|應該|改成|是)+$/u;
 
 const CHANGE = /^(?:找零?|找回|找我|找錢)$/u;
 const FULL_PRICE = /(?:原價|定價|標價)$/u;
-const REAL_PRICE = /^(?:特價|特價後|折扣後?|打折後?|打完折|折後|實付|只要|優惠價)$/u;
+const REAL_PRICE = /^(?:特價後?|折扣後?|打折後?|打完折|折後|實付|只要|優惠價)$/u;
 const MY_SHARE = /(?:分|攤).{0,4}(?:我|一人|每人|一個人)(?:出|付|要付|攤)?$/u;
 
 /** 飲料 50 不是 60 is one drink, and so are 飲料 60 不對是 50 and 停車付 100 找 20. */
@@ -657,7 +657,7 @@ function billedCard(text: string, accounts: LocalParseContext["accounts"]): { na
     return bank && before.endsWith(bank);
   });
   if (named) return { name: named.name, named: true };
-  return cards.length === 1 && /(?:繳|付|還)?$/u.exec(before)?.[0] !== undefined && !/[^\s繳付還了個月本這上]$/u.test(before) ? { name: cards[0].name, named: false } : null;
+  return cards.length === 1 && !/[^\s繳付還了個月本這上]$/u.test(before) ? { name: cards[0].name, named: false } : null;
 }
 
 const STORED_VALUE = /儲值|加值/u;
