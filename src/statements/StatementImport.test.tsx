@@ -117,6 +117,33 @@ describe("StatementImport", () => {
     expect(props.onAddAccount).toHaveBeenCalledWith(expect.objectContaining({ name: "郵局", currency: "TWD" }));
   });
 
+  test("asks what a wallet paid for, since the bank does not say", async () => {
+    const paid = [["115/11/02", "120", "880"], ["115/11/03", "29", "851"], ["115/11/04", "80", "771"], ["115/11/05", "9", "762"]];
+    vi.mocked(openStatement).mockResolvedValue({ kind: "lines", lines: [...lines.slice(0, 2), ...paid.map(([date, amount, balance], index) =>
+      line(70 + index * 20, [date, 40], ["轉帳支取", 120], [amount, 260], [balance, 412], ["街口支付扣款", 500]))] });
+    const user = userEvent.setup();
+    const props = show({ records: [], categories: ["日用", "飲料", "午餐", "早餐", "其他"] });
+    choose();
+    expect(await screen.findByRole("heading", { name: "街口支付 4 筆" })).toBeInTheDocument();
+    const rows = within(screen.getByRole("region", { name: "街口支付" })).getAllByRole("listitem");
+    const category = (row: number) => within(rows[row]).getByRole("combobox");
+
+    // One payment says nothing about the others.
+    await user.selectOptions(category(3), "日用");
+    expect(category(2)).toHaveValue("其他");
+    await user.type(within(rows[0]).getByRole("textbox"), "咖啡");
+    expect(category(0)).toHaveValue("飲料");
+    await user.type(within(rows[1]).getByRole("textbox"), "全聯");
+    await user.selectOptions(screen.getByLabelText("街口支付 全部的類別"), "午餐");
+    // What was chosen or written for a single row stays.
+    expect([0, 1, 2, 3].map((row) => (category(row) as HTMLSelectElement).value)).toEqual(["飲料", "日用", "午餐", "日用"]);
+
+    await user.click(screen.getByRole("button", { name: "存入 4 筆 · 支出 $238" }));
+    expect(vi.mocked(props.onImport).mock.calls[0][0].map(({ row }) => [row.merchant, row.item_name, row.category])).toEqual([
+      ["街口支付", "咖啡", "飲料"], ["全聯", "", "日用"], ["街口支付", "", "午餐"], ["街口支付", "", "日用"],
+    ]);
+  });
+
   test("lets a new account be named when the statement does not say its bank", async () => {
     vi.mocked(openStatement).mockResolvedValue({ kind: "lines", lines: lines.slice(1) });
     const user = userEvent.setup();

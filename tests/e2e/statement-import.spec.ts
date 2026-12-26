@@ -38,7 +38,10 @@ test("reads a table that names the account first, and starts the account so the 
   await page.getByLabel("「combined.pdf」有密碼").fill("TEST1234");
   await page.getByRole("button", { name: "打開", exact: true }).click();
 
-  await expect(page.getByRole("list", { name: "帳單裡的消費" }).getByRole("listitem")).toHaveCount(5);
+  // Four payments by a wallet, whose shops the bank does not name.
+  await expect(page.getByRole("list", { name: "帳單裡的消費" }).getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "電子支付 4 筆" })).toBeVisible();
+  await page.getByLabel(/11\/2.*\$120 買了什麼/u).fill("咖啡");
   await page.getByRole("button", { name: "新增「台新銀行」帳戶" }).click();
   await page.getByRole("button", { name: "存入 5 筆 · 支出 $1,300" }).click();
   await page.getByRole("button", { name: "補上，讓餘額一樣" }).click();

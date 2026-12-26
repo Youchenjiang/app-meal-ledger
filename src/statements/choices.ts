@@ -1,5 +1,5 @@
 import { knownShop } from "../ai/bankText";
-import { categorize, KNOWN_SHOPS, type LocalParseContext } from "../ai/localParse";
+import { categorize, FALLBACK_EXPENSE_CATEGORY, KNOWN_SHOPS, type LocalParseContext } from "../ai/localParse";
 import type { NormalizedImportRow } from "../importExport/rowValidation";
 import type { LocalAccount } from "../manualLedger/accounts";
 import { calculateAccountBalances } from "../manualLedger/balances";
@@ -7,6 +7,7 @@ import { ledgerDateKey } from "../manualLedger/ledgerGroups";
 import { isOpeningBalance } from "../manualLedger/recordDisplay";
 import type { LocalLedgerRecord } from "../manualLedger/records";
 import type { StatementEntry, StatementReading } from "./readStatement";
+import { walletIn } from "./wallets";
 
 // Turns what a statement lists into rows the importer can write.
 
@@ -15,6 +16,8 @@ export type StatementChoice = {
   /** An entry of the ledger that looks like the same money. */
   recorded: LocalLedgerRecord | null;
   category: string;
+  /** The wallet that paid, when the statement names that and no shop. */
+  wallet: string;
   /** Whether it can be written at all, and how. */
   kind: "expense" | "income" | "transfer" | null;
 };
@@ -83,20 +86,23 @@ export function choicesFor({ entries, records, accounts, account, categories, hi
   today: string;
 }): StatementChoice[] {
   const recorded = findRecorded(entries, records, account.currency);
-  const used = (history ?? []).map(({ counterparty }) => counterparty).filter((name) => name.length >= 2);
+  // What one wallet payment was for says nothing about the next.
+  const learned = (history ?? []).filter(({ counterparty }) => !walletIn(counterparty));
+  const used = learned.map(({ counterparty }) => counterparty).filter((name) => name.length >= 2);
   const hasCash = cashAccount(accounts, account.name)?.currency === account.currency;
   return entries.map((read) => {
-    const entry = { ...read, party: knownShop(read.party, used) ?? knownShop(read.party, KNOWN_SHOPS) ?? read.party };
+    const wallet = walletIn(read.party);
+    const entry = { ...read, party: wallet || (knownShop(read.party, used) ?? knownShop(read.party, KNOWN_SHOPS) ?? read.party) };
     const text = [entry.party, entry.summary].filter(Boolean).join(" ");
     const income = entry.direction === "in";
-    const guess = categorize(entry.purpose === "refund" ? "退款" : text, income, itemOf(entry), entry.party, { accounts: [], categories, today, history });
-    return { entry, recorded: recorded.get(entry.id) ?? null, category: guess.category, kind: kindFor(entry, hasCash) };
+    const guess = categorize(entry.purpose === "refund" ? "退款" : text, income, itemOf(entry), entry.party, { accounts: [], categories, today, history: learned });
+    return { entry, wallet, recorded: recorded.get(entry.id) ?? null, category: guess.category, kind: kindFor(entry, hasCash) };
   });
 }
 
-const PLAIN_SUMMARY = /^(?:visa|debit|金融卡|信用卡|簽帳|簽帳金融卡|國內|國外|卡片|一般|線上|網路)*(?:消費|刷卡|簽帳|扣款|購物|交易)(?:扣款|消費)?$/iu;
+const PLAIN_SUMMARY = /^(?:visa|debit|金融卡|信用卡|簽帳|簽帳金融卡|國內|國外|卡片|一般|線上|網路)*(?:消費|刷卡|簽帳|扣款|購物|交易)(?:扣款|消費)?$|^(?:跨行|網路|行動)*轉帳(?:支取|存入|支出|扣款)?$/iu;
 
-/** 手續費 says what was paid for; 金融卡消費 only says how. */
+/** 手續費 says what was paid for; 金融卡消費 and 轉帳支取 only say how. */
 function itemOf(entry: StatementEntry): string {
   return PLAIN_SUMMARY.test(entry.summary.replace(/\s/gu, "")) ? "" : entry.summary;
 }
@@ -105,7 +111,17 @@ export function titleOf(entry: StatementEntry): string {
   return entry.party || entry.summary;
 }
 
-export function importRowFor(choice: StatementChoice, category: string, account: { name: string; currency: string }, cash: LocalAccount | undefined): NormalizedImportRow | null {
+/** What the user says a wallet payment was for: a shop the app knows, or anything else as the item. */
+export function namedAs(text: string, { categories, history, today }: Pick<LocalParseContext, "categories" | "history" | "today">): { merchant: string; item: string; category: string } {
+  const said = text.trim();
+  const learned = (history ?? []).filter(({ counterparty }) => !walletIn(counterparty));
+  const merchant = knownShop(said, learned.map(({ counterparty }) => counterparty).filter((name) => name.length >= 2)) ?? knownShop(said, KNOWN_SHOPS) ?? "";
+  const item = merchant && said.length <= merchant.length ? "" : said;
+  const { category } = said ? categorize(said, false, item, merchant, { accounts: [], categories, today, history: learned }) : { category: "" };
+  return { merchant, item, category: category === FALLBACK_EXPENSE_CATEGORY ? "" : category };
+}
+
+export function importRowFor(choice: StatementChoice, category: string, account: { name: string; currency: string }, cash: LocalAccount | undefined, named?: { merchant: string; item: string }): NormalizedImportRow | null {
   const { entry, kind } = choice;
   if (!kind) return null;
   const row: NormalizedImportRow = {
@@ -122,7 +138,7 @@ export function importRowFor(choice: StatementChoice, category: string, account:
   }
   const item = itemOf(entry);
   if (kind === "income") return { ...row, category, source: titleOf(entry), item_name: "" };
-  return { ...row, category, merchant: entry.party, item_name: item };
+  return { ...row, category, merchant: named?.merchant || entry.party, item_name: named?.item || item };
 }
 
 /**

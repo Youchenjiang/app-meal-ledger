@@ -1559,6 +1559,46 @@ h2 {
   font-size: 14px;
 }
 
+.statement-rows input[type="checkbox"] {
+  accent-color: var(--brand);
+}
+
+/* A payment by wallet: the date stands where a shop would, and a box asks for the rest. */
+.statement-rows > li.unnamed > label {
+  grid-row: 1;
+  min-height: 36px;
+}
+
+.statement-rows > li.unnamed > input {
+  grid-row: 2;
+  grid-column: 1;
+  min-width: 0;
+  min-height: 36px;
+  margin-left: 34px;
+  padding: 4px 10px;
+}
+
+.statement-wallet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.statement-wallet h4 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.statement-wallet header select {
+  max-width: 150px;
+  min-height: 40px;
+}
+
+.statement-wallet .field-help {
+  margin: 4px 0 8px;
+}
+
 /* Reaches down behind the navigation, whose round button stands out above it. */
 .statement-save {
   position: sticky;

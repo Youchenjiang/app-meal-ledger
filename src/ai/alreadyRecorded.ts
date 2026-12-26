@@ -1,3 +1,4 @@
+import { walletIn } from "../statements/wallets";
 import type { TransactionDraft } from "../appShell/drafts";
 import type { LocalLedgerRecord } from "../manualLedger/records";
 import type { AiDraftSuggestion } from "./parse";
@@ -31,7 +32,8 @@ export function alreadyRecorded<T extends RecordedEntry>({ draft, input }: AiDra
     && record.currency === draft.currency
     && Number(record.amount) === Number(draft.amount)
     && daysApart(record.localDate, draft.date) <= (fromMessage ? 1 : 0)
-    && (fromMessage || sameWords(draft, record)));
+    // A wallet payment from a statement has no name of its own to compare.
+    && (fromMessage || sameWords(draft, record) || Boolean(walletIn(record.counterparty))));
   return matches.find((record) => sameWords(draft, record)) ?? matches[0] ?? null;
 }
 

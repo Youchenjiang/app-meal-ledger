@@ -89,6 +89,9 @@ THE SYSTEM SHALL say which entry, and leave the row out until the user picks it.
 WHEN the user gives a row its category
 THE SYSTEM SHALL give it to the other rows of the same shop that have none better than the fallback, and keep the ones chosen by hand.
 
+WHEN rows were paid through a wallet and the statement names no shop
+THE SYSTEM SHALL list them under the wallet, let the user write what each was for, set one category for all of them, and learn nothing about a shop from the wallet's name.
+
 WHEN a row is a transfer, a withdrawal, or income
 THE SYSTEM SHALL list it apart and leave it out until the user picks it. A withdrawal is a transfer to the cash account, never spending.
 

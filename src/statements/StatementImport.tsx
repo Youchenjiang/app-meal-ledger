@@ -9,7 +9,7 @@ import { accountsToOffer, createLocalAccount, type LocalAccount } from "../manua
 import { formatAmountString } from "../manualLedger/money";
 import { recordTitle } from "../manualLedger/recordDisplay";
 import type { LocalLedgerRecord } from "../manualLedger/records";
-import { cashAccount, choicesFor, importRowFor, openingFor, titleOf, type StatementChoice } from "./choices";
+import { cashAccount, choicesFor, importRowFor, namedAs, openingFor, titleOf, type StatementChoice } from "./choices";
 import type { StatementLine } from "./lines";
 import { maskLayout } from "./maskLayout";
 import { openStatement } from "./readPdf";
@@ -183,6 +183,9 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
   const [newName, setNewName] = useState("");
   const [picked, setPicked] = useState<ReadonlyMap<number, boolean>>(new Map());
   const [corrected, setCorrected] = useState<ReadonlyMap<number, string>>(new Map());
+  // What the user says each wallet payment was for, and a category for all of a wallet's.
+  const [names, setNames] = useState<ReadonlyMap<number, string>>(new Map());
+  const [walletCategories, setWalletCategories] = useState<ReadonlyMap<string, string>>(new Map());
   const [error, setError] = useState("");
   const account = accounts.find(({ name }) => name === (chosenAccount || likely.account));
   const history = useMemo(() => captureHistory(records), [records]);
@@ -192,19 +195,23 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
 
   const isPicked = (choice: StatementChoice) => choice.kind !== null
     && (picked.get(choice.entry.id) ?? (choice.entry.purpose === "purchase" && !choice.recorded));
-  const categoryOf = (choice: StatementChoice) => corrected.get(choice.entry.id) ?? choice.category;
+  const namedFor = (choice: StatementChoice) => namedAs(names.get(choice.entry.id) ?? "", { categories, history, today: localToday() });
+  const categoryOf = (choice: StatementChoice) => corrected.get(choice.entry.id)
+    ?? ((choice.wallet && (namedFor(choice).category || walletCategories.get(choice.wallet))) || choice.category);
   /** The other rows of the same shop follow, as long as nothing better than 其他 is known for them. */
   const correct = (choice: StatementChoice, category: string) => setCorrected((current) => {
     const next = new Map(current).set(choice.entry.id, category);
     for (const other of choices) {
       const undecided = !current.has(other.entry.id) && (!other.category || other.category === FALLBACK_EXPENSE_CATEGORY);
-      if (undecided && other.kind === choice.kind && choice.entry.party && other.entry.party === choice.entry.party) next.set(other.entry.id, category);
+      if (undecided && other.kind === choice.kind && choice.entry.party && !choice.wallet && other.entry.party === choice.entry.party) next.set(other.entry.id, category);
     }
     return next;
   });
   const currency = account?.currency ?? "TWD";
   const chosen = choices.filter(isPicked);
   const purchases = choices.filter(({ entry, recorded }) => entry.purpose === "purchase" && !recorded);
+  const shops = purchases.filter(({ wallet }) => !wallet);
+  const wallets = [...new Set(purchases.map(({ wallet }) => wallet).filter(Boolean))];
   const recorded = choices.filter((choice) => choice.recorded);
   const others = choices.filter(({ entry, recorded: record }) => entry.purpose !== "purchase" && !record);
   const spent = chosen.filter(({ kind }) => kind === "expense").reduce((sum, { entry }) => sum + Number(entry.amount), 0);
@@ -214,7 +221,7 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
     if (!account) return;
     const batch = crypto.randomUUID();
     const rows = chosen.flatMap((choice): ImportEntry[] => {
-      const row = importRowFor(choice, categoryOf(choice), account, cashAccount(accounts, account.name));
+      const row = importRowFor(choice, categoryOf(choice), account, cashAccount(accounts, account.name), choice.wallet ? namedFor(choice) : undefined);
       return row ? [{ importId: `statement-${batch}-${choice.entry.id}`, sourceId: "", row }] : [];
     });
     const { imported, reason } = onImport(rows);
@@ -258,6 +265,8 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
       picked={isPicked(choice)}
       category={categoryOf(choice)}
       categories={categories}
+      name={choice.wallet && !choice.recorded && choice.kind === "expense" ? names.get(choice.entry.id) ?? "" : null}
+      onName={(value) => setNames((current) => new Map(current).set(choice.entry.id, value))}
       onPick={(value) => setPicked((current) => new Map(current).set(choice.entry.id, value))}
       onCategory={(value) => correct(choice, value)}
     />
@@ -282,7 +291,24 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
           </span>
         ) : null}
       </div>
-      {purchases.length > 0 ? <ul className="statement-rows" aria-label={t("statement.purchases")}>{purchases.map(row)}</ul> : <p className="panel-copy">{t("statement.noPurchases")}</p>}
+      {purchases.length === 0 ? <p className="panel-copy">{t("statement.noPurchases")}</p> : null}
+      {shops.length > 0 ? <ul className="statement-rows" aria-label={t("statement.purchases")}>{shops.map(row)}</ul> : null}
+      {wallets.map((wallet) => {
+        const paid = purchases.filter((choice) => choice.wallet === wallet);
+        return (
+          <section className="statement-wallet" key={wallet} aria-label={wallet}>
+            <header>
+              <h4>{t("statement.walletRows", { name: wallet, count: paid.length })}</h4>
+              <select aria-label={t("statement.walletCategory", { name: wallet })} value={walletCategories.get(wallet) ?? ""} onChange={(event) => setWalletCategories((current) => new Map(current).set(wallet, event.target.value))}>
+                <option value="">{t("statement.walletCategoryNone")}</option>
+                {categories.map((name) => <option key={name}>{name}</option>)}
+              </select>
+            </header>
+            <p className="field-help">{t("statement.walletHint")}</p>
+            <ul className="statement-rows">{paid.map(row)}</ul>
+          </section>
+        );
+      })}
       {recorded.length > 0 ? (
         <details className="import-rows">
           <summary>{t("statement.recorded", { count: recorded.length })}</summary>
@@ -318,36 +344,41 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
   );
 }
 
-function StatementRow({ choice, currency, picked, category, categories, onPick, onCategory }: Readonly<{
+function StatementRow({ choice, currency, picked, category, categories, name, onName, onPick, onCategory }: Readonly<{
   choice: StatementChoice;
   currency: string;
   picked: boolean;
   category: string;
   categories: string[];
+  /** What the user says it was for. Null on a row whose shop or party is known. */
+  name: string | null;
+  onName: (name: string) => void;
   onPick: (picked: boolean) => void;
   onCategory: (category: string) => void;
 }>) {
   const { t } = useI18n();
   const { entry, recorded, kind } = choice;
   const today = localToday();
-  const title = titleOf(entry) || t("ai.untitledEntry");
-  const facts = [friendlyDate(entry.date, today), entry.party ? entry.summary : "", entry.detail].filter(Boolean).join(" · ");
+  const day = friendlyDate(entry.date, today);
+  const title = name === null ? titleOf(entry) || t("ai.untitledEntry") : day;
+  const facts = [name === null ? day : "", name === null && entry.party ? entry.summary : "", entry.detail].filter(Boolean).join(" · ");
   const amount = formatAmountString(entry.amount, currency);
   return (
-    <li className={picked ? "picked" : ""}>
+    <li className={[picked ? "picked" : "", name === null ? "" : "unnamed"].filter(Boolean).join(" ")}>
       <label>
         <input type="checkbox" checked={picked} disabled={!kind} aria-describedby={`statement-amount-${entry.id}`} onChange={(event) => onPick(event.target.checked)} />
         <span className="statement-row-main">
           <strong>{title}</strong>
-          <small>{facts}</small>
+          {facts ? <small>{facts}</small> : null}
           {recorded ? <small className="statement-same">{t("statement.sameAs", { name: recordTitle(recorded), day: friendlyDate(recorded.localDate, today), account: recorded.accountName })}</small> : null}
           {kind === "transfer" ? <small>{t("statement.toCash")}</small> : null}
           {kind === null ? <small>{t("statement.cashMissing")}</small> : null}
         </span>
       </label>
       <span className="statement-row-amount" id={`statement-amount-${entry.id}`}>{entry.direction === "in" ? `+${amount}` : amount}</span>
+      {name !== null ? <input type="text" autoComplete="off" disabled={!picked} aria-label={t("statement.whatForRow", { day, amount })} placeholder={t("statement.whatFor")} value={name} onChange={(event) => onName(event.target.value)} /> : null}
       {picked && kind !== "transfer" ? (
-        <select aria-label={t("statement.categoryFor", { name: title })} value={category} onChange={(event) => onCategory(event.target.value)}>
+        <select aria-label={t("statement.categoryFor", { name: name === null ? title : `${day} ${amount}` })} value={category} onChange={(event) => onCategory(event.target.value)}>
           <option value="" disabled>{t("capture.selectCategory")}</option>
           {categories.map((name) => <option key={name}>{name}</option>)}
         </select>
