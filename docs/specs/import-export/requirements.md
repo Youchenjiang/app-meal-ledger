@@ -106,6 +106,9 @@ THE SYSTEM SHALL say so, and offer its layout with every number, name, and shop 
 
 ## Statements From Gmail Requirements
 
+WHEN the app was built without a Google client ID
+THE SYSTEM SHALL not offer Gmail, and never ask a user to supply one.
+
 WHEN the user connects a mailbox
 THE SYSTEM SHALL ask Google for read-only access from the browser after a tap, keep the access token in memory only, and never use a client secret or a server.
 

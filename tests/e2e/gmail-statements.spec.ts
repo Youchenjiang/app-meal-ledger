@@ -3,7 +3,6 @@ import { expect, test } from "@playwright/test";
 
 test.use({ baseURL: "http://127.0.0.1:4175" });
 
-const CLIENT = "123-abc.apps.googleusercontent.com";
 // Stands in for Google's window: it hands over a pass at once.
 const GOOGLE = `window.google = { accounts: { oauth2: {
   initTokenClient: ({ callback, scope }) => ({ requestAccessToken: () => callback({ access_token: "made-up", expires_in: 3599, scope }) }),
@@ -30,9 +29,6 @@ test("opens a statement from a made-up mailbox, and asks Google for nothing befo
 
   await page.goto("/capture");
   await page.getByRole("button", { name: "匯入銀行帳單" }).click();
-  await page.getByText("從 Gmail 找帳單（要先設定一次）").click();
-  await page.getByLabel("Google 用戶端 ID").fill(CLIENT);
-  await page.getByRole("button", { name: "設定", exact: true }).last().click();
   await expect(page.getByRole("button", { name: "連結 Gmail 信箱" })).toBeVisible();
   expect(outside).toEqual([]);
 

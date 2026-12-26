@@ -1,14 +1,15 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState } from "react";
 import { friendlyDate, localToday } from "../appShell/dates";
 import { useI18n } from "../i18n/react";
 import { bankTitle } from "../statements/bankNames";
-import { isClientId, withMailbox, withoutMailbox, type GmailSettings } from "./connections";
+import { withMailbox, withoutMailbox, type GmailSettings } from "./connections";
 import { AccessError, askToRead, giveBack, type Pass } from "./google";
 import { addressOf, fetchStatement, findStatements, MailError, type MailStatement } from "./mailbox";
 
 export type MailOrigin = { email: string; key: string };
 
 type MailStatementsProps = Readonly<{
+  clientId: string;
   settings: GmailSettings;
   onChange: (change: (settings: GmailSettings) => GmailSettings) => void;
   /** Hands over one attachment, to be opened like a file the user chose. */
@@ -17,7 +18,7 @@ type MailStatementsProps = Readonly<{
 }>;
 
 /** Lists the bank statements that wait in the user's own mailboxes. */
-export function MailStatements({ settings, onChange, onOpen, onDone }: MailStatementsProps) {
+export function MailStatements({ clientId, settings, onChange, onOpen, onDone }: MailStatementsProps) {
   const { t } = useI18n();
   const passes = useRef(new Map<string, Pass>());
   const [found, setFound] = useState<ReadonlyMap<string, MailStatement[]>>(new Map());
@@ -41,7 +42,7 @@ export function MailStatements({ settings, onChange, onOpen, onDone }: MailState
   const passFor = async (email: string): Promise<string> => {
     const held = passes.current.get(email);
     if (held && held.until > Date.now()) return held.token;
-    const pass = await askToRead(settings.clientId, email);
+    const pass = await askToRead(clientId, email);
     // Google's window lets the user pick another mailbox than the one meant.
     const chosen = await addressOf(pass.token);
     passes.current.set(chosen, pass);
@@ -55,7 +56,7 @@ export function MailStatements({ settings, onChange, onOpen, onDone }: MailState
   };
 
   const connect = () => run("connect", async () => {
-    const pass = await askToRead(settings.clientId);
+    const pass = await askToRead(clientId);
     const email = await addressOf(pass.token);
     passes.current.set(email, pass);
     onChange((current) => withMailbox(current, email));
@@ -75,8 +76,6 @@ export function MailStatements({ settings, onChange, onOpen, onDone }: MailState
     setFound((current) => new Map([...current].filter(([box]) => box !== email)));
     if (!back) setProblem(t("gmail.stillAllowed", { email }));
   });
-
-  if (!settings.clientId) return <Setup onSet={(clientId) => onChange((current) => ({ ...current, clientId }))} />;
 
   return (
     <section className="mail-statements" aria-labelledby="gmail-heading">
@@ -112,33 +111,5 @@ export function MailStatements({ settings, onChange, onOpen, onDone }: MailState
       <button className="secondary-action" type="button" disabled={Boolean(busy)} onClick={() => { void connect(); }}>{t(settings.mailboxes.length > 0 ? "gmail.connectAnother" : "gmail.connect")}</button>
       <p className="field-help">{t("gmail.hint")}</p>
     </section>
-  );
-}
-
-/** Google wants to know which app asks. The user makes that name on their own account, once. */
-function Setup({ onSet }: Readonly<{ onSet: (clientId: string) => void }>) {
-  const { t } = useI18n();
-  const [value, setValue] = useState("");
-  const [wrong, setWrong] = useState(false);
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const clientId = value.trim();
-    if (isClientId(clientId)) onSet(clientId);
-    else {
-      // What was pasted could be the secret, so it does not stay on the page.
-      setValue("");
-      setWrong(true);
-    }
-  };
-  return (
-    <details className="import-rows mail-setup">
-      <summary>{t("gmail.setupTitle")}</summary>
-      <p className="field-help">{t("gmail.setupHint", { origin: window.location.origin })}</p>
-      <form onSubmit={submit}>
-        <input type="text" autoComplete="off" spellCheck={false} aria-label={t("gmail.clientId")} placeholder="….apps.googleusercontent.com" value={value} onChange={(event) => { setValue(event.target.value); setWrong(false); }} />
-        <button className="secondary-action" type="submit" disabled={!value.trim()}>{t("gmail.setClientId")}</button>
-      </form>
-      {wrong ? <p className="quick-account-error" role="alert">{t("gmail.notAClientId")}</p> : null}
-    </details>
   );
 }

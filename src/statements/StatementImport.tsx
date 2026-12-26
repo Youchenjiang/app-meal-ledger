@@ -4,7 +4,7 @@ import { banksIn } from "../ai/bankText";
 import { captureHistory } from "../ai/captureDefaults";
 import { friendlyDate, localToday } from "../appShell/dates";
 import { MailStatements, type MailOrigin } from "../gmail/MailStatements";
-import { markMail, readGmailSettings, writeGmailSettings, type GmailSettings } from "../gmail/connections";
+import { appClientId, markMail, readGmailSettings, writeGmailSettings, type GmailSettings } from "../gmail/connections";
 import { useI18n } from "../i18n/react";
 import type { ImportEntry } from "../importExport/ImportExportPanel";
 import { accountsToOffer, createLocalAccount, type LocalAccount } from "../manualLedger/accounts";
@@ -48,6 +48,8 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<Saved | null>(null);
   const turn = useRef(0);
+  // Until whoever runs the app has set it up at Google, nothing is said about mail.
+  const clientId = appClientId();
   const [gmail, setGmail] = useState<GmailSettings>(readGmailSettings);
   const changeGmail = (change: (settings: GmailSettings) => GmailSettings) => setGmail((current) => {
     const next = change(current);
@@ -122,8 +124,9 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
         <label className="secondary-action file-picker-button" htmlFor="statement-file">{busy ? t("statement.reading") : t("statement.choose")}</label>
         {opened ? <span className="file-picker-name">{opened.name}</span> : null}
       </div>
-      {opened || locked ? null : (
+      {opened || locked || !clientId ? null : (
         <MailStatements
+          clientId={clientId}
           settings={gmail}
           onChange={changeGmail}
           onDone={(mail) => markDone(mail, true)}

@@ -98,9 +98,9 @@ Large ZIP exports expose staged progress in the local UI. The current browser-lo
 
 The browser asks Google Identity Services for an access token (`gmail.readonly`, the least that can open an attachment). The token lasts about an hour and is not stored, so the user taps again to look later. A lasting connection would need a server that keeps a client secret and refresh tokens, which this app does not have.
 
-The client ID belongs to a Google Cloud project of the user. It is public, is pasted into the app, and stays on the device. `mealledger.gmail` in local storage holds the client ID, the connected addresses, and the ids of mails already handled. It is not synced or exported.
+The client ID belongs to the app, not to its users. It is public and comes from the build setting `VITE_GOOGLE_CLIENT_ID`, set once by whoever runs the app; see [google-client.md](../../engineering/google-client.md). Without it the app does not offer Gmail. `mealledger.gmail` in local storage holds the connected addresses and the ids of mails already handled. It is not synced or exported.
 
-A project in Google's personal mode serves one Google account only, so two mailboxes need an external project in testing with both as test users. Google ends the consent of test users after seven days, and then asks again.
+While the Google project is in testing, only mailboxes added as test users can connect, and Google ends their consent after seven days and then asks again. Anyone can connect once Google has verified the app.
 
 ## Boundaries
 

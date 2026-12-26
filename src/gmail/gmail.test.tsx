@@ -1,9 +1,9 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { LanguageProvider } from "../i18n/react";
-import { isClientId, markMail, readGmailSettings, writeGmailSettings, type GmailSettings } from "./connections";
+import { appClientId, markMail, readGmailSettings, writeGmailSettings, type GmailSettings } from "./connections";
 import { READ_MAIL } from "./google";
 import { MailStatements } from "./MailStatements";
 import { fetchStatement, findStatements } from "./mailbox";
@@ -76,21 +76,20 @@ describe("a mailbox", () => {
   });
 });
 
-test("the settings hold no more than the app's name, the mailboxes, and what was dealt with", () => {
-  const settings = markMail({ clientId: CLIENT, mailboxes: [{ email: "one@example.com", done: [] }] }, "one@example.com", "a", true);
+test("the settings hold no more than the mailboxes and what was dealt with", () => {
+  const settings = markMail({ mailboxes: [{ email: "one@example.com", done: [] }] }, "one@example.com", "a", true);
   writeGmailSettings(settings);
-  expect(readGmailSettings()).toEqual({ clientId: CLIENT, mailboxes: [{ email: "one@example.com", done: ["a"] }] });
+  expect(readGmailSettings()).toEqual({ mailboxes: [{ email: "one@example.com", done: ["a"] }] });
   expect(markMail(settings, "one@example.com", "a", false).mailboxes[0].done).toEqual([]);
-  expect(isClientId("GOCSPX-abcdef")).toBe(false);
-  window.localStorage.setItem("mealledger.gmail", "{\"clientId\":\"x\"}");
-  expect(readGmailSettings()).toEqual({ clientId: "", mailboxes: [] });
+  window.localStorage.setItem("mealledger.gmail", "{\"mailboxes\":1}");
+  expect(readGmailSettings()).toEqual({ mailboxes: [] });
 });
 
 function Host({ onOpen = vi.fn(), start }: { onOpen?: (file: { name: string }) => void; start: GmailSettings }) {
   const [settings, setSettings] = useState(start);
-  return <LanguageProvider><MailStatements settings={settings} onChange={setSettings} onOpen={onOpen} onDone={({ email, key }) => setSettings((current) => markMail(current, email, key, true))} /></LanguageProvider>;
+  return <LanguageProvider><MailStatements clientId={CLIENT} settings={settings} onChange={setSettings} onOpen={onOpen} onDone={({ email, key }) => setSettings((current) => markMail(current, email, key, true))} /></LanguageProvider>;
 }
-const none = { clientId: CLIENT, mailboxes: [] };
+const none: GmailSettings = { mailboxes: [] };
 
 describe("MailStatements", () => {
   test("connects two mailboxes, and opens or skips what they hold", async () => {
@@ -111,7 +110,7 @@ describe("MailStatements", () => {
 
   test("asks for the same mailbox again next time, and hides what was dealt with", async () => {
     const user = userEvent.setup();
-    render(<Host start={{ ...none, mailboxes: [{ email: "one@example.com", done: ["a"] }] }} />);
+    render(<Host start={{ mailboxes: [{ email: "one@example.com", done: ["a"] }] }} />);
     await user.click(screen.getByRole("button", { name: "找新的帳單" }));
     expect(await screen.findByText(/沒有還沒處理的銀行帳單/u)).toBeInTheDocument();
     expect(hints).toEqual(["one@example.com"]);
@@ -119,7 +118,7 @@ describe("MailStatements", () => {
 
   test("gives the leave back when a mailbox is disconnected", async () => {
     const user = userEvent.setup();
-    render(<Host start={{ ...none, mailboxes: [{ email: "one@example.com", done: [] }] }} />);
+    render(<Host start={{ mailboxes: [{ email: "one@example.com", done: [] }] }} />);
     await user.click(screen.getByRole("button", { name: "取消連結 one@example.com" }));
     expect(revoke).toHaveBeenCalledWith("one@example.com", expect.any(Function));
     expect(screen.queryByText("one@example.com")).toBeNull();
@@ -133,19 +132,14 @@ describe("MailStatements", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("沒有勾選讀取郵件");
     answer = { error: "access_denied", access_token: undefined };
     await user.click(screen.getByRole("button", { name: "連結 Gmail 信箱" }));
-    expect(await screen.findByText(/測試使用者/u)).toBeInTheDocument();
+    expect(await screen.findByText(/還沒開放使用/u)).toBeInTheDocument();
   });
+});
 
-  test("takes the public client ID only, and drops a secret that was pasted", async () => {
-    const user = userEvent.setup();
-    render(<Host start={{ clientId: "", mailboxes: [] }} />);
-    const box = screen.getByLabelText("Google 用戶端 ID");
-    await act(async () => { await user.type(box, "GOCSPX-secret"); });
-    await user.click(screen.getByRole("button", { name: "設定" }));
-    expect(box).toHaveValue("");
-    expect(screen.getByRole("alert")).toHaveTextContent("不是用戶端 ID");
-    await user.type(box, CLIENT);
-    await user.click(screen.getByRole("button", { name: "設定" }));
-    expect(within(screen.getByRole("region", { name: "從 Gmail 找帳單" })).getByRole("button", { name: "連結 Gmail 信箱" })).toBeInTheDocument();
-  });
+test("the app's own client ID comes from the build, and a secret set by mistake is ignored", () => {
+  vi.stubEnv("VITE_GOOGLE_CLIENT_ID", ` ${CLIENT} `);
+  expect(appClientId()).toBe(CLIENT);
+  vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "GOCSPX-abcdef");
+  expect(appClientId()).toBe("");
+  vi.unstubAllEnvs();
 });

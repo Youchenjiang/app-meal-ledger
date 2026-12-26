@@ -57,8 +57,9 @@ Dashboard setup (one-time, needs your Cloudflare account):
    | `VITE_LOCAL_DEVELOPMENT_MODE` | `false` |
    | `VITE_AUTH_REDIRECT_URL` | `https://mealledger.g1014308.workers.dev` |
    | `AI_EDGE_FUNCTION_URL` | `https://rolsgcftiqvobdfzsktu.supabase.co/functions/v1/ai-parse` |
+   | `VITE_GOOGLE_CLIENT_ID` | optional; the client ID from [google-client.md](google-client.md), never its secret |
 
-   All five are public by design (Vite inlines build-time env). Secrets such
+   All six are public by design (Vite inlines build-time env). Secrets such
    as `AI_API_KEY` never belong here — they stay server-side on Supabase.
    `VITE_AUTH_REDIRECT_URL` makes password-reset emails link to the deployed
    `/account` regardless of the dashboard Site URL; it must match the Site URL

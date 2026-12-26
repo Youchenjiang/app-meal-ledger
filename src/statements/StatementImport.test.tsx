@@ -35,6 +35,16 @@ beforeEach(() => {
 });
 
 describe("StatementImport", () => {
+  test("offers Gmail only when the app was built with its client ID, and never asks a user for one", () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "");
+    show();
+    expect(screen.queryByText(/Gmail/u)).toBeNull();
+    vi.unstubAllEnvs();
+    show();
+    expect(screen.getByRole("button", { name: "連結 Gmail 信箱" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
   test("opens with a password, saves the purchases together, and takes them back", async () => {
     vi.mocked(openStatement).mockImplementation(async (_, password) => password === "SECRET99" ? { kind: "lines", lines } : { kind: "password", wrong: Boolean(password) });
     const user = userEvent.setup();
