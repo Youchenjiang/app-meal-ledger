@@ -58,6 +58,25 @@ describe("AiLedgerPanel", () => {
     expect(screen.getByText(/已存入 1 筆/u)).toBeInTheDocument();
   });
 
+  test("an entry said to come every month is saved that way, and the card can change it", async () => {
+    vi.mocked(requestAiJson).mockResolvedValue({
+      ok: true,
+      data: { items: [{ account: "Daily wallet", category: "午餐", itemName: "便當月費", amount: 900 }] },
+    });
+    const onSaveRecord = vi.fn(() => null);
+    const user = userEvent.setup();
+    renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} onSaveRecord={onSaveRecord} onSaveDraft={vi.fn()} onApplyToForm={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("記帳內容"), "每個月便當月費 900");
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
+    expect(await screen.findByText("每個月，到時候先問你")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /便當月費/u, expanded: false }));
+    await user.selectOptions(screen.getByLabelText("每個月重複"), "到時候自動記");
+    await user.click(screen.getByRole("button", { name: "存入" }));
+    expect(onSaveRecord).toHaveBeenCalledWith(expect.objectContaining({ recurrenceChoice: "auto-record-next-cycle", amount: "900" }), expect.anything());
+  });
+
   test("can move a suggestion into the draft queue instead", async () => {
     vi.mocked(requestAiJson).mockResolvedValue({
       ok: true,

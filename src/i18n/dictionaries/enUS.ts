@@ -844,6 +844,8 @@ export const enUS: Record<string, string> = {
   "ai.editEntryAria": "Edit {name}",
   "ai.removeEntryAria": "Remove {name}",
   "ai.untitledEntry": "No name yet",
+  "ai.repeatsAsk": "monthly, asks first",
+  "ai.repeatsAuto": "monthly, recorded for you",
   "ai.amountNeeded": "How much?",
   "ai.choose": "Choose",
   "ai.removeImage": "Remove photo",

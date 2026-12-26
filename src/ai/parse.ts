@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { createTransactionDraft, missingCounterpartyLabel, missingItemNameLabel, type DraftForm, type TransactionDraft } from "../appShell/drafts";
+import { createTransactionDraft, missingCounterpartyLabel, missingItemNameLabel, type DraftForm, type RecurrenceChoice, type TransactionDraft } from "../appShell/drafts";
 import { DEFAULT_AI_ENTITY_POLICY, type AiEntityPolicy } from "./entityPolicy";
 
 export type AiDraftKind = "expense" | "income" | "transfer";
@@ -16,6 +16,8 @@ export type AiSuggestionInput = {
   transferAccount?: unknown;
   transferAmount?: unknown;
   note?: unknown;
+  // Whether it comes back every month: a RecurrenceChoice, or absent when nobody said so.
+  repeats?: unknown;
   // Field names the user explicitly mentioned; fields not listed here were
   // inferred by the model. Absent (not an array) means no provenance was
   // reported, which the suggestion card treats as "no marking".
@@ -83,6 +85,10 @@ function parseAmount(value: unknown): string {
   return raw;
 }
 
+function repeatChoice(value: unknown): RecurrenceChoice {
+  return value === "prompt-next-cycle" || value === "auto-record-next-cycle" ? value : "current-cycle-only";
+}
+
 function matchAccount(value: unknown, accounts: AiLedgerAccounts): { name: string; currency: string } | null {
   const raw = asText(value);
   const normalized = raw.toLocaleLowerCase();
@@ -127,7 +133,7 @@ function buildForm(input: AiSuggestionInput, account: { name: string; currency: 
     refundSubtype: "refund",
     refundLinkedRecordId: "",
     refundExcessHandling: "unclassified",
-    recurrenceChoice: "current-cycle-only",
+    recurrenceChoice: repeatChoice(input.repeats),
     recurrenceAmountMode: "fixed",
     reason: "",
     timePrecision: "day",

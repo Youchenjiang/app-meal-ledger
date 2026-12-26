@@ -845,6 +845,8 @@ export const zhTW: Record<string, string> = {
   "ai.editEntryAria": "編輯 {name}",
   "ai.removeEntryAria": "不要 {name}",
   "ai.untitledEntry": "還沒有名稱",
+  "ai.repeatsAsk": "每個月，到時候先問你",
+  "ai.repeatsAuto": "每個月，到時候自動記",
   "ai.amountNeeded": "多少錢？",
   "ai.choose": "請選擇",
   "ai.removeImage": "移除照片",

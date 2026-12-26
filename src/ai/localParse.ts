@@ -483,6 +483,10 @@ function dropMealPrefix(itemName: string): string {
 
 type Entry = { text: string; amount: string };
 
+// 每個月 says when, not what. The app asks before it records the next one,
+// because a sentence about a habit is not an order to write entries unseen.
+const MONTHLY_WORDS = /每(?:個|一)?月(?:都要|都會|都|固定|會|要)?|every month|monthly/iu;
+
 const CLAUSE_BREAK = /[,，、。;；\n]+|然後|還有|另外|再來是?/u;
 const TOTAL_ONLY = /^(?:總共|一共|共|合計|總計|加起來)+$/u;
 
@@ -571,7 +575,9 @@ function entryInput(entry: Entry, inheritedDate: string | null, dates: readonly 
   if (date) explicit.push("date");
   if (entry.amount) explicit.push("amount");
   const base: AiSuggestionInput = { date: date ?? context.today, amount: entry.amount };
-  const spoken = restore(entry.text.replace(/[\uF000-\uF8FF]/gu, " "));
+  const heard = restore(entry.text.replace(/[\uF000-\uF8FF]/gu, " "));
+  const spoken = heard.replace(MONTHLY_WORDS, " ");
+  if (spoken !== heard) base.repeats = "prompt-next-cycle";
 
   const transfer = transferInput(spoken, entry.amount, base, explicit, context);
   if (transfer) return { input: transfer, date };
@@ -607,6 +613,18 @@ function entryInput(entry: Entry, inheritedDate: string | null, dates: readonly 
     input: { ...base, kind: isIncome ? "income" : "expense", account, category, counterparty: party.counterparty, itemName, explicit },
     date,
   };
+}
+
+/**
+ * The model is not asked about repeats, so what the sentence says about them is
+ * read here and given to its entry of the same amount.
+ */
+export function withSpokenRepeats(inputs: AiSuggestionInput[], spoken: readonly AiSuggestionInput[]): AiSuggestionInput[] {
+  const repeating = spoken.filter((entry) => entry.repeats && Number(entry.amount) > 0);
+  return inputs.map((input) => {
+    const said = repeating.find((entry) => Number(entry.amount) === Number(input.amount || input.transferAmount));
+    return said ? { ...input, repeats: said.repeats } : input;
+  });
 }
 
 /**

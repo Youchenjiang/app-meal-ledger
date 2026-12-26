@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { chineseNumber, parseLedgerSentence, type LocalParseContext } from "./localParse";
+import { chineseNumber, parseLedgerSentence, withSpokenRepeats, type LocalParseContext } from "./localParse";
 
 const context: LocalParseContext = {
   accounts: [{ name: "現金" }, { name: "玉山信用卡" }, { name: "郵局" }],
@@ -151,5 +151,23 @@ describe("categories", () => {
 
   test("a category the user says out loud is stated", () => {
     expect(first("午餐 150").explicit).toContain("category");
+  });
+});
+
+describe("every month", () => {
+  test("says when, and stays out of the name", () => {
+    expect(first("每個月5號房租 12000")).toMatchObject({ itemName: "房租", amount: "12000", date: "2026-12-05", repeats: "prompt-next-cycle" });
+    expect(first("每月都要繳手機費 499")).toMatchObject({ amount: "499", repeats: "prompt-next-cycle" });
+  });
+
+  test("belongs to its own entry only", () => {
+    const entries = parseLedgerSentence("每個月 Netflix 390，午餐 120", context);
+    expect(entries.map((entry) => [entry.amount, entry.repeats])).toEqual([["390", "prompt-next-cycle"], ["120", undefined]]);
+    expect(first("這個月水費 300").repeats).toBeUndefined();
+  });
+
+  test("is added to what the model answered, by amount", () => {
+    const spoken = parseLedgerSentence("每個月 Netflix 390，午餐 120", context);
+    expect(withSpokenRepeats([{ amount: 390 }, { amount: "120" }], spoken).map((entry) => entry.repeats)).toEqual(["prompt-next-cycle", undefined]);
   });
 });

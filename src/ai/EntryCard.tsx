@@ -67,6 +67,10 @@ function valuesOf(suggestion: AiDraftSuggestion): EntryValues {
   };
 }
 
+function repeatsOf({ draft, input }: AiDraftSuggestion): string {
+  return draft?.recurrenceChoice ?? (text(input.repeats) || "current-cycle-only");
+}
+
 export type EntryCardProps = Readonly<{
   suggestion: AiDraftSuggestion;
   today: string;
@@ -94,6 +98,7 @@ export function EntryCard({ suggestion, today, open, accounts, categories, onTog
   const title = values.itemName || values.counterparty || (kind === "transfer" ? kindName : values.category) || t("ai.untitledEntry");
   const currency = suggestion.draft?.currency ?? (text(input.currency) || "TWD");
   const expanded = open || !suggestion.ok;
+  const repeats = repeatsOf(suggestion);
 
   const details: Array<{ key: string; value: string; inferred: boolean; badge?: string }> = [
     { key: "date", value: friendlyDate(values.date || today, today), inferred: false },
@@ -108,6 +113,7 @@ export function EntryCard({ suggestion, today, open, accounts, categories, onTog
         { key: "category", value: values.category, inferred: isInferred(input, "category"), badge: suggestion.newCategory ? t("ai.categoryNotExist") : undefined },
         { key: "account", value: values.account, inferred: isInferred(input, "account"), badge: suggestion.newAccount ? t("ai.accountNotExist") : undefined },
       ]),
+    ...(repeats === "current-cycle-only" ? [] : [{ key: "repeats", value: t(repeats === "auto-record-next-cycle" ? "ai.repeatsAuto" : "ai.repeatsAsk"), inferred: false }]),
     ...(values.itemName && values.counterparty ? [{ key: "counterparty", value: values.counterparty, inferred: false }] : []),
   ].filter((detail) => detail.value);
 
@@ -152,6 +158,7 @@ export function EntryCard({ suggestion, today, open, accounts, categories, onTog
           id={editorId}
           kind={kind}
           values={values}
+          repeats={repeats}
           accounts={accounts}
           categories={categories}
           onEdit={onEdit}
@@ -162,10 +169,11 @@ export function EntryCard({ suggestion, today, open, accounts, categories, onTog
   );
 }
 
-function EntryEditor({ id, kind, values, accounts, categories, onEdit, onApplyToForm }: Readonly<{
+function EntryEditor({ id, kind, values, repeats, accounts, categories, onEdit, onApplyToForm }: Readonly<{
   id: string;
   kind: Kind | null;
   values: EntryValues;
+  repeats: string;
   accounts: ReadonlyArray<{ name: string; closedAt?: string }>;
   categories: readonly string[];
   onEdit: (patch: Partial<AiSuggestionInput>) => void;
@@ -210,6 +218,13 @@ function EntryEditor({ id, kind, values, accounts, categories, onEdit, onApplyTo
           <input id={`${id}-party`} autoComplete="off" value={values.counterparty} onChange={(event) => onEdit({ counterparty: event.target.value })} />
         </EntryField>
       )}
+      <EntryField id={`${id}-repeats`} label={t("capture.nextCycleLegend")}>
+        <select id={`${id}-repeats`} value={repeats} onChange={(event) => onEdit({ repeats: event.target.value })}>
+          <option value="current-cycle-only">{t("capture.currentCycleOnly")}</option>
+          <option value="prompt-next-cycle">{t("capture.promptNextCycle")}</option>
+          <option value="auto-record-next-cycle">{t("capture.autoRecordNextCycle")}</option>
+        </select>
+      </EntryField>
       {onApplyToForm ? (
         <button className="entry-editor-form text-action" type="button" onClick={onApplyToForm}>{t("ai.applyToForm")}</button>
       ) : null}

@@ -13,7 +13,7 @@ import { aiIsResting, noteAiResult } from "./availability";
 import { requestAiJson } from "./client";
 import { EntryCard, hasInferredField, kindOf } from "./EntryCard";
 import { DEFAULT_AI_ENTITY_POLICY, type AiEntityPolicy } from "./entityPolicy";
-import { parseLedgerSentence, type LocalParseHistoryEntry } from "./localParse";
+import { parseLedgerSentence, withSpokenRepeats, type LocalParseHistoryEntry } from "./localParse";
 import { ModeBPanel } from "./ModeBPanel";
 import { buildLedgerSystemPrompt, buildUserPrompt } from "./prompt";
 import { parseDraftSuggestion, parseDraftSuggestions, type AiDraftSuggestion, type AiSuggestionInput, type NewEntityCarrier } from "./parse";
@@ -308,9 +308,8 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
     // Compute once per submit so the prompt and the parsed drafts always agree
     // on the reference date, even across midnight.
     const today = localToday();
-    const parseOnDevice = () => text
-      ? toSuggestions(parseLedgerSentence(text, { accounts, categories, today, hour: new Date().getHours(), history }), today)
-      : [];
+    const readOnDevice = () => text ? parseLedgerSentence(text, { accounts, categories, today, hour: new Date().getHours(), history }) : [];
+    const parseOnDevice = () => toSuggestions(readOnDevice(), today);
 
     if (!isAiConfigured()) {
       const parsed = parseOnDevice();
@@ -338,7 +337,7 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
         ...(imageDataUrl ? {} : { timeoutMs: TEXT_TIMEOUT_MS }),
       });
       noteAiResult(result.ok);
-      const answered = result.ok ? toSuggestions(suggestionInputs(result.data), today) : [];
+      const answered = result.ok ? toSuggestions(withSpokenRepeats(suggestionInputs(result.data), readOnDevice()), today) : [];
       if (answered.length > 0) {
         receive(answered);
         return;
