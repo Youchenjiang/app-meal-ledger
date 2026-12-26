@@ -268,7 +268,7 @@ describe("App shell draft flow", () => {
     await user.click(screen.getByRole("button", { name: "概覽" }));
     const reports = screen.getByLabelText("帳戶報表");
     const bankRow = within(reports).getByText("Bank account").closest(".account-overview-row");
-    expect(bankRow?.textContent).toMatch(/期初餘額/);
+    expect(bankRow?.textContent).toMatch(/原本就有/);
     expect(bankRow?.textContent).toMatch(/\$2,500/);
   });
 
@@ -1193,9 +1193,9 @@ describe("App shell draft flow", () => {
     await goToCapture(user);
     await user.click(screen.getByRole("button", { name: "建立別的帳戶" }));
     await user.type(screen.getByLabelText("帳戶名稱"), "Travel cash");
-    expect(screen.getByRole("button", { name: "增加期初餘額（選填） 10" })).toBeEnabled();
-    expect(screen.queryByRole("button", { name: "減少期初餘額（選填） 10" })).not.toBeInTheDocument();
-    await user.type(screen.getByLabelText("期初餘額（選填）"), "2500");
+    expect(screen.getByRole("button", { name: "增加原本就有多少（選填） 10" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "減少原本就有多少（選填） 10" })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("原本就有多少（選填）"), "2500");
     fireEvent.change(screen.getByLabelText("餘額截至"), { target: { value: "2026-07-14" } });
     await user.click(screen.getByRole("button", { name: "新增並選用" }));
 
@@ -1216,8 +1216,8 @@ describe("App shell draft flow", () => {
     await goToCapture(user);
     await user.click(screen.getByRole("button", { name: "建立別的帳戶" }));
     await user.type(screen.getByLabelText("帳戶名稱"), "Empty wallet");
-    await user.clear(screen.getByLabelText("期初餘額（選填）"));
-    await user.type(screen.getByLabelText("期初餘額（選填）"), "0");
+    await user.clear(screen.getByLabelText("原本就有多少（選填）"));
+    await user.type(screen.getByLabelText("原本就有多少（選填）"), "0");
 
     expect(screen.queryByLabelText("餘額截至")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "新增並選用" }));
@@ -2119,7 +2119,7 @@ describe("ledger days and filters", () => {
     expect(screen.queryByRole("button", { name: "只把餘額改對" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "存好" }));
     expect(screen.getByText("「錢包」的餘額已經改對了。")).toBeInTheDocument();
-    expect(document.querySelector(".account-overview-metrics")?.textContent?.replace(/\u00A0/g, " ")).toContain("餘額$500期初餘額$600");
+    expect(document.querySelector(".account-overview-metrics")?.textContent?.replace(/\u00A0/g, " ")).toContain("餘額$500原本就有$600");
   });
 
   test("shows a card below zero as what is left to pay, and checks it that way", async () => {

@@ -2209,7 +2209,7 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
               <div className="account-overview-row" key={report.id}>
                 <div className="account-overview-identity">
                   <button className="account-link" type="button" onClick={() => onOpenLedger({ accountName: report.name })}><strong>{report.name}</strong></button>
-                  <span>{report.currency} · {t("overview.recordCount", { count: report.recordCount })}</span>
+                  <span>{report.currency === "TWD" ? "" : `${report.currency} · `}{t("overview.recordCount", { count: report.recordCount })}</span>
                   <button className="quiet-action" type="button" aria-label={t(unknown ? "balance.fillFor" : "balance.checkFor", { name: report.name })} onClick={() => setCheckingId(report.id)}>{t(unknown ? "balance.fill" : "balance.check")}</button>
                 </div>
                 <dl className="account-overview-metrics">

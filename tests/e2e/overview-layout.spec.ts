@@ -105,7 +105,7 @@ async function measureOverview(page: Page): Promise<Measurement> {
       headRights,
       rows,
       namePrints: rows.map((row) => printsOf(row.name)),
-      labelPrints: ["餘額", "期初餘額", "淨支出", "現金流"].map(
+      labelPrints: ["餘額", "原本就有", "一共花了", "進出加起來"].map(
         (label) =>
           Array.from(document.querySelectorAll(".overview-page dt")).filter(
             (element) => (element.textContent ?? "").trim() === label,
@@ -142,15 +142,15 @@ test.describe("overview account summary", () => {
     // One block per account, and the column names come from the header row
     // rather than being reprinted next to every figure.
     expect(measurement.headVisible).toBe(true);
-    expect(measurement.headLabels).toEqual(["帳戶／幣別", "餘額", "期初餘額", "淨支出", "現金流"]);
+    expect(measurement.headLabels).toEqual(["帳戶／幣別", "餘額", "原本就有", "一共花了", "進出加起來"]);
     expect(new Set(measurement.headTops).size, "the column names sit on one line").toBe(1);
     expect(measurement.rows).toHaveLength(2);
     for (const row of measurement.rows) {
       expect(row.metrics.map((metric) => metric.label)).toEqual([
         "餘額",
-        "期初餘額",
-        "淨支出",
-        "現金流",
+        "原本就有",
+        "一共花了",
+        "進出加起來",
       ]);
       for (const metric of row.metrics) {
         expect(metric.labelWidth, `${row.name} ${metric.label} is read from the header`).toBeLessThan(2);
@@ -160,7 +160,7 @@ test.describe("overview account summary", () => {
       // down the page and compared with the account below it.
       expect(
         row.metrics.map((metric) => metric.valueRight),
-        `${row.name}: figures line up under 餘額/期初餘額/淨支出/現金流`,
+        `${row.name}: figures line up under 餘額/原本就有/一共花了/進出加起來`,
       ).toEqual(measurement.headRights.slice(1));
       expect(
         new Set(row.metrics.map((metric) => metric.valueWidth)).size,
@@ -190,9 +190,9 @@ test.describe("overview account summary", () => {
     for (const row of measurement.rows) {
       expect(row.metrics.map((metric) => metric.label)).toEqual([
         "餘額",
-        "期初餘額",
-        "淨支出",
-        "現金流",
+        "原本就有",
+        "一共花了",
+        "進出加起來",
       ]);
       for (const metric of row.metrics) {
         expect(metric.labelWidth, `${row.name} ${metric.label} is visible here`).toBeGreaterThan(1);
@@ -212,7 +212,7 @@ test.describe("overview account summary", () => {
     const measurement = await measureOverview(page);
     expect(measurement.rows).toHaveLength(2);
     for (const row of measurement.rows) {
-      expect(row.metrics.map((metric) => metric.label)).toEqual(["餘額", "期初餘額", "淨支出", "現金流"]);
+      expect(row.metrics.map((metric) => metric.label)).toEqual(["餘額", "原本就有", "一共花了", "進出加起來"]);
       expect(row.metricLefts, `${row.name}: three small figures side by side`).toHaveLength(3);
     }
     const heights = await page.locator(".account-overview-row").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
@@ -231,7 +231,7 @@ test.describe("overview account summary", () => {
 
     expect(measurement.rows).toHaveLength(1);
     const metrics = measurement.rows[0].metrics;
-    expect(metrics.map((metric) => metric.label)).toEqual(["餘額", "期初餘額", "淨支出", "現金流"]);
+    expect(metrics.map((metric) => metric.label)).toEqual(["餘額", "原本就有", "一共花了", "進出加起來"]);
     for (const metric of metrics) {
       // Zero is a value, not a missing column: it still prints and stays aligned.
       expect(metric.value, `${metric.label} should read zero`).toBe("$0");
