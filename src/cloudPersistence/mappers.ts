@@ -44,6 +44,23 @@ export function stableCloudUuid(value: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(12, 15)}-8${hex.slice(15, 18)}-${hex.slice(18, 30)}`;
 }
 
+const restoredAccountPrefix = "cloud:";
+
+/** An account that came from the cloud keeps the id it has there, so a new name lands on the same account. */
+export function restoredAccountId(cloudId: string): string {
+  return `${restoredAccountPrefix}${cloudId}`;
+}
+
+export function cloudAccountId(accountId: string, userId: string): string {
+  return accountId.startsWith(restoredAccountPrefix)
+    ? accountId.slice(restoredAccountPrefix.length)
+    : stableCloudUuid(`account:${userId}:${accountId}`);
+}
+
+export function cloudRecordId(recordId: string, userId: string): string {
+  return isUuid(recordId) ? recordId : stableCloudUuid(`ledger:${userId}:${recordId}`);
+}
+
 function issue(code: CloudMappingIssue["code"], field: string, message: string): CloudMappingIssue {
   return { code, field, message };
 }
@@ -67,7 +84,7 @@ function ledgerReference(
   userId: string,
   field: string,
 ): CloudMappingResult<string> {
-  const remoteId = values?.[localId] ?? (isUuid(localId) ? localId : stableCloudUuid(`ledger:${userId}:${localId}`));
+  const remoteId = values?.[localId] ?? cloudRecordId(localId, userId);
   return remoteId
     ? { ok: true, value: remoteId }
     : { ok: false, issues: [issue("missing-reference", field, t("cloud.mappingNoReference", { id: localId }))] };
@@ -87,7 +104,7 @@ function collect<T>(results: CloudMappingResult<T>[]): CloudMappingIssue[] {
 
 export function mapLocalAccount(account: LocalAccount, userId: string): CloudRow {
   return {
-    id: stableCloudUuid(`account:${userId}:${account.id}`),
+    id: cloudAccountId(account.id, userId),
     user_id: userId,
     name: account.name,
     currency: account.currency?.trim().toUpperCase() || "TWD",

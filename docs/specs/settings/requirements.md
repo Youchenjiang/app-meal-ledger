@@ -21,7 +21,7 @@ flat list: 登入, 帳戶, 資料, 類別, 相關設定.
 
 WHEN the user opens Settings
 THE SYSTEM SHALL show the account/cloud section (sign-in, sign-up, OAuth,
-password reset, cloud sync status, workspace takeover) inside the 登入 section,
+password reset, cloud sync status, bringing entries back, workspace takeover) inside the 登入 section,
 and remove `/account` from the bottom navigation; `/account` remains reachable
 as an anchor or is merged entirely.
 

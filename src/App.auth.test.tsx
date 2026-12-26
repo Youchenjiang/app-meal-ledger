@@ -20,12 +20,12 @@ function createAuthMock() {
   };
 }
 
-async function renderRemoteApp(authMock = createAuthMock()) {
+async function renderRemoteApp(authMock = createAuthMock(), cloud: object = {}) {
   vi.resetModules();
   vi.doMock("./lib/supabase", () => ({
     isLocalDevelopmentMode: false,
     isSupabaseConfigured: true,
-    supabase: { auth: authMock },
+    supabase: { auth: authMock, ...cloud },
     authRedirectBaseUrl: "",
   }));
   // Imported from the same (reset) module registry as App so the i18n
@@ -88,12 +88,12 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     await user.click(screen.getByRole("button", { name: "繼續" }));
 
     expect(authMock.signInWithPassword).toHaveBeenCalledWith({ email: "user@example.com", password: "secret" });
-    expect(await screen.findByRole("button", { name: "放進這個帳號" })).toBeInTheDocument();
-    expect(screen.getByLabelText("這台裝置上的資料")).toBeInTheDocument();
+    expect(await screen.findByText("已同步")).toBeInTheDocument();
   });
 
   test("confirms local data handoff from the dedicated account route", async () => {
     const user = userEvent.setup();
+    window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "cash", name: "現金", currency: "TWD" }]));
     await renderRemoteApp();
 
     await openAccountPage(user);
@@ -101,10 +101,44 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     await user.type(screen.getByLabelText("密碼"), "secret");
     await user.click(screen.getByRole("button", { name: "繼續" }));
     expect(await screen.findByRole("button", { name: "放進這個帳號" })).toBeInTheDocument();
-    expect(screen.getByLabelText("這台裝置上的資料")).toHaveTextContent("帳戶0記錄0草稿0餐點0照片0");
+    expect(screen.getByLabelText("這台裝置上的資料")).toHaveTextContent("帳戶1記錄0草稿0餐點0照片0");
 
     await user.click(screen.getByRole("button", { name: "放進這個帳號" }));
-    expect(await screen.findByText("已同步")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /拿回/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "放進這個帳號" })).not.toBeInTheDocument();
+  });
+
+  test("a new phone brings the entries back after signing in", async () => {
+    const tables: Record<string, unknown[]> = {
+      accounts: [{ id: "a1", name: "現金", currency: "TWD", account_type: "cash", allow_negative_balance: true }],
+      ledger_records: [{
+        id: "10000000-0000-4000-8000-000000000001", kind: "expense", record_state: "active", local_date: "2026-12-26", time_precision: "day", account_id: "a1",
+        amount_minor: 120, currency: "TWD", merchant_text: "麵店", item_name: "牛肉麵", version: 1, created_at: "2026-12-26T01:00:00Z", updated_at: "2026-12-26T01:00:00Z",
+      }],
+    };
+    const from = (table: string) => {
+      const query = {
+        order: () => query,
+        range: () => Promise.resolve({ data: tables[table] ?? [], error: null }),
+        eq: () => query,
+        maybeSingle: () => Promise.resolve({ data: null, error: null }),
+      };
+      const saved = Promise.resolve({ data: [], error: null });
+      return { select: () => query, upsert: () => Object.assign(saved, { select: () => saved }) };
+    };
+    const user = userEvent.setup();
+    await renderRemoteApp(createAuthMock(), { from });
+
+    await user.click(await screen.findByRole("button", { name: "以前備份過？登入把記錄拿回來" }));
+    await user.type(screen.getByLabelText("電子郵件"), "user@example.com");
+    await user.type(screen.getByLabelText("密碼"), "secret");
+    await user.click(screen.getByRole("button", { name: "繼續" }));
+
+    expect(await screen.findByText("拿回 1 筆記錄了。")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "拿回記錄" }));
+    expect(await screen.findByText("雲端的記錄，這台都有了。")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "明細" }));
+    expect(await screen.findByText("牛肉麵")).toBeInTheDocument();
   });
 
   test("links and unlinks provider identities from the signed-in account", async () => {
@@ -130,7 +164,6 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     await user.type(screen.getByLabelText("電子郵件"), "user@example.com");
     await user.type(screen.getByLabelText("密碼"), "secret");
     await user.click(screen.getByRole("button", { name: "繼續" }));
-    await user.click(await screen.findByRole("button", { name: "放進這個帳號" }));
     await screen.findByText("已同步");
 
     const methods = screen.getByRole("group", { name: "登入方式" });
@@ -165,7 +198,7 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     await user.click(screen.getByRole("button", { name: "設定新密碼" }));
 
     expect(authMock.updateUser).toHaveBeenCalledWith({ password: "new-secret" });
-    expect(await screen.findByRole("button", { name: "放進這個帳號" })).toBeInTheDocument();
+    expect(await screen.findByText("已同步")).toBeInTheDocument();
   });
 
   test("lands a password-recovery link on the new-password form instead of signing in", async () => {
@@ -185,7 +218,7 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     await user.click(screen.getByRole("button", { name: "設定新密碼" }));
 
     expect(authMock.updateUser).toHaveBeenCalledWith({ password: "new-secret" });
-    expect(await screen.findByRole("button", { name: "放進這個帳號" })).toBeInTheDocument();
+    expect(await screen.findByText("已同步")).toBeInTheDocument();
   });
 
   test("reveals and masks the sign-in password with the visibility toggle", async () => {
@@ -325,7 +358,7 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     await user.click(screen.getByRole("button", { name: "設定新密碼" }));
 
     expect(authMock.updateUser).toHaveBeenCalledWith({ password: "new-secret" });
-    expect(await screen.findByRole("button", { name: "放進這個帳號" })).toBeInTheDocument();
+    expect(await screen.findByText("已同步")).toBeInTheDocument();
   });
 
   test("finishes password recovery from a pasted PKCE token_hash reset link", async () => {

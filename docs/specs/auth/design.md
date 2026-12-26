@@ -53,6 +53,8 @@ handoff review.
 Local records remain owned by the local workspace until the user confirms a
 handoff. The handoff must show counts for accounts, official records, drafts,
 meals, and media metadata. A failed handoff leaves the local data unchanged.
+A local workspace that holds nothing yet, as on a new phone, belongs to the
+user who signs in without asking.
 
 Automatic claiming of another user's local data is forbidden. Cloud
 persistence, RLS, and idempotency remain governed by the cloud-persistence

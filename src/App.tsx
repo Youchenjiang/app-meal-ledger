@@ -72,9 +72,11 @@ import { deletePhotos, loadPhotos, storePhotos } from "./captureMedia/mediaStore
 import { createMealEntry, type MealEntry } from "./captureMedia/meals";
 import { createTemporaryScan, discardTemporaryScan, expireTemporaryScans, type TemporaryScan } from "./captureMedia/media";
 import { queueUploadFiles, uploadMediaFile, validateMediaBatch, type SignedUploadClient, type UploadQueueItem } from "./captureMedia/upload";
-import { createSupabasePersistenceClient, createSupabaseReferenceBootstrapClient, type RawSupabaseClient } from "./cloudPersistence/supabaseClient";
+import { RestoreFromCloud } from "./cloudPersistence/RestoreFromCloud";
+import { useCloudRestore, type CloudRestore } from "./cloudPersistence/useCloudRestore";
+import { createSupabasePersistenceClient, createSupabaseReader, createSupabaseReferenceBootstrapClient, type RawSupabaseClient } from "./cloudPersistence/supabaseClient";
 import { enqueueRecordSync, retryCloudSyncItem, type CloudSyncQueueItem } from "./cloudPersistence/syncQueue";
-import { enqueueLocalChanges, mergeSyncedItems, mergeSyncedQueue, mergeSyncedScans, syncLocalChanges } from "./cloudPersistence/syncService";
+import { enqueueLocalChanges, mergeSyncedItems, mergeSyncedQueue, mergeSyncedRecords, mergeSyncedScans, syncLocalChanges } from "./cloudPersistence/syncService";
 import { rebindLocalWorkspace } from "./cloudPersistence/workspaceHandoff";
 import { AiLedgerPanel, AiModeSwitch } from "./ai/AiLedgerPanel";
 import { captureHistory, defaultCaptureAccount, usualEntries } from "./ai/captureDefaults";
@@ -521,6 +523,7 @@ type AccountPageProps = Readonly<{
   onLinkIdentity: (provider: OAuthProvider) => Promise<void>;
   onUnlinkIdentity: (identity: LinkedIdentity) => Promise<void>;
   onClaimLocalWorkspace: () => void;
+  cloudRestore: CloudRestore;
   onSignOut: () => Promise<void>;
 }>;
 
@@ -956,7 +959,9 @@ function AuthenticatedApp() {
     const hasLocalData = accounts.length > 0 || records.length > 0 || drafts.length > 0 || meals.length > 0 || scans.length > 0 || uploadQueue.length > 0;
     const localWorkspace = authState !== "signed-in";
     const ownerForEmptyWorkspace = localWorkspace ? "local-user" : userId;
-    if (!localDataOwner && (hasLocalData ? localWorkspace : Boolean(ownerForEmptyWorkspace))) {
+    // Nothing was recorded before signing in, so there is nothing to ask about.
+    const unusedLocalWorkspace = localDataOwner === "local-user" && !localWorkspace && !hasLocalData;
+    if ((!localDataOwner || unusedLocalWorkspace) && (hasLocalData ? localWorkspace : Boolean(ownerForEmptyWorkspace))) {
       try {
         window.localStorage.setItem(localDataOwnerStorageKey, ownerForEmptyWorkspace);
       } catch {
@@ -1178,8 +1183,8 @@ function AuthenticatedApp() {
       queue: queueSnapshot,
       now,
     }).then((result) => {
-      setRecords(result.records);
-      setMeals(result.meals);
+      setRecords((current) => mergeSyncedRecords(current, result.records));
+      setMeals((current) => mergeSyncedItems(current, result.meals));
       setUploadQueue((current) => mergeSyncedItems(current, result.media));
       setScans((current) => mergeSyncedScans(current, result.scans));
       setCloudSyncQueue((current) => mergeSyncedQueue(current, result.queue, queueSnapshot));
@@ -1190,6 +1195,23 @@ function AuthenticatedApp() {
       cloudSyncInFlight.current = false;
     });
   }, [accounts, authState, cloudDataOwnerMatches, cloudSyncQueue, drafts, isOnline, meals, records, scans, uploadQueue, userId]);
+
+  const cloudReader = useMemo(
+    () => supabase && isSupabaseConfigured && authState === "signed-in" && userId && userId !== "local-user" && cloudDataOwnerMatches && isOnline
+      ? createSupabaseReader(supabase as unknown as RawSupabaseClient)
+      : null,
+    [authState, cloudDataOwnerMatches, isOnline, userId],
+  );
+  const cloudRestore = useCloudRestore({
+    reader: cloudReader,
+    userId,
+    accounts,
+    records,
+    onRestored: (missing) => {
+      setAccounts((current) => [...current, ...missing.accounts]);
+      setRecords((current) => [...current, ...missing.records]);
+    },
+  });
 
   useEffect(() => {
     const handlePopState = () => setLocation(routeFromLocation());
@@ -1362,6 +1384,7 @@ function AuthenticatedApp() {
           onLinkIdentity: linkIdentity,
           onUnlinkIdentity: unlinkIdentity,
           onClaimLocalWorkspace: claimLocalWorkspace,
+          cloudRestore,
           onSignOut: signOut,
           meals,
           onSaveMeal: (meal) => setMeals((current) => [...current, meal]),
@@ -1588,6 +1611,7 @@ type RouteRenderContext = {
   identities: LinkedIdentity[];
   onLinkIdentity: (provider: OAuthProvider) => Promise<void>;
   onUnlinkIdentity: (identity: LinkedIdentity) => Promise<void>;
+  cloudRestore: CloudRestore;
   onClaimLocalWorkspace: () => void;
   onSignOut: () => Promise<void>;
   meals: MealEntry[];
@@ -1649,6 +1673,7 @@ function renderRoute({
   onLinkIdentity,
   onUnlinkIdentity,
   onClaimLocalWorkspace,
+  cloudRestore,
   onSignOut,
   meals,
   onSaveMeal,
@@ -1795,7 +1820,7 @@ function renderRoute({
 
   switch (route) {
     case "overview":
-      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} accountReports={calculateAccountReports(accounts, records)} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} />;
+      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} onSignIn={isSupabaseConfigured && authState !== "signed-in" ? () => navigate(navItemFor("settings")) : undefined} accountReports={calculateAccountReports(accounts, records)} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} />;
     case "ledger":
       return (
         <LedgerPage
@@ -1963,6 +1988,7 @@ function renderRoute({
           onLinkIdentity={onLinkIdentity}
           onUnlinkIdentity={onUnlinkIdentity}
           onClaimLocalWorkspace={onClaimLocalWorkspace}
+          cloudRestore={cloudRestore}
           onSignOut={onSignOut}
           drafts={drafts}
           onEditAccount={(account, patch) => {
@@ -2001,11 +2027,13 @@ function renderRoute({
   }
 }
 
-function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, accountReports, syncIssues, onRetrySyncItem, onFixBalance, onUndoFix }: Readonly<{
+function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, onSignIn, accountReports, syncIssues, onRetrySyncItem, onFixBalance, onUndoFix }: Readonly<{
   records: LocalLedgerRecord[];
   onOpenLedger: (filter?: LedgerPreset) => void;
   onCreateAccount: () => void;
   onCreateRecord: () => void;
+  /** Absent when there is no cloud to sign in to, or the user already is. */
+  onSignIn?: () => void;
   accountReports: AccountReport[];
   syncIssues: CloudSyncQueueItem[];
   onRetrySyncItem: (id: string) => void;
@@ -2039,6 +2067,7 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
           <p>{t("overview.startDetail")}</p>
           <button className="primary-action" type="button" onClick={onCreateRecord}><Plus size={18} aria-hidden="true" />{t("overview.startRecord")}</button>
           <button className="quiet-action" type="button" onClick={onCreateAccount}>{t("settings.createAccount")}</button>
+          {onSignIn ? <button className="quiet-action" type="button" onClick={onSignIn}>{t("overview.signInToRestore")}</button> : null}
         </section>
       ) : (
         <>
@@ -5577,7 +5606,7 @@ function PasswordInput({ id, value, autoComplete, visible, onValueChange, onTogg
   );
 }
 
-function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches, handoffCounts, storageStatus, identities, onSignIn, onSignUp, onRequestPasswordReset, onRecoverPasswordFromLink, onUpdatePassword, onSignInWithOAuth, onLinkIdentity, onUnlinkIdentity, onClaimLocalWorkspace, onSignOut }: AccountPageProps) {
+function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches, handoffCounts, storageStatus, identities, onSignIn, onSignUp, onRequestPasswordReset, onRecoverPasswordFromLink, onUpdatePassword, onSignInWithOAuth, onLinkIdentity, onUnlinkIdentity, onClaimLocalWorkspace, cloudRestore, onSignOut }: AccountPageProps) {
   const isSignedIn = authState === "signed-in";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -5776,6 +5805,7 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
           <strong>{storageStatus.label}</strong>
           <span>{storageStatus.detail}</span>
         </output>
+        <RestoreFromCloud {...cloudRestore} />
         <fieldset className="linked-identities">
           <legend>{t("auth.signInMethods")}</legend>
           <ul>

@@ -528,7 +528,7 @@ export const zhTW: Record<string, string> = {
   "settings.accountRemove": "刪除帳戶",
   "settings.accountUnused": "還沒有記錄用到這個帳戶，可以刪除。",
   "settings.accountInUse": "有 {count} 筆記錄用到這個帳戶，所以不能刪除。改名時，舊記錄會一起改。",
-  "auth.whySignIn": "不登入也能記帳，資料會留在這台裝置。登入後會再備份一份到雲端，但目前還不能從雲端拿回來；要換手機，請到「資料」匯出，再到新手機匯入。",
+  "auth.whySignIn": "不登入也能記帳，資料會留在這台裝置。登入後會再備份一份到雲端，換手機時登入同一個帳號，就能把記錄拿回來。",
   "settings.addAccount": "新增帳戶",
   "settings.currentBalanceInvalid": "請輸入正數的目前餘額與有效日期。",
   "settings.onboardingEyebrow": "首次設定",
@@ -539,6 +539,14 @@ export const zhTW: Record<string, string> = {
   "settings.onboardingCaption": "個人記帳記錄",
 
   // --- auth / account page ---
+  "restore.title": "從雲端拿回記錄",
+  "restore.help": "雲端有、這台沒有的記錄會加進來，這台原有的不會動。照片和還沒確認的草稿拿不回來。",
+  "restore.start": "拿回記錄",
+  "restore.working": "正在拿回來…",
+  "restore.added": "拿回 {count} 筆記錄了。",
+  "restore.nothing": "雲端的記錄，這台都有了。",
+  "restore.failed": "現在拿不回來，請確認網路後再試一次。",
+  "overview.signInToRestore": "以前備份過？登入把記錄拿回來",
   "auth.optionalCloudSync": "雲端備份",
   "auth.signInOrSignUp": "登入或註冊",
   "auth.signIn": "登入",

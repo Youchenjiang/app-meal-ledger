@@ -75,6 +75,12 @@ export type CloudTable = {
   select(columns?: string): CloudFilter;
 };
 
+/** Reads whole tables. The rows are the signed-in user's own; row level security sees to that. */
+export type CloudReader = {
+  rows(table: string, columns: string, orderBy: string[]):
+    PromiseLike<{ data: CloudRow[]; error: CloudMutationError | null }>;
+};
+
 export type CloudPersistenceClient = {
   from(table: string): CloudTable;
   rpc?(name: string, args: Record<string, unknown>): PromiseLike<CloudMutationResult> | CloudMutationResult;

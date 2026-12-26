@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { formatAmount, formatAmountString, isPositiveMoney, minorUnitsToMajorNumber, parseMinorUnits } from "./money";
+import { formatAmount, formatAmountString, isPositiveMoney, minorUnitsToMajorNumber, minorUnitsToText, parseMinorUnits } from "./money";
 
 describe("minor-unit money boundaries", () => {
   test("enforces currency precision", () => {
@@ -15,6 +15,11 @@ describe("minor-unit money boundaries", () => {
     expect(minorUnitsToMajorNumber(total, "USD")).toBe(0.3);
     expect(isPositiveMoney("0.01", "USD")).toBe(true);
   });
+});
+
+test("a stored amount comes back from its minor units as it was typed", () => {
+  expect(minorUnitsToText(120n, "TWD")).toBe("120");
+  expect(["100.5", "0.05", "12", "-7.25"].map((value) => minorUnitsToText(parseMinorUnits(value, "USD") ?? 0n, "USD"))).toEqual(["100.5", "0.05", "12", "-7.25"]);
 });
 
 describe("amount formatting", () => {

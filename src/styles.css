@@ -3640,6 +3640,16 @@ button.spending-category-name:focus-visible::after {
   text-decoration: underline;
 }
 
+.cloud-restore {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.cloud-restore output:empty {
+  display: none;
+}
+
 .account-editor {
   display: grid;
   gap: 14px;

@@ -527,7 +527,7 @@ export const enUS: Record<string, string> = {
   "settings.accountRemove": "Delete account",
   "settings.accountUnused": "No entry uses this account yet, so it can be deleted.",
   "settings.accountInUse": "{count} entries use this account, so it cannot be deleted. A new name is applied to them too.",
-  "auth.whySignIn": "You can use the app without signing in; everything stays on this device. Signing in also backs it up to the cloud, but it cannot be brought back from there yet. To move to a new phone, export under Data and import there.",
+  "auth.whySignIn": "You can use the app without signing in; everything stays on this device. Signing in also backs it up to the cloud, and signing in to the same account on a new phone brings your entries back.",
   "settings.addAccount": "Add account",
   "settings.currentBalanceInvalid": "Enter a positive current balance and a valid date.",
   "settings.onboardingEyebrow": "First-time setup",
@@ -538,6 +538,14 @@ export const enUS: Record<string, string> = {
   "settings.onboardingCaption": "Personal ledger records",
 
   // --- auth / account page ---
+  "restore.title": "Bring entries back from the cloud",
+  "restore.help": "Entries the cloud has and this device does not are added; what is already here stays as it is. Photos and unconfirmed drafts do not come back.",
+  "restore.start": "Bring entries back",
+  "restore.working": "Bringing them back…",
+  "restore.added": "{count} entries are back.",
+  "restore.nothing": "Everything in the cloud is already on this device.",
+  "restore.failed": "They could not be brought back. Check your connection and try again.",
+  "overview.signInToRestore": "Backed up before? Sign in to bring your entries back",
   "auth.optionalCloudSync": "Cloud backup",
   "auth.signInOrSignUp": "Sign in or create an account",
   "auth.signIn": "Sign in",

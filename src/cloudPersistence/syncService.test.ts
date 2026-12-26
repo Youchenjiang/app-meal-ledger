@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import type { ReferenceBootstrapClient } from "./bootstrap";
 import type { CloudPersistenceClient, CloudRow } from "./contracts";
-import { enqueueLocalChanges, mergeSyncedItems, mergeSyncedQueue, mergeSyncedScans, syncLocalChanges } from "./syncService";
+import { enqueueLocalChanges, mergeSyncedItems, mergeSyncedQueue, mergeSyncedRecords, mergeSyncedScans, syncLocalChanges } from "./syncService";
 import { enqueueRecordSync, type CloudSyncQueueItem } from "./syncQueue";
 import type { LocalAccount } from "../manualLedger/accounts";
 import type { LocalLedgerRecord } from "../manualLedger/records";
@@ -79,6 +79,23 @@ test("removes dropped queue items while keeping concurrent enqueues", () => {
   expect(mergeSyncedQueue(current, synced, snapshot).map((item) => item.id)).toEqual(["kept-record", "record-added-during-sync"]);
   expect(mergeSyncedQueue(current, synced, snapshot)[0].state).toBe("synced");
 });
+
+test("a result for a queue item edited during the sync does not mark the edit as sent", () => {
+  const before = queueItem("record-1");
+  const edited = queueItem("record-1", { requestHash: "edited" });
+
+  expect(mergeSyncedQueue([edited], [{ ...before, state: "synced" }], [before])).toEqual([edited]);
+});
+
+test("entries saved, edited or removed during a sync stay as the user left them", () => {
+  const sent = { id: "sent", version: 1, updatedAt: "t1", status: "local-only" } as LocalLedgerRecord;
+  const edited = { ...sent, id: "edited", version: 2, updatedAt: "t2" };
+  const added = { ...sent, id: "added" };
+  const synced = [sent, { ...sent, id: "edited" }, { ...sent, id: "removed" }].map((record) => ({ ...record, status: "synced" as const }));
+
+  expect(mergeSyncedRecords([sent, edited, added], synced)).toEqual([{ ...sent, status: "synced" }, edited, added]);
+});
+
 const baseRecord = {
   id: "record-1", idempotencyKey: "action-1", userId: "local-user", kind: "expense", status: "local-only", recordState: "active", version: 1,
   localDate: "2026-07-13", accountId: "account-1", accountName: "Cash", amount: "100", currency: "TWD", category: "Daily", counterparty: "Store", counterpartyMissing: false, itemName: "Tea", itemNameMissing: false,
@@ -110,8 +127,11 @@ function persistenceClient(failTable?: string): CloudPersistenceClient & { calls
   } as CloudPersistenceClient & { calls: string[] };
 }
 
+const noAccounts = () => Promise.resolve({ data: [], error: null });
+
 function referenceClient(): ReferenceBootstrapClient {
   return {
+    accounts: noAccounts,
     from(table: string) {
       return {
         upsert(rows) {
@@ -150,6 +170,58 @@ function input(overrides: Partial<Parameters<typeof syncLocalChanges>[0]> = {}) 
     ...overrides,
   };
 }
+
+// A cloud holding one version of one entry, that takes the next version only.
+function versionedCloud(version: number, requestHash: string) {
+  const sent: number[] = [];
+  let current = version;
+  const client: CloudPersistenceClient = {
+    rpc: (_name, args) => {
+      const next = Number((args.p_ledger_record as CloudRow).version);
+      if (next !== current + 1) return Promise.resolve({ error: { message: "version conflict", code: "ME002" } });
+      current = next;
+      sent.push(next);
+      return Promise.resolve({ data: {}, error: null });
+    },
+    from: (table) => {
+      const asked: unknown[] = [];
+      const filter: ReturnType<ReturnType<CloudPersistenceClient["from"]>["select"]> = {
+        eq: (_column, value) => { asked.push(value); return filter; },
+        maybeSingle: () => {
+          if (table === "ledger_records") return Promise.resolve({ data: { version: current, idempotency_key: "last-write" }, error: null });
+          return Promise.resolve({ data: asked.includes("last-write") ? { request_hash: requestHash } : null, error: null });
+        },
+      };
+      return { select: () => filter, upsert: () => Promise.resolve({ error: null }) };
+    },
+  };
+  return { client, sent };
+}
+
+describe("an entry edited more than once since the last sync", () => {
+  const edited = { ...baseRecord, version: 4, updatedAt: "2026-07-13T04:00:00.000Z" };
+  const sync = (client: CloudPersistenceClient, record: LocalLedgerRecord) => syncLocalChanges(input({ client, records: [record], queue: enqueue({ records: [record] }) }));
+
+  test("is sent version by version when the cloud has one this device wrote", async () => {
+    const cloud = versionedCloud(1, `record-1:1:${baseRecord.createdAt}`);
+    const result = await sync(cloud.client, edited);
+
+    expect(cloud.sent).toEqual([2, 3, 4]);
+    expect(result.queue[0].state).toBe("synced");
+  });
+
+  test("is sent on when the cloud still has the version it was brought back at", async () => {
+    const cloud = versionedCloud(2, "written elsewhere");
+    expect((await sync(cloud.client, { ...edited, restoredVersion: 2 })).queue[0].state).toBe("synced");
+    expect(cloud.sent).toEqual([3, 4]);
+  });
+
+  test("is held back when another device wrote the version in the cloud", async () => {
+    const cloud = versionedCloud(2, "record-1:2:2026-07-13T09:00:00.000Z");
+    expect((await sync(cloud.client, edited)).queue[0].state).toBe("conflict");
+    expect(cloud.sent).toEqual([]);
+  });
+});
 
 describe("cloud sync service", () => {
   test("persists an account even when no ledger record exists", async () => {
@@ -275,6 +347,7 @@ describe("cloud sync service", () => {
       records: [legacyRecord],
       queue: enqueue({ records: [legacyRecord] }),
       referenceClient: {
+        accounts: noAccounts,
         from: (table) => ({
           upsert: (rows) => ({
             select: () => {
@@ -388,6 +461,7 @@ describe("cloud sync service", () => {
   test("does not retry an incomplete reference bootstrap forever without changing local data", async () => {
     const result = await syncLocalChanges(input({
       referenceClient: {
+        accounts: noAccounts,
         from: () => ({ upsert: () => ({ select: () => Promise.resolve({ data: [], error: null }) }) }),
       },
     }));

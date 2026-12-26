@@ -54,6 +54,8 @@ export type LocalLedgerRecord = {
   linkedRecordId?: string;
   /** The id this entry had in the file it was imported from, so later files can still refer to it. */
   importedFromId?: string;
+  /** The version the cloud had when this entry was brought back from it. */
+  restoredVersion?: number;
 };
 
 export type LocalAuditEvent = {

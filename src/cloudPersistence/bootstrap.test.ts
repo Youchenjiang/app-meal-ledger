@@ -1,12 +1,13 @@
 import { describe, expect, test, vi } from "vitest";
 import type { LocalAccount } from "../manualLedger/accounts";
 import { bootstrapReferences, type ReferenceBootstrapClient } from "./bootstrap";
+import { cloudAccountId } from "./mappers";
 
 const accounts: LocalAccount[] = [
   { id: "account-local-1", name: "Cash", currency: "TWD" },
 ];
 
-function client(options: { omitTable?: string } = {}): ReferenceBootstrapClient & {
+function client(options: { omitTable?: string; accounts?: Array<{ id: string; name: string }> } = {}): ReferenceBootstrapClient & {
   calls: string[];
   conflicts: string[];
   rowsByTable: Record<string, Array<Record<string, unknown>>>;
@@ -18,6 +19,7 @@ function client(options: { omitTable?: string } = {}): ReferenceBootstrapClient 
     calls,
     conflicts,
     rowsByTable,
+    accounts: () => Promise.resolve({ data: options.accounts ?? [], error: null }),
     from(table: string) {
       return {
         upsert: vi.fn((rows: Array<Record<string, unknown>>, upsertOptions?: { onConflict?: string }) => ({
@@ -28,7 +30,7 @@ function client(options: { omitTable?: string } = {}): ReferenceBootstrapClient 
             if (options.omitTable === table) return Promise.resolve({ data: [], error: null });
             return Promise.resolve({
               data: rows.map((row, index) => ({
-                id: `remote-${table}-${index}`,
+                id: options.accounts && table === "accounts" ? row.id : `remote-${table}-${index}`,
                 name: row.name,
                 alias: row.alias,
               })),
@@ -68,7 +70,7 @@ describe("cloud reference bootstrap", () => {
       },
     });
     expect(mock.calls).toEqual(["accounts", "categories", "category_aliases", "tags", "events"]);
-    expect(mock.conflicts).toEqual(["user_id,name", "user_id,parent_key,name", "user_id,alias", "user_id,name", "user_id,name"]);
+    expect(mock.conflicts).toEqual(["id", "user_id,parent_key,name", "user_id,alias", "user_id,name", "user_id,name"]);
   });
 
   test("does not continue when a reference response is incomplete", async () => {
@@ -97,7 +99,7 @@ describe("cloud reference bootstrap", () => {
 
     expect(result).toMatchObject({ ok: true, references: { merchantIds: { Market: "remote-merchants-0" } } });
     expect(mock.calls).toEqual(["accounts", "merchants"]);
-    expect(mock.conflicts).toEqual(["user_id,name", "user_id,normalized_name"]);
+    expect(mock.conflicts).toEqual(["id", "user_id,normalized_name"]);
   });
 
   test("bootstraps aliases with the resolved category reference", async () => {
@@ -114,12 +116,34 @@ describe("cloud reference bootstrap", () => {
 
     expect(result).toMatchObject({ ok: true });
     expect(mock.calls).toEqual(["accounts", "categories", "category_aliases"]);
-    expect(mock.conflicts).toEqual(["user_id,name", "user_id,parent_key,name", "user_id,alias"]);
+    expect(mock.conflicts).toEqual(["id", "user_id,parent_key,name", "user_id,alias"]);
     expect(mock.rowsByTable.category_aliases).toEqual([expect.objectContaining({
       user_id: "user-1",
       category_id: "remote-categories-0",
       alias: "daily-old",
       review_required: true,
     })]);
+  });
+
+  test("a renamed account keeps its id, and one known only by name is used as it is", async () => {
+    const cash = { id: "account-local-1", name: "Wallet", currency: "TWD" };
+    const bank = { id: "account-local-2", name: "Bank", currency: "TWD" };
+    const cashId = cloudAccountId(cash.id, "user-1");
+    const mock = client({ accounts: [{ id: cashId, name: "Cash" }, { id: "from-another-phone", name: "Bank" }] });
+
+    const result = await bootstrapReferences(mock, { userId: "user-1", accounts: [cash, bank] });
+
+    expect(result).toMatchObject({ ok: true, references: { accountIds: { [cash.id]: cashId, [bank.id]: "from-another-phone" } } });
+    expect(mock.rowsByTable.accounts.map((row) => [row.id, row.name])).toEqual([[cashId, "Wallet"], ["from-another-phone", "Bank"]]);
+  });
+
+  test("an account not edited here leaves the name another phone gave it", async () => {
+    const cloudId = cloudAccountId(accounts[0].id, "user-1");
+    const mock = client({ accounts: [{ id: cloudId, name: "Wallet" }] });
+
+    const result = await bootstrapReferences(mock, { userId: "user-1", accounts, changedAccountIds: new Set() });
+
+    expect(result).toMatchObject({ ok: true, references: { accountIds: { "account-local-1": cloudId } } });
+    expect(mock.calls).toEqual([]);
   });
 });

@@ -33,6 +33,15 @@ export function minorUnitsToMajorNumber(minorUnits: bigint, currency: string): n
   return Number(minorUnits) / 10 ** currencyPrecision(currency);
 }
 
+/** The decimal string a record stores, the reverse of parseMinorUnits. */
+export function minorUnitsToText(minorUnits: bigint, currency: string): string {
+  const precision = currencyPrecision(currency);
+  const digits = (minorUnits < 0n ? -minorUnits : minorUnits).toString().padStart(precision + 1, "0");
+  const whole = digits.slice(0, digits.length - precision);
+  const fraction = digits.slice(digits.length - precision).replace(/0+$/, "");
+  return `${minorUnits < 0n ? "-" : ""}${whole}${fraction ? `.${fraction}` : ""}`;
+}
+
 /**
  * The one place a money value becomes text. Every surface that shows an amount
  * calls this, so a ledger row and the section total above it cannot disagree on
