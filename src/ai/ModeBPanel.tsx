@@ -22,6 +22,7 @@ import {
 } from "./modeB";
 import { readPendingSteps, writePendingSteps } from "./pendingCapture";
 import type { NewEntityCarrier } from "./parse";
+import { readSpokenField } from "./spokenField";
 import { speechRecognition, type SpeechRecognitionLike } from "./speech";
 
 export type ModeBPanelProps = Readonly<{
@@ -100,6 +101,13 @@ function useModeBSpeech({
 
   const applyTranscript = (field: ModeBField, raw: string) => {
     setTranscript(raw);
+    const today = localToday();
+    // Most answers are plain enough to read here, with no wait and nothing sent.
+    const read = readSpokenField(field, raw, { accounts, categories, today });
+    if (read) {
+      onTranscript(field, raw, read);
+      return;
+    }
     if (!configured) {
       onTranscript(field, raw, "");
       return;
@@ -110,7 +118,6 @@ function useModeBSpeech({
       return;
     }
     setCorrecting(true);
-    const today = localToday();
     requestAiJson({
       system: buildFieldCorrectionSystemPrompt(field, { accounts, categories, today, entityPolicy }),
       user: raw,

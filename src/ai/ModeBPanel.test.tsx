@@ -205,18 +205,29 @@ describe("ModeBPanel", () => {
   });
 
   test("corrects a spoken field through the per-field AI prompt", async () => {
-    vi.mocked(requestAiJson).mockResolvedValue({ ok: true, data: { value: "2026-07-25" } });
-    nextTranscript = "七月二十五";
+    vi.mocked(requestAiJson).mockResolvedValue({ ok: true, data: { value: "2026-08-07" } });
+    nextTranscript = "父親節前一天";
     vi.stubGlobal("SpeechRecognition", FakeRecognition);
     const user = userEvent.setup();
     renderPanel(<ModeBPanel accounts={accounts} categories={categories} onSaveRecord={vi.fn()} />);
 
     await user.click(screen.getByRole("button", { name: "用說的" }));
 
-    await waitFor(() => expect(screen.getByLabelText("日期")).toHaveValue("2026-07-25"));
+    await waitFor(() => expect(screen.getByLabelText("日期")).toHaveValue("2026-08-07"));
     // 聽到的 row shows the raw transcript, the AI 校對 row carries the value.
-    expect(screen.getByText("七月二十五")).toBeInTheDocument();
-    expect(requestAiJson).toHaveBeenCalledWith(expect.objectContaining({ user: "七月二十五" }));
+    expect(screen.getByText("父親節前一天")).toBeInTheDocument();
+    expect(requestAiJson).toHaveBeenCalledWith(expect.objectContaining({ user: "父親節前一天" }));
+  });
+
+  test("reads a plain answer on the device, without waiting for the model", async () => {
+    nextTranscript = "七月二十五";
+    vi.stubGlobal("SpeechRecognition", FakeRecognition);
+    const user = userEvent.setup();
+    renderPanel(<ModeBPanel accounts={accounts} categories={categories} onSaveRecord={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "用說的" }));
+    expect(screen.getByLabelText("日期")).toHaveValue(`${localToday().slice(0, 4)}-07-25`);
+    expect(requestAiJson).not.toHaveBeenCalled();
   });
 
   test("falls back to the raw transcript when AI is not configured", async () => {

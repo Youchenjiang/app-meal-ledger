@@ -101,9 +101,7 @@ function correctionRule(
 }
 
 function yesterday(today: string): string {
-  const date = new Date(`${today}T00:00:00`);
-  date.setDate(date.getDate() - 1);
-  return date.toISOString().slice(0, 10);
+  return shiftDate(today, -1);
 }
 
 // Extracts the corrected value from the per-field JSON response. Returns an
