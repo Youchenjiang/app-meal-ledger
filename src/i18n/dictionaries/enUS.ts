@@ -383,6 +383,8 @@ export const enUS: Record<string, string> = {
   "capture.createFirstAccountAction": "Create another account",
   "capture.selectAccountFirst": "Select an account to continue",
   "capture.selectAccountFirstDetail": "Choose an existing account, or use the plus button above to add one. Record fields appear next.",
+  "capture.usualCategories": "Used most",
+  "capture.otherCategories": "The rest",
   "capture.selectCategory": "Select a category",
   "capture.addCategory": "Add category",
   "capture.quickCategoryAria": "Quick-add category",

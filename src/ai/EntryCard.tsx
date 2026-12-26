@@ -1,3 +1,4 @@
+import { CategoryOptions } from "../manualLedger/CategoryOptions";
 import { useId } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { useI18n } from "../i18n/react";
@@ -272,7 +273,7 @@ function EntrySelect({ id, label, value, options, onChange }: Readonly<{
       <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
         {value === "" ? <option value="">{t("ai.choose")}</option> : null}
         {known ? null : <option value={value}>{value}</option>}
-        {options.map((option) => <option key={option} value={option}>{option}</option>)}
+        <CategoryOptions categories={options} />
       </select>
     </EntryField>
   );

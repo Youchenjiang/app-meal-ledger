@@ -1,3 +1,6 @@
+import { CategoryOptions } from "./manualLedger/CategoryOptions";
+import { UsualCategories, usualCategories } from "./manualLedger/usualCategories";
+import { guessCategory } from "./ai/localParse";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ComponentProps, Dispatch, FormEvent, ReactNode, SetStateAction } from "react";
 import {
@@ -1317,6 +1320,8 @@ function AuthenticatedApp() {
     recordCount,
   }), [authState, cloudDataOwnerMatches, cloudSyncQueue, draftCount, isOnline, persistenceWarning, recordCount, t, uploadQueue, userId]);
 
+  const usual = useMemo(() => usualCategories(records, localToday()), [records]);
+
   // What 明細 opens filtered to when it is reached from a figure on 概覽.
   const [ledgerFilter, setLedgerFilter] = useState<LedgerPreset | null>(null);
   const navigate = (item: NavItem) => {
@@ -1370,6 +1375,7 @@ function AuthenticatedApp() {
   }
 
   return (
+    <UsualCategories.Provider value={usual}>
     <main className="app-shell">
       <BottomNav
         route={route}
@@ -1459,6 +1465,7 @@ function AuthenticatedApp() {
         })}
       </section>
     </main>
+    </UsualCategories.Provider>
   );
 }
 
@@ -3227,7 +3234,7 @@ function RecordEditor({
           <span>{t("field.category")}</span>
           <select value={category} onChange={(event) => setCategory(event.target.value)}>
             {category === "" ? <option value="">{t("ai.choose")}</option> : null}
-            {[...new Set([...(category ? [category] : []), ...categories])].map((name) => <option key={name} value={name}>{name}</option>)}
+            <CategoryOptions categories={!category || categories.includes(category) ? categories : [category, ...categories]} />
           </select>
         </label>
       ) : null}
@@ -3969,7 +3976,7 @@ function ManualLedgerPartyFields({
           <div className="field-control-row">
             <select id="entry-category" required value={form.category} onChange={(event) => updateForm("category", event.target.value)}>
               <option value="">{t("capture.selectCategory")}</option>
-              {categoryOptions.map((category) => <option key={category} value={category}>{category}</option>)}
+              <CategoryOptions categories={categoryOptions} />
             </select>
             <button className="icon-button" type="button" aria-label={t("capture.addCategory")} title={t("capture.addCategory")} onClick={() => { setIsAddingCategory(true); setQuickCategoryError(""); }}>
               <Plus size={18} aria-hidden="true" />
@@ -4571,6 +4578,7 @@ function CapturePage({
   const [cameWithDraft] = useState(draftToEdit !== null);
   const initialForm: DraftForm = draftToEdit ? withBlankNames(draftToEdit) : emptyForm();
   const [form, setForm] = useState<DraftForm>(initialForm);
+  const [guessedCategory, setGuessedCategory] = useState("");
   const [cleanForm, setCleanForm] = useState<DraftForm>(initialForm);
   const [formError, setFormError] = useState<string | null>(null);
   const [showCancelChoices, setShowCancelChoices] = useState(false);
@@ -4656,7 +4664,15 @@ function CapturePage({
   const updateForm = (field: keyof DraftForm, value: string) => {
     setFormError(null);
     setSavedMessage("");
-    setForm((current) => ({ ...current, [field]: value }));
+    if (field === "category") setGuessedCategory("");
+    const patch: Partial<DraftForm> = { [field]: value };
+    // A category the user chose stays; only an empty one, or an earlier guess, follows the words.
+    if (form.kind === "expense" && (field === "itemName" || field === "counterparty") && (!form.category || form.category === guessedCategory)) {
+      const guess = guessCategory(field === "itemName" ? value : form.itemName, field === "counterparty" ? value : form.counterparty, { categories: expenseCategories.concat(customCategories), history: aiHistory, hour: new Date().getHours() });
+      setGuessedCategory(guess);
+      patch.category = guess;
+    }
+    setForm((current) => ({ ...current, ...patch }));
   };
 
   const isTransfer = form.kind === "transfer";

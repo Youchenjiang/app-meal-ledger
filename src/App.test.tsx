@@ -452,9 +452,14 @@ describe("App shell draft flow", () => {
     await user.click(screen.getByRole("button", { name: "照著記一筆" }));
 
     expect(screen.getByText("記好之後，這張照片會自動刪掉。")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("品項名稱"), "拿鐵");
+    expect(screen.getByLabelText("類別")).toHaveValue("飲料");
+    await user.clear(screen.getByLabelText("品項名稱"));
+    expect(screen.getByLabelText("類別")).toHaveValue("");
     await user.selectOptions(screen.getByLabelText("類別"), "日用");
     await user.type(screen.getByLabelText("商家"), "全聯");
     await user.type(screen.getByLabelText("品項名稱"), "香蕉");
+    expect(screen.getByLabelText("類別")).toHaveValue("日用");
     await user.clear(screen.getByLabelText("金額"));
     await user.type(screen.getByLabelText("金額"), "80");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));

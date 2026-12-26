@@ -1,3 +1,4 @@
+import { CategoryOptions } from "./CategoryOptions";
 import { useState } from "react";
 import { useI18n } from "../i18n/react";
 import type { LocalLedgerRecord } from "./records";
@@ -29,7 +30,7 @@ export function SelectionBar({ count, total, categories, onSelectAll, onApply, o
       <div>
         <select aria-label={t("ledger.newCategory")} value={category} onChange={(event) => setCategory(event.target.value)}>
           <option value="">{t("ledger.newCategory")}</option>
-          {categories.map((name) => <option key={name} value={name}>{name}</option>)}
+          <CategoryOptions categories={categories} />
         </select>
         <button className="primary-action" type="button" disabled={count === 0 || !category} onClick={() => onApply(category)}>{t("ledger.applyCategory")}</button>
       </div>

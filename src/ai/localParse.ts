@@ -448,6 +448,14 @@ export function categorize(text: string, isIncome: boolean, itemName: string, co
   return { category: pickCategory([...candidates, FALLBACK_EXPENSE_CATEGORY], categories), stated: false };
 }
 
+/** The category the words of a form point to, or nothing when they say too little. */
+export function guessCategory(itemName: string, counterparty: string, context: Pick<LocalParseContext, "categories" | "history" | "hour">): string {
+  const text = `${counterparty} ${itemName}`.trim();
+  if (text.length < 2) return "";
+  const { category } = categorize(text, false, itemName.trim(), counterparty.trim(), { ...context, accounts: [], today: "" });
+  return category === FALLBACK_EXPENSE_CATEGORY ? "" : category;
+}
+
 // --- Accounts ---------------------------------------------------------------
 
 type AccountMention = { name: string; index: number; length: number; destination: boolean };

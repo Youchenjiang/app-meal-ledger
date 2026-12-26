@@ -1,3 +1,4 @@
+import { CategoryOptions } from "../manualLedger/CategoryOptions";
 import { useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { FALLBACK_EXPENSE_CATEGORY } from "../ai/localParse";
 import { banksIn } from "../ai/bankText";
@@ -382,7 +383,7 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
               <h4>{t("statement.walletRows", { name: wallet, count: paid.length })}</h4>
               <select aria-label={t("statement.walletCategory", { name: wallet })} value={walletCategories.get(wallet) ?? ""} onChange={(event) => setWalletCategories((current) => new Map(current).set(wallet, event.target.value))}>
                 <option value="">{t("statement.walletCategoryNone")}</option>
-                {categories.map((name) => <option key={name}>{name}</option>)}
+                <CategoryOptions categories={categories} />
               </select>
             </header>
             <p className="field-help">{t("statement.walletHint")}</p>
@@ -486,7 +487,7 @@ function StatementRow({ choice, currency, picked, category, categories, accounts
           }}
         >
           <option value="" disabled>{t("capture.selectCategory")}</option>
-          {categories.map((name) => <option key={name}>{name}</option>)}
+          <CategoryOptions categories={categories} />
           {movable && accounts.length > 0 ? (
             <optgroup label={t("statement.ownAccounts")}>
               {accounts.map((name) => <option key={name} value={`${MOVE}${name}`}>{t(entry.direction === "out" ? "statement.moveTo" : "statement.moveFrom", { name })}</option>)}

@@ -384,6 +384,8 @@ export const zhTW: Record<string, string> = {
   "capture.createFirstAccountAction": "建立別的帳戶",
   "capture.selectAccountFirst": "請先選擇帳戶以繼續",
   "capture.selectAccountFirstDetail": "選一個帳戶，或按上面的加號新增，接著就能填內容。",
+  "capture.usualCategories": "常用的",
+  "capture.otherCategories": "其他的",
   "capture.selectCategory": "選擇類別",
   "capture.addCategory": "新增類別",
   "capture.quickCategoryAria": "快速新增類別",
