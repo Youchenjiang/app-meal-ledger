@@ -33,6 +33,8 @@ import { useSentenceSpeech, type SentenceSpeech } from "./useSentenceSpeech";
 // The on-device parser can answer a sentence at once, so a slow provider does
 // not get the full request timeout before the user sees anything.
 const TEXT_TIMEOUT_MS = 10_000;
+// With more entries than this the save button would be off a phone's screen, so it floats above the list.
+const SHORT_LIST = 4;
 
 export type AiLedgerPanelProps = Readonly<{
   accounts: Array<{ name: string; currency: string; closedAt?: string }>;
@@ -299,7 +301,7 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
   return (
     <>
       {suggestions.length > 0 ? (
-        <section className="ai-suggestions" aria-label={t("ai.suggestionsAria")}>
+        <section className={suggestions.length > SHORT_LIST ? "ai-suggestions long" : "ai-suggestions"} aria-label={t("ai.suggestionsAria")}>
           <header className="entry-list-heading">
             <h2>{t("ai.confirmHeading")}</h2>
             {ready.length > 1 ? <strong>{batchTotal(ready)}</strong> : null}

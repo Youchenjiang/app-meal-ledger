@@ -100,3 +100,17 @@ test("completes a mode B capture from typed fields and saves an official record"
 
   expect(errors).toEqual([]);
 });
+
+test("keeps the save button on the screen when many entries wait", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await openWorkspace(page);
+  await openVoiceCapture(page);
+  await page.getByLabel("記帳內容").fill("這八天早餐每天55");
+  await page.getByLabel("記帳內容").press("Enter");
+  const save = page.getByRole("button", { name: "全部存入（8 筆）" });
+  await expect(save).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click();
+  await expect(save).toBeHidden();
+});

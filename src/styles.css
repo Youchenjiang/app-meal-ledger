@@ -5468,6 +5468,23 @@ button.action-card.unavailable {
   gap: 8px;
 }
 
+/* In a grid the row would stick only within itself. */
+.ai-suggestions.long {
+  display: flex;
+  flex-direction: column;
+}
+
+.ai-suggestions.long .entry-list-actions {
+  position: sticky;
+  bottom: calc(var(--nav-height) + var(--fab-overhang) + 12px + env(safe-area-inset-bottom, 0px));
+  z-index: 2;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-surface);
+  box-shadow: 0 8px 28px rgb(36 35 33 / 22%);
+}
+
 .entry-list-actions .primary-action {
   flex: 1;
   min-height: 52px;
