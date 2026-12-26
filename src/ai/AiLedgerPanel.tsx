@@ -298,13 +298,11 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
     }
 
     // The model failed a moment ago and the notice said so; a photo still
-    // tries it, and so does a sentence the on-device rules cannot read.
-    if (!imageDataUrl && aiIsResting()) {
-      const parsed = parseOnDevice();
-      if (parsed.length > 0) {
-        receive(parsed);
-        return;
-      }
+    // tries it, and so does a sentence the on-device rules make nothing of.
+    const quick = !imageDataUrl && aiIsResting() ? parseOnDevice() : [];
+    if (quick.length > 0) {
+      receive(quick);
+      return;
     }
 
     inFlight.current = true;

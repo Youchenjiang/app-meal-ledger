@@ -259,7 +259,7 @@ test("keeps mobile navigation usable without horizontal overflow", async ({ page
   await page.getByRole("button", { name: "專區" }).click();
   await expect(page.getByRole("heading", { name: "專區", exact: true })).toBeVisible();
   await expect(page.locator(".capture-intent-button")).toHaveCount(6);
-  await expect(page.getByRole("heading", { name: "你要記錄什麼?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "你要記錄什麼？" })).toBeVisible();
   await page.getByRole("button", { name: "明細", exact: true }).click();
   await expect(page.getByRole("heading", { name: "明細", exact: true })).toBeVisible();
   await expectHorizontallyWithinViewport(page, "nav[aria-label='MealLedger 導覽'] .nav-item");

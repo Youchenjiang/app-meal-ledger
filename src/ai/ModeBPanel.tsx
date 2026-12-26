@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Mic } from "lucide-react";
 import { t } from "../i18n";
 import { useI18n } from "../i18n/react";
 import type { TransactionDraft } from "../appShell/drafts";
@@ -117,6 +118,7 @@ function useModeBSpeech({
         noteAiResult(result.ok);
         onTranscript(field, raw, result.ok ? parseFieldCorrection(result.data) : "");
       })
+      .catch(() => onTranscript(field, raw, ""))
       .finally(() => setCorrecting(false));
   };
 
@@ -611,7 +613,7 @@ function ModeBMicControl({
         aria-label={active ? t("ai.stopListening") : t("ai.sayIt")}
         onClick={onToggle}
       >
-        🎙
+        <Mic size={36} aria-hidden="true" />
       </button>
       <div className={`mode-b-wave${listening ? " on" : ""}`} aria-hidden="true">
         <i /><i /><i /><i /><i /><i /><i />

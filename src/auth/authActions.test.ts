@@ -76,7 +76,7 @@ describe("password auth action", () => {
 
     await expect(signUpWithPassword(passwordClient(vi.fn(), signUpMock), "new@example.com", "secret")).resolves.toEqual({
       ok: false,
-      message: "帳戶已建立。請驗證電子郵件後登入,以啟用雲端同步。",
+      message: "帳戶已建立。請驗證電子郵件後登入，以啟用雲端同步。",
     });
   });
 
@@ -85,7 +85,7 @@ describe("password auth action", () => {
 
     await expect(requestPasswordReset(recoveryClient(resetMock), " user@example.com ", "https://app.test/settings")).resolves.toEqual({
       ok: true,
-      message: "重設密碼的連結已寄出,請檢查電子郵件。",
+      message: "重設密碼的連結已寄出，請檢查電子郵件。",
     });
     expect(resetMock).toHaveBeenCalledWith("user@example.com", { redirectTo: "https://app.test/settings" });
   });
@@ -95,7 +95,7 @@ describe("password auth action", () => {
 
     await expect(requestPasswordReset(recoveryClient(resetMock), "user@example.com")).resolves.toEqual({
       ok: true,
-      message: "重設密碼的連結已寄出,請檢查電子郵件。",
+      message: "重設密碼的連結已寄出，請檢查電子郵件。",
     });
     expect(resetMock).toHaveBeenCalledWith("user@example.com", {});
   });
@@ -105,7 +105,7 @@ describe("password auth action", () => {
 
     await expect(requestPasswordReset(recoveryClient(resetMock), "user@example.com")).resolves.toEqual({
       ok: false,
-      message: "寄送次數過多,請稍後再試。",
+      message: "寄送次數過多，請稍後再試。",
     });
   });
 
@@ -121,7 +121,7 @@ describe("password auth action", () => {
 
     await expect(updatePassword(recoveryClient(vi.fn(), updateMock), "new-secret")).resolves.toEqual({
       ok: true,
-      message: "密碼已更新,可以繼續進行雲端設定。",
+      message: "密碼已更新，可以繼續進行雲端設定。",
     });
     expect(updateMock).toHaveBeenCalledWith({ password: "new-secret" });
   });

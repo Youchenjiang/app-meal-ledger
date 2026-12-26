@@ -331,7 +331,7 @@ describe("App shell draft flow", () => {
     await user.upload(screen.getByLabelText("發票或收據照片"), new File(["scan"], "receipt.jpg", { type: "image/jpeg" }));
     await user.click(screen.getByRole("button", { name: "照著記一筆" }));
 
-    expect(screen.getByText("記好之後,這張照片會自動刪掉。")).toBeInTheDocument();
+    expect(screen.getByText("記好之後，這張照片會自動刪掉。")).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("類別"), "日用");
     await user.type(screen.getByLabelText("商家"), "全聯");
     await user.type(screen.getByLabelText("品項名稱"), "香蕉");
@@ -340,7 +340,7 @@ describe("App shell draft flow", () => {
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
 
     expect(screen.getByText("已存入明細。")).toBeInTheDocument();
-    expect(screen.queryByText("記好之後,這張照片會自動刪掉。")).not.toBeInTheDocument();
+    expect(screen.queryByText("記好之後，這張照片會自動刪掉。")).not.toBeInTheDocument();
     expect(photoStore.size).toBe(0);
     expect(screen.getByRole("button", { name: "專區" }).querySelector(".nav-badge")).toBeNull();
   });
@@ -362,7 +362,7 @@ describe("App shell draft flow", () => {
     await openWorkspace(user);
     await user.click(screen.getByRole("button", { name: /掃描收據/ }));
     expect(await screen.findAllByRole("img", { name: "image.jpg 的預覽" })).toHaveLength(2);
-    expect(screen.queryByText("找不到這張照片了,請再選一次")).not.toBeInTheDocument();
+    expect(screen.queryByText("找不到這張照片了，請再選一次")).not.toBeInTheDocument();
   });
 
   test("lists saved meals and deletes one with its photos", async () => {
@@ -1033,9 +1033,9 @@ describe("App shell draft flow", () => {
     await goToCapture(user);
     await user.click(screen.getByRole("button", { name: "建立第一個帳戶" }));
     await user.type(screen.getByLabelText("帳戶名稱"), "Travel cash");
-    expect(screen.getByRole("button", { name: "增加期初餘額(選填) 10" })).toBeEnabled();
-    expect(screen.queryByRole("button", { name: "減少期初餘額(選填) 10" })).not.toBeInTheDocument();
-    await user.type(screen.getByLabelText("期初餘額(選填)"), "2500");
+    expect(screen.getByRole("button", { name: "增加期初餘額（選填） 10" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "減少期初餘額（選填） 10" })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("期初餘額（選填）"), "2500");
     fireEvent.change(screen.getByLabelText("餘額截至"), { target: { value: "2026-07-14" } });
     await user.click(screen.getByRole("button", { name: "新增並選用" }));
 
@@ -1056,8 +1056,8 @@ describe("App shell draft flow", () => {
     await goToCapture(user);
     await user.click(screen.getByRole("button", { name: "建立第一個帳戶" }));
     await user.type(screen.getByLabelText("帳戶名稱"), "Empty wallet");
-    await user.clear(screen.getByLabelText("期初餘額(選填)"));
-    await user.type(screen.getByLabelText("期初餘額(選填)"), "0");
+    await user.clear(screen.getByLabelText("期初餘額（選填）"));
+    await user.type(screen.getByLabelText("期初餘額（選填）"), "0");
 
     expect(screen.queryByLabelText("餘額截至")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "新增並選用" }));

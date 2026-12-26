@@ -81,7 +81,7 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     expect(screen.getByRole("button", { name: "繼續" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "使用 Google 繼續" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "使用 Facebook 繼續" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "忘記密碼?" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "忘記密碼？" })).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("電子郵件"), "user@example.com");
     await user.type(screen.getByLabelText("密碼"), "secret");
@@ -291,14 +291,14 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     authMock.resetPasswordForEmail = vi.fn().mockResolvedValue({ error: null });
 
     await openAccountPage(user);
-    await user.click(screen.getByRole("button", { name: "忘記密碼?" }));
+    await user.click(screen.getByRole("button", { name: "忘記密碼？" }));
 
     expect(screen.getByRole("button", { name: "寄送重設連結" })).toBeInTheDocument();
     await user.type(screen.getByLabelText("電子郵件"), "user@example.com");
     await user.click(screen.getByRole("button", { name: "寄送重設連結" }));
 
     expect(authMock.resetPasswordForEmail).toHaveBeenCalledWith("user@example.com", expect.anything());
-    expect(await screen.findByText("重設密碼的連結已寄出,請檢查電子郵件。")).toBeInTheDocument();
+    expect(await screen.findByText("重設密碼的連結已寄出，請檢查電子郵件。")).toBeInTheDocument();
   });
 
   test("finishes password recovery from a reset link pasted into the forgot-password view", async () => {
@@ -308,7 +308,7 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
 
     await renderRemoteApp(authMock);
     await openAccountPage(user);
-    await user.click(screen.getByRole("button", { name: "忘記密碼?" }));
+    await user.click(screen.getByRole("button", { name: "忘記密碼？" }));
 
     // The paste-a-link rescue stays collapsed by default (progressive
     // disclosure) so it does not compete with the primary reset action.
@@ -336,7 +336,7 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
 
     await renderRemoteApp(authMock);
     await openAccountPage(user);
-    await user.click(screen.getByRole("button", { name: "忘記密碼?" }));
+    await user.click(screen.getByRole("button", { name: "忘記密碼？" }));
 
     await user.click(screen.getByRole("button", { name: /在此貼上/ }));
     await user.type(screen.getByLabelText("重設連結"), "https://app.test/account?token_hash=pkce-hash&type=recovery");
