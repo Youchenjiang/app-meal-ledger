@@ -2175,6 +2175,14 @@ function renderRoute({
   }
 }
 
+/** Reads one account's balance by its name, for a question about it. */
+function balanceReader(accounts: LocalAccount[], records: LocalLedgerRecord[]): (name: string) => string {
+  return (name) => {
+    const account = calculateAccountBalances(accounts, records).find((item) => item.name === name);
+    return account ? balanceText(account, account.balance, records) : t("balance.unknown");
+  };
+}
+
 /** An account's balance in words that fit what it is: money, a bill, or not known yet. */
 function balanceText(account: LocalAccount, balance: number, records: LocalLedgerRecord[]): string {
   const meaning = balanceMeaning(account, balance, records);
@@ -4636,6 +4644,7 @@ function VoiceCapturePage({
         onUndoSave={onUndoSave}
         onFixRecord={onFixRecord}
         onRemoveRecord={onRemoveRecord}
+        balanceOf={balanceReader(accounts, records)}
         onSaveDraft={onSaveDraft}
       />
       <button className="quiet-action statement-entry" type="button" onClick={() => setWithStatement(true)}>{t("statement.heading")}</button>
@@ -5304,6 +5313,7 @@ function CapturePage({
           onUndoSave,
           onFixRecord,
           onRemoveRecord,
+          balanceOf: balanceReader(accounts, records),
           onSaveDraft,
           onApplyToForm: (suggestion) => {
             const form = buildPrefillForm(suggestion.input, accounts, aiCategories, localToday());

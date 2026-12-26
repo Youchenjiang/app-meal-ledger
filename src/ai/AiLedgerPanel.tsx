@@ -1,7 +1,7 @@
-import { askedRecords, findMeant, findMeantRecord, readCommand, type Command, type Fix } from "./command";
+import { askedRecords, findMeant, findMeantRecord, lastRecordOf, readCommand, type Command, type Fix } from "./command";
 import { formatAccountBalance } from "../manualLedger/balances";
 import { flowTotals } from "../manualLedger/ledgerGroups";
-import { readBudget } from "../overview/budget";
+import { budgetFrom, readBudget, writeBudget } from "../overview/budget";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, ImagePlus, Mic, Square, X } from "lucide-react";
 import { t } from "../i18n";
@@ -68,6 +68,8 @@ export type AiLedgerPanelProps = Readonly<{
   // it, once the user pressed the button that says so. Returns why it cannot.
   onFixRecord?: (id: string, to: Fix) => string | null;
   onRemoveRecord?: (id: string) => void;
+  // What an account holds, or still owes, as the overview writes it.
+  balanceOf?: (account: string) => string;
   // Prefills the ledger form with the fields the AI could identify so the
   // user can complete the remaining ones (account, category, …) manually.
   // Optional: the 新增 voice page has no manual form, so the button hides.
@@ -122,7 +124,7 @@ export function AiLedgerPanel(props: AiLedgerPanelProps) {
 type Notice = { tone: "error" | "info" | "saved"; text: string; undo?: readonly AiDraftSuggestion[]; action?: { label: string; run: () => void }; withBudget?: boolean };
 
 // Mode A: say or type a whole sentence, check the entries, save them together.
-function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, history, records = [], usual = [], onResolveNewEntities, onSaveRecord, onSaveDraft, onUndoSave, onFixRecord, onRemoveRecord, onApplyToForm, onOpenLedger }: AiLedgerPanelProps & Readonly<{ entityPolicy: AiEntityPolicy }>) {
+function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, history, records = [], usual = [], onResolveNewEntities, onSaveRecord, onSaveDraft, onUndoSave, onFixRecord, onRemoveRecord, balanceOf, onApplyToForm, onOpenLedger }: AiLedgerPanelProps & Readonly<{ entityPolicy: AiEntityPolicy }>) {
   const { t } = useI18n();
   const suggestionFrom = (input: AiSuggestionInput, id?: string) =>
     parseDraftSuggestion(input, accounts, categories, localToday(), entityPolicy, id);
@@ -214,6 +216,24 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
       setNotice({ tone: "info", text: readBudget() ? "" : t("command.noBudget"), withBudget: true });
       return;
     }
+    if (command.kind === "set-budget") {
+      const budget = budgetFrom(command.amount, readBudget()?.currency ?? "TWD");
+      if (!budget) return;
+      const next = formatAmountString(budget.amount, budget.currency);
+      const run = () => setNotice(writeBudget(budget) ? { tone: "info", text: t("command.budgetSet", { next }), withBudget: true } : { tone: "error", text: t("budget.notKept") });
+      setNotice({ tone: "info", text: t("command.budgetAsk", { next }), action: { label: t("command.budgetDo", { next }), run } });
+      return;
+    }
+    if (command.kind === "balance") {
+      setNotice({ tone: "info", text: t("command.balance", { name: command.account, amount: balanceOf?.(command.account) ?? t("balance.unknown") }) });
+      return;
+    }
+    if (command.kind === "last") {
+      const { topic } = command;
+      const record = lastRecordOf(records, topic, localToday());
+      setNotice({ tone: "info", text: record ? t("command.last", { topic, day: friendlyDate(record.localDate, localToday()), amount: formatAmountString(record.amount, record.currency) }) : t("command.never", { topic }) });
+      return;
+    }
     if (command.kind === "save") {
       if (ready.length > 0) saving.start(ready.map(({ id }) => id));
       else setNotice({ tone: "error", text: t(suggestions.length > 0 ? "command.notReady" : "command.nothingToSave") });
@@ -229,8 +249,8 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
       setNotice({ tone: "info", text: t(total ? (command.income ? "command.income" : "command.spent") : none, said), withBudget: !topic && !command.income });
       return;
     }
-    const meant = suggestions[findMeant(suggestions.map(({ input }) => input), command.name)];
-    const record = meant ? null : findMeantRecord(records, command.name);
+    const meant = suggestions[findMeant(suggestions.map(({ input }) => input), command.name, localToday())];
+    const record = meant ? null : findMeantRecord(records, command.name, localToday());
     if (record) changeRecord(record, command);
     else if (!meant) setNotice({ tone: "error", text: command.name ? t("command.notFound", { name: command.name }) : t("command.nothing") });
     else if (command.kind === "fix") change(meant.id, "amount" in command.to ? { ...command.to, transferAmount: "" } : command.to);

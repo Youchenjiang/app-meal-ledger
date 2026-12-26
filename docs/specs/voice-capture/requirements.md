@@ -206,6 +206,9 @@ the device, before the model is asked, and none of them becomes an entry.
 - 「這個月花了多少」, 「上禮拜咖啡花了多少」 and 「這個月還剩多少」 are answered from
   the records on the device: spending or income of a day, week, month or year,
   of everything, a category or a word.
+- 「台銀還有多少錢」 is answered with that account's balance as the overview shows
+  it, 「上次加油什麼時候」 and 「房租付了沒」 with the latest entry about it.
+- 「每月預算設成兩萬」 sets the budget after the button that says so is pressed.
 - 「存入」 or 「好」 saves what is waiting on the page, as its button does.
 - What is not understood is read as an entry, as before.
 

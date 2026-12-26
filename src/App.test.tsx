@@ -2156,6 +2156,22 @@ describe("ledger days and filters", () => {
     expect(read()).toEqual([expect.objectContaining({ id: "r1", kind: "expense", amount: "8800" })]);
   });
 
+  test("answers what an account holds, when something was last paid, and sets a budget", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-wallet", name: "台新信用卡", currency: "TWD" }]));
+    await seedLedger(user, [seedRecord({ id: "r1", itemName: "加油", amount: "1200", accountName: "台新信用卡" })]);
+    await user.click(screen.getByRole("button", { name: "新增" }));
+    const say = async (sentence: string) => user.type(screen.getByLabelText("記帳內容"), `${sentence}{Enter}`);
+    await say("台新卡要繳多少");
+    expect(await screen.findByText(/「台新信用卡」的餘額：未繳/u)).toHaveTextContent("$1,200");
+    await say("上次加油什麼時候");
+    expect(await screen.findByText(/最近一次記到「加油」是/u)).toHaveTextContent("$1,200");
+    await say("每月預算設成兩萬");
+    expect(window.localStorage.getItem("mealledger.settings.monthly-budget")).toBeNull();
+    await user.click(await screen.findByRole("button", { name: /^設成/u }));
+    expect(JSON.parse(window.localStorage.getItem("mealledger.settings.monthly-budget") ?? "null")).toMatchObject({ amount: "20000" });
+  });
+
   test("starts the form with cash in one tap", async () => {
     const user = userEvent.setup();
     renderWorkspace("/zone");

@@ -19,6 +19,10 @@ export type Command =
   | Readonly<{ kind: "fix"; name: string; to: Fix }>
   | Readonly<{ kind: "remove"; name: string }>
   | Readonly<{ kind: "budget" }>
+  | Readonly<{ kind: "set-budget"; amount: string }>
+  // 台銀還有多少錢, and when something was last paid for.
+  | Readonly<{ kind: "balance"; account: string }>
+  | Readonly<{ kind: "last"; topic: string }>
   // 存入 said out loud, for what is waiting on the page.
   | Readonly<{ kind: "save" }>
   | Readonly<{ kind: "ask"; income: boolean; period: string; from: string; to: string; topic: string }>;
@@ -50,6 +54,14 @@ const SAVE = /^(?:(?:全部|都|通通)?(?:存入|存起來|存檔|確認)|好|�
 
 const HOW_MUCH = /多少(?:錢|塊|元)?$/u;
 const MONEY_LEFT = /^(?:這個?月|本月)?的?(?:預算)?我?(?:還|只)(?:剩下?|能花|可以花|能用|可以用|有)多少(?:錢|預算)?(?:可以花|能花|可以用)?$|^預算(?:還|只)?剩下?多少(?:錢)?$/u;
+const SET_BUDGET = new RegExp(String.raw`^(?:把|將)?我?(?:的|每個?月的?|這個?月的?|月)?預算(?:改成|改為|改|設定?成|設定?為|設定?|調成|是)?\s*${NUMBER}$`, "iu");
+const BALANCE = /^(?:我的?)?(?:現在|目前)?(.{1,14}?)(?:裡面?)?(?:現在|目前)?(?:(?:還|只)?(?:剩下?|有|要繳|要付)多少(?:錢)?|的?餘額(?:是)?(?:多少)?)$/u;
+const WHEN_OR_PRICE = "(?:是)?(?:什麼時候|何時|哪一?天|幾號|(?:花|付|繳)?了?多少(?:錢)?)";
+const LAST_TIME = [
+  new RegExp(`^我?(?:上一?次|上回|最近一次)(.{1,12}?)${WHEN_OR_PRICE}$`, "u"),
+  new RegExp(`^(.{1,12}?)(?:上一?次|上回|最近一次)${WHEN_OR_PRICE}$`, "u"),
+  /^我?(.{1,10}?)(?:已經)?[付繳](?:過|了)?(?:了?沒有?|嗎)$/u,
+];
 const MONEY_IN = /賺|收入|進帳/u;
 const ABOUT_SPENDING = /花|用掉|支出|吃了?|喝了?/u;
 
@@ -79,7 +91,10 @@ function findPeriod(text: string, today: string): Period | null {
     [/今年/u, () => [`${year}-01-01`, `${year}-12-31`]],
     [/去年/u, () => [`${year - 1}-01-01`, `${year - 1}-12-31`]],
     // 11 月 is the last one that has begun.
-    [/(1[0-2]|[1-9])\s*月份?/u, (match) => wholeMonth(`${Number(match[1]) > Number(month.slice(5)) ? year - 1 : year}-${pad(Number(match[1]))}`)],
+    [/(1[0-2]|[1-9]|十[一二]?|[一二三四五六七八九])\s*月份?/u, (match) => {
+      const said = Number(numberOf(match[1]));
+      return wholeMonth(`${said > Number(month.slice(5)) ? year - 1 : year}-${pad(said)}`);
+    }],
   ];
   for (const [pattern, range] of ranges) {
     const match = pattern.exec(text);
@@ -95,16 +110,22 @@ function numberOf(said: string): string {
   return value && value > 0 ? String(value) : "";
 }
 
+/** 台新 is the card when the user has nothing else at that bank. */
+function accountOrCard(said: string, accounts: Known["accounts"]): { name: string } | null {
+  return accountNamed(said, accounts) ?? accountNamed(`${said}卡`, accounts);
+}
+
 /** 昨天, 晚餐 or 台新 as the day, the category or the account of an entry. */
 function fixTo(value: string, today: string, { accounts, categories }: Known): Fix | null {
   const found = findDate(value, today);
   if (found?.matched === value) return { date: found.date };
   const category = categories.find((name) => name === value || `${name}類` === value);
   if (category) return { category };
-  const own = accountNamed(value.replace(/^(?:用|刷|從)/u, "").replace(/(?:付|刷)$/u, ""), accounts);
+  const payer = value.replace(/^(?:用|刷|從)/u, "").replace(/(?:付|刷)$/u, "");
+  const own = (/^刷|刷$/u.test(value) ? accountNamed(`${payer}卡`, accounts) : null) ?? accountOrCard(payer, accounts);
   if (own) return { account: own.name };
   const [mention] = accountMentions(value, accounts, false);
-  if (mention && value.replace(/^(?:用|刷|從)/u, "").replace(/(?:付|刷)$/u, "").length <= mention.length + 1) return { account: mention.name };
+  if (mention && payer.length <= mention.length + 1) return { account: mention.name };
   const cards = accounts.filter(({ name }) => name.includes("信用卡"));
   return /^(?:刷卡|信用卡)$/u.test(value) && cards.length === 1 ? { account: cards[0].name } : null;
 }
@@ -125,11 +146,23 @@ function question(said: string, today: string): Command | null {
 
 /** What a sentence asks the ledger to do, or null when it tells of money. */
 export function readCommand(sentence: string, today: string, known: Known): Command | null {
-  const said = sentence.normalize("NFKC").trim()
+  const whole = sentence.normalize("NFKC").trim()
     .replace(/^(?:幫我|請|麻煩|欸|那個)+/u, "")
     .replace(/[\s。.!?~]+$/u, "")
+    // 是晚餐不是午餐 says what it is first.
+    .replace(/(?<=是[^,，是]{1,10})[,，\s]*而?不是[^,，]+$/u, "");
+  const said = whole
     .replace(/(?<=.)(?:了|喔|啦|吧|呢|嗎|好了)+$/u, "");
   if (SAVE.test(said)) return { kind: "save" };
+  const budget = numberOf(SET_BUDGET.exec(said)?.[1] ?? "");
+  if (budget) return { kind: "set-budget", amount: budget };
+  const holder = BALANCE.exec(said)?.[1];
+  const account = holder ? accountOrCard(holder, known.accounts) : null;
+  if (account) return { kind: "balance", account: account.name };
+  for (const pattern of LAST_TIME) {
+    const topic = pattern.exec(whole)?.[1].replace(/^(?:買|繳|付|去)(?=.)|的$/gu, "").trim();
+    if (topic) return { kind: "last", topic };
+  }
   const last = FIX_LAST.exec(said) ?? FIX_SAID.exec(said);
   const named = last ? null : FIX_NAMED.exec(said);
   const amount = numberOf(last?.[1] ?? named?.[2] ?? "");
@@ -150,16 +183,20 @@ export function readCommand(sentence: string, today: string, known: Known): Comm
   return asked?.kind === "ask" ? { ...asked, topic: accountNamed(asked.topic, known.accounts)?.name ?? asked.topic } : asked;
 }
 
-type Named = Readonly<{ itemName?: unknown; counterparty?: unknown; category?: unknown }>;
+type Named = Readonly<{ itemName?: unknown; counterparty?: unknown; category?: unknown; date?: unknown; localDate?: unknown }>;
 
 /** The position of the entry that is meant, the latest one first; -1 when there is none. */
-export function findMeant(entries: readonly Named[], name: string): number {
+export function findMeant(entries: readonly Named[], name: string, today: string): number {
   if (!name) return entries.length - 1;
-  const wanted = name.toLocaleLowerCase();
+  // 昨天的午餐 is not the lunch of today.
+  const day = findDate(name, today);
+  const onDay = (entry: Named) => !day || (entry.localDate ?? entry.date) === day.date;
+  const wanted = (day ? `${name.slice(0, day.start)}${name.slice(day.end)}`.replace(/^的|的$|那筆$/gu, "") : name).trim().toLocaleLowerCase();
   const calls = (value: unknown) => typeof value === "string" && value !== "" && (value.toLocaleLowerCase().includes(wanted) || wanted.includes(value.toLocaleLowerCase()));
   for (const fields of [["itemName", "counterparty"], ["category"]] as const) {
     for (let index = entries.length - 1; index >= 0; index -= 1) {
-      if (fields.some((field) => calls(entries[index][field]))) return index;
+      if (!onDay(entries[index])) continue;
+      if (!wanted || fields.some((field) => calls(entries[index][field]))) return index;
     }
   }
   return -1;
@@ -168,11 +205,11 @@ export function findMeant(entries: readonly Named[], name: string): number {
 const CHANGEABLE: ReadonlyArray<LocalLedgerRecord["kind"]> = ["expense", "income", "refund"];
 
 /** The record in the ledger that is meant, by when it was written down. */
-export function findMeantRecord(records: readonly LocalLedgerRecord[], name: string): LocalLedgerRecord | null {
+export function findMeantRecord(records: readonly LocalLedgerRecord[], name: string, today: string): LocalLedgerRecord | null {
   const written = records
     .filter((record) => record.recordState !== "voided" && !record.linkedRecordId && CHANGEABLE.includes(record.kind))
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
-  return written[findMeant(written, name)] ?? null;
+  return written[findMeant(written, name, today)] ?? null;
 }
 
 const MEALS = new Set(["早餐", "早午餐", "午餐", "晚餐", "宵夜", "點心", "飲食"]);
@@ -189,4 +226,12 @@ export function askedRecords(records: readonly LocalLedgerRecord[], ask: Extract
   if (topic === "喝") return within.filter(({ category }) => category === "飲料");
   const inCategory = within.filter(({ category }) => category === topic);
   return inCategory.length > 0 ? inCategory : searchRecords(within, topic, today);
+}
+
+/** The latest entry about something, by its day. */
+export function lastRecordOf(records: readonly LocalLedgerRecord[], topic: string, today: string): LocalLedgerRecord | null {
+  const counted = records.filter((record) => record.recordState !== "voided" && record.kind !== "adjustment" && record.kind !== "fund-addition" && ledgerDateKey(record) <= today);
+  const named = searchRecords(counted, topic, today);
+  const found = named.length > 0 ? named : counted.filter(({ category }) => category === topic);
+  return [...found].sort((left, right) => ledgerDateKey(left).localeCompare(ledgerDateKey(right)) || left.createdAt.localeCompare(right.createdAt)).pop() ?? null;
 }

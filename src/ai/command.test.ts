@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { LocalLedgerRecord } from "../manualLedger/records";
-import { askedRecords, findMeantRecord, readCommand } from "./command";
+import { askedRecords, findMeantRecord, lastRecordOf, readCommand } from "./command";
 
 // 2026-12-26 is a Saturday.
 const today = "2026-12-26";
@@ -67,9 +67,9 @@ test("finds the entry that is meant by when it was written down", () => {
     record("晚餐", "300", "2026-12-20", { createdAt: "2026-12-26T09:00:00.000Z" }),
     record("茶", "30", "2026-12-26", { createdAt: "2026-12-26T10:00:00.000Z", recordState: "voided" }),
   ];
-  expect(findMeantRecord(records, "")?.itemName).toBe("晚餐");
-  expect(findMeantRecord(records, "咖啡")?.itemName).toBe("咖啡");
-  expect(findMeantRecord(records, "機票")).toBeNull();
+  expect(findMeantRecord(records, "", today)?.itemName).toBe("晚餐");
+  expect(findMeantRecord(records, "咖啡", today)?.itemName).toBe("咖啡");
+  expect(findMeantRecord(records, "機票", today)).toBeNull();
 });
 
 test("answers about a category, a word, or meals", () => {
@@ -88,4 +88,35 @@ test("answers about a category, a word, or meals", () => {
   expect(asked("這個月吃飯花多少")).toEqual(["180"]);
   expect(asked("全聯花了多少")).toEqual(["50"]);
   expect(asked("去年花了多少")).toEqual([]);
+});
+
+test("does not take the lunch of today for the one of yesterday", () => {
+  const records = [record("午餐", "90", "2026-12-25"), record("午餐", "120", "2026-12-26")];
+  expect(findMeantRecord(records, "昨天的午餐", today)?.amount).toBe("90");
+  expect(findMeantRecord(records, "昨天那筆", today)?.amount).toBe("90");
+  expect(findMeantRecord(records, "午餐", today)?.amount).toBe("120");
+  expect(findMeantRecord(records, "前天的午餐", today)).toBeNull();
+});
+
+test("reads questions about an account, a last time, and a new budget", () => {
+  const known = { accounts: [{ name: "現金" }, { name: "臺灣銀行" }, { name: "台新信用卡" }], categories: ["午餐", "晚餐"] };
+  const ask = (sentence: string) => readCommand(sentence, today, known);
+  for (const sentence of ["台銀還有多少錢", "台灣銀行餘額", "我的台銀現在剩多少"]) expect(ask(sentence)).toEqual({ kind: "balance", account: "臺灣銀行" });
+  expect(ask("台新卡要繳多少")).toEqual({ kind: "balance", account: "台新信用卡" });
+  expect(ask("還有多少錢")).toEqual({ kind: "budget" });
+  expect(ask("上次加油什麼時候")).toEqual({ kind: "last", topic: "加油" });
+  expect(ask("上次買衛生紙多少錢？")).toEqual({ kind: "last", topic: "衛生紙" });
+  expect(ask("房租付了沒")).toEqual({ kind: "last", topic: "房租" });
+  expect(ask("電費繳了嗎")).toEqual({ kind: "last", topic: "電費" });
+  expect(ask("每月預算設成兩萬")).toEqual({ kind: "set-budget", amount: "20000" });
+  expect(ask("剛剛那筆是晚餐不是午餐")).toEqual({ kind: "fix", name: "", to: { category: "晚餐" } });
+  expect(ask("剛剛那筆是刷台新")).toEqual({ kind: "fix", name: "", to: { account: "台新信用卡" } });
+  expect(ask("十一月花了多少")).toMatchObject({ kind: "ask", from: "2026-11-01", topic: "" });
+  for (const entry of ["房租付了12000", "上次的午餐120", "電費繳了800"]) expect(ask(entry)).toBeNull();
+});
+
+test("finds the last time something was paid for", () => {
+  const records = [record("加油", "1200", "2026-12-20"), record("加油", "900", "2026-11-02"), record("房租", "12000", "2027-01-05")];
+  expect(lastRecordOf(records, "加油", today)?.amount).toBe("1200");
+  expect(lastRecordOf(records, "房租", today)).toBeNull();
 });
