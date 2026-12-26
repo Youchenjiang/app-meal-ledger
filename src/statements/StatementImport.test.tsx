@@ -46,7 +46,7 @@ describe("StatementImport", () => {
     await user.click(screen.getByRole("button", { name: "打開" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("密碼不對");
     expect(box).toHaveValue("");
-    await user.type(box, "SECRET99");
+    await user.type(box, "secret99");
     await user.click(screen.getByRole("button", { name: "打開" }));
 
     const purchases = await screen.findByRole("list", { name: "帳單裡的消費" });
@@ -56,8 +56,8 @@ describe("StatementImport", () => {
     // Recorded already, and a transfer: both listed, neither ticked.
     expect(screen.getByRole("checkbox", { name: /街角咖啡/u, hidden: true })).not.toBeChecked();
     expect(screen.getByRole("checkbox", { name: /房東/u, hidden: true })).not.toBeChecked();
-    expect(document.body.innerHTML).not.toContain("SECRET99");
-    expect(JSON.stringify(Object.entries(window.localStorage))).not.toContain("SECRET99");
+    expect(document.body.innerHTML).not.toMatch(/secret99/iu);
+    expect(JSON.stringify(Object.entries(window.localStorage))).not.toMatch(/secret99/iu);
 
     await user.click(screen.getByRole("button", { name: "存入 1 筆 · 支出 $350" }));
     const [entries] = vi.mocked(props.onImport).mock.calls[0];

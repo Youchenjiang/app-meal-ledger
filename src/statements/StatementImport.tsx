@@ -48,7 +48,10 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
     const mine = turn.current += 1;
     setBusy(true);
     setError("");
-    const result = await openStatement(file.bytes, password);
+    let result = await openStatement(file.bytes, password);
+    // Banks use the ID number with a capital letter, and phones start small.
+    const capitals = password?.toUpperCase();
+    if (result.kind === "password" && capitals && capitals !== password) result = await openStatement(file.bytes, capitals);
     // Another file was chosen while this one was being read.
     if (mine !== turn.current) return;
     setBusy(false);

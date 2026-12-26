@@ -1438,12 +1438,12 @@ h2 {
   margin-left: -8px;
 }
 
-.capture-layout > .statement-entry {
-  justify-self: center;
+.statement-entry {
+  align-self: center;
 }
 
-.capture-layout > .statement-back {
-  justify-self: start;
+.statement-back {
+  align-self: flex-start;
 }
 
 .statement-password {
