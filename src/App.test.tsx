@@ -1770,6 +1770,37 @@ describe("ledger days and filters", () => {
     expect(summaryOf("2025 年 7 月")).toBe("支出 TWD 20");
   });
 
+  test("goes from last month's figure on the overview to the entries behind it", async () => {
+    const user = userEvent.setup();
+    const now = new Date();
+    const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 3);
+    const date = `${lastMonth.getFullYear()}-${String(lastMonth.getMonth() + 1).padStart(2, "0")}-03`;
+    window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([
+      { id: "acc-wallet", name: "錢包", currency: "TWD", type: "editable", allowNegativeBalance: true, status: "active", createdAt: date, updatedAt: date },
+    ]));
+    window.localStorage.setItem("mealledger.manual-ledger.records", JSON.stringify([
+      seedRecord({ id: "now", localDate: testLocalDate(), amount: "70" }),
+      seedRecord({ id: "then", localDate: date, amount: "80", itemName: "牙膏" }),
+      seedRecord({ id: "other", localDate: date, amount: "30", category: "交通", itemName: "車票" }),
+    ]));
+    renderWorkspace("/");
+    await openWorkspace(user);
+
+    expect(screen.getByRole("button", { name: "下個月" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "上個月" }));
+    expect(screen.getByRole("button", { name: "上個月" })).toBeDisabled();
+    expect(within(screen.getByRole("region", { name: "花費摘要" })).getByText("TWD 110")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "日用" }));
+    expect(screen.getByRole("heading", { name: "明細" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/找到 1 筆支出 TWD.80/u);
+    expect(screen.getByText("牙膏")).toBeInTheDocument();
+    expect(screen.queryByText("車票")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "清除篩選" }));
+    expect(screen.getByText("車票")).toBeInTheDocument();
+  });
+
   test("moves a record to another day and account from the editor", async () => {
     const user = userEvent.setup();
     window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([

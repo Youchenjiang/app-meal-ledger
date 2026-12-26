@@ -19,10 +19,12 @@ type ListProps = Readonly<{
   // one flat list whose rows carry their own date.
   byDay: boolean;
   onEdit: (id: string) => void;
+  // Off while the page already states the total of a filtered list.
+  showOnlyMonth: boolean;
 }>;
 
 /** The confirmed records, read the way a day is remembered: by date, newest first. */
-export function LedgerRecordList({ records, today, byDay, onEdit }: ListProps) {
+export function LedgerRecordList({ records, today, byDay, onEdit, showOnlyMonth }: ListProps) {
   const { t } = useI18n();
   const [limit, setLimit] = useState(PAGE_SIZE);
   // Totals always cover the whole day or month, never just the rows drawn.
@@ -42,7 +44,7 @@ export function LedgerRecordList({ records, today, byDay, onEdit }: ListProps) {
         const days = groupByDay(month.records).filter((day) => onlyDrawn(day).length > 0);
         return days.length > 0 ? (
           <div className="ledger-month" key={month.key}>
-            {months.length > 1 ? (
+            {months.length > 1 || showOnlyMonth ? (
               <div className="ledger-month-heading">
                 <h2>{friendlyMonth(month.key, today)}</h2>
                 <span><FlowSummary records={month.records} /></span>
@@ -81,7 +83,7 @@ function joinTotals(totals: readonly CurrencyTotal[]): string {
   return totals.map(({ currency, amount }) => formatAccountBalance(amount, currency).replace(" ", "\u00A0")).join(" · ");
 }
 
-function FlowSummary({ records }: Readonly<{ records: readonly LocalLedgerRecord[] }>) {
+export function FlowSummary({ records }: Readonly<{ records: readonly LocalLedgerRecord[] }>) {
   const { t } = useI18n();
   const { spent, income } = flowTotals(records);
   return [

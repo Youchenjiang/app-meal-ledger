@@ -1,12 +1,14 @@
+import { useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useI18n } from "../i18n/react";
-import { friendlyDate } from "../appShell/dates";
+import { friendlyDate, friendlyMonth, shiftMonth } from "../appShell/dates";
 import { formatAccountBalance } from "../manualLedger/balances";
 import { formatAmountString } from "../manualLedger/money";
 import type { LocalLedgerRecord } from "../manualLedger/records";
 import { isMoneyIn, ledgerDateKey } from "../manualLedger/ledgerGroups";
 import { recordTitle } from "../manualLedger/recordDisplay";
 import { categoryHue, CategoryTile } from "../taxonomy/CategoryTile";
-import { summarizeSpending } from "./spending";
+import { summarizeSpending, type SpendingSummary } from "./spending";
 
 const TOP_CATEGORIES = 5;
 const RECENT_ENTRIES = 5;
@@ -17,13 +19,23 @@ export function SpendingOverview({ records, today, currency, onOpenLedger }: Rea
   today: string;
   // Shown with zeros while nothing has been recorded this month.
   currency: string;
-  onOpenLedger: () => void;
+  onOpenLedger: (filter?: { month: string; category: string }) => void;
 }>) {
   const { t } = useI18n();
-  const summaries = summarizeSpending(records, today, t("overview.uncategorized"));
-  const [main, ...others] = summaries.length > 0
-    ? summaries
-    : [{ currency, today: { spent: 0, count: 0 }, month: { spent: 0, income: 0, count: 0 }, categories: [] }];
+  const thisMonth = today.slice(0, 7);
+  const [month, setMonth] = useState(thisMonth);
+  const uncategorized = t("overview.uncategorized");
+  const nothing: SpendingSummary = { currency, today: { spent: 0, count: 0 }, month: { spent: 0, income: 0, count: 0 }, categories: [] };
+  const [now = nothing] = summarizeSpending(records, today, uncategorized);
+  const viewed = summarizeSpending(records, today, uncategorized, month);
+  // The other month leads with the same currency, so the two can be compared.
+  const main = viewed.find((summary) => summary.currency === now.currency) ?? viewed[0] ?? { ...nothing, currency: now.currency };
+  const others = viewed.filter((summary) => summary !== main);
+  const firstMonth = records.reduce((first, record) => {
+    const recorded = ledgerDateKey(record).slice(0, 7);
+    return record.recordState !== "voided" && recorded && recorded < first ? recorded : first;
+  }, thisMonth);
+  const monthName = month === thisMonth ? t("overview.thisMonth") : friendlyMonth(month, today);
   const recent = records
     .filter((record) => record.recordState !== "voided")
     .sort((a, b) => ledgerDateKey(b).localeCompare(ledgerDateKey(a)) || b.createdAt.localeCompare(a.createdAt))
@@ -35,27 +47,32 @@ export function SpendingOverview({ records, today, currency, onOpenLedger }: Rea
     <div className="spending">
       <section className="spending-hero" aria-label={t("overview.spendingAria")}>
         <p className="spending-label">{t("overview.today")}</p>
-        <p className="spending-today">{formatAccountBalance(main.today.spent, main.currency)}</p>
-        <p className="spending-count">{main.today.count > 0 ? t("overview.todayCount", { count: main.today.count }) : t("overview.todayNone")}</p>
+        <p className="spending-today">{formatAccountBalance(now.today.spent, now.currency)}</p>
+        <p className="spending-count">{now.today.count > 0 ? t("overview.todayCount", { count: now.today.count }) : t("overview.todayNone")}</p>
+        <div className="spending-month-picker" role="group" aria-label={t("overview.monthPickerAria")}>
+          <button className="icon-button" type="button" aria-label={t("overview.previousMonth")} disabled={month <= firstMonth} onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft size={18} aria-hidden="true" /></button>
+          <h2 aria-live="polite">{monthName}</h2>
+          <button className="icon-button" type="button" aria-label={t("overview.nextMonth")} disabled={month >= thisMonth} onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight size={18} aria-hidden="true" /></button>
+        </div>
         <div className="spending-month">
           <p><span>{t("overview.monthSpent")}</span><strong>{formatAccountBalance(main.month.spent, main.currency)}</strong></p>
           <p><span>{t("overview.monthIncome")}</span><strong>{formatAccountBalance(main.month.income, main.currency)}</strong></p>
         </div>
         {others.map((summary) => (
           <p className="spending-other" key={summary.currency}>
-            {t("overview.otherCurrency", { today: formatAccountBalance(summary.today.spent, summary.currency), month: formatAccountBalance(summary.month.spent, summary.currency) })}
+            {t("overview.otherCurrency", { currency: summary.currency, month: formatAccountBalance(summary.month.spent, summary.currency) })}
           </p>
         ))}
       </section>
 
       {shown.length > 0 ? (
         <section className="spending-block" aria-labelledby="spending-categories">
-          <h2 id="spending-categories">{t("overview.whereItWent")}</h2>
+          <h2 id="spending-categories">{t("overview.whereItWent", { month: monthName })}</h2>
           <ul className="spending-categories">
             {shown.map(({ category, amount, share }) => (
               <li key={category}>
                 <CategoryTile category={category} />
-                <span className="spending-category-name">{category}</span>
+                <button className="spending-category-name" type="button" onClick={() => onOpenLedger({ month, category: category === uncategorized ? "" : category })}>{category}</button>
                 <span className="spending-category-amount">{formatAccountBalance(amount, main.currency)}</span>
                 <span className="spending-bar" style={{ "--tile-hue": categoryHue(category) } as React.CSSProperties}>
                   <i style={{ width: `${Math.max(share * 100, 1.5)}%` }} />
@@ -76,7 +93,7 @@ export function SpendingOverview({ records, today, currency, onOpenLedger }: Rea
         <section className="spending-block" aria-labelledby="spending-recent">
           <header>
             <h2 id="spending-recent">{t("overview.recent")}</h2>
-            <button className="quiet-action" type="button" onClick={onOpenLedger}>{t("overview.seeAll")}</button>
+            <button className="quiet-action" type="button" onClick={() => onOpenLedger()}>{t("overview.seeAll")}</button>
           </header>
           <ul className="spending-recent">
             {recent.map((record) => (

@@ -46,11 +46,11 @@ import { belowZeroReason, negativeBalanceRejectionReason, readNegativeBalancePol
 import { calculateAccountBalances, formatAccountBalance } from "./manualLedger/balances";
 import { calculateAccountReports, type AccountReport } from "./manualLedger/reports";
 import { ledgerDateKey } from "./manualLedger/ledgerGroups";
-import { LedgerRecordList } from "./manualLedger/LedgerRecordList";
+import { FlowSummary, LedgerRecordList } from "./manualLedger/LedgerRecordList";
 import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecordBundle, updateOfficialRecord, voidOfficialRecord, type EditableRecordFields, type LocalAuditEvent, type LocalLedgerRecord, type UnresolvedExpenseConversion } from "./manualLedger/records";
 import { isOpeningBalance, kindLabel, recordDisplayName, recordTitle } from "./manualLedger/recordDisplay";
 import { SpendingOverview } from "./overview/SpendingOverview";
-import { localToday } from "./appShell/dates";
+import { localToday, friendlyMonth } from "./appShell/dates";
 import { ConfirmActionButton } from "./appShell/ConfirmActionButton";
 import { ImportExportPanel, type ImportEntry } from "./importExport/ImportExportPanel";
 import { toImportedTransactionDraft } from "./importExport/recordDraft";
@@ -1204,6 +1204,11 @@ function AuthenticatedApp() {
     ));
   };
 
+  const openLedger = (filter?: LedgerPreset) => {
+    navigate(navItemFor("ledger"));
+    if (filter) setLedgerFilter(filter);
+  };
+
   const { t } = useI18n();
   const statusItems = useMemo(() => buildStatusItems({
     authState,
@@ -1220,7 +1225,10 @@ function AuthenticatedApp() {
     recordCount,
   }), [authState, cloudDataOwnerMatches, cloudSyncQueue, draftCount, isOnline, persistenceWarning, recordCount, t, uploadQueue, userId]);
 
+  // What 明細 opens filtered to when it is reached from a figure on 概覽.
+  const [ledgerFilter, setLedgerFilter] = useState<LedgerPreset | null>(null);
   const navigate = (item: NavItem) => {
+    setLedgerFilter(null);
     window.history.pushState(null, "", item.path);
     setLocation({ route: item.route, params: {} });
   };
@@ -1319,6 +1327,8 @@ function AuthenticatedApp() {
           themeMode,
           onThemeModeChange: setThemeMode,
           navigate,
+          ledgerFilter,
+          onOpenLedger: openLedger,
           onReopenOnboarding: () => setOnboardingOpen(true),
           onSignIn: signIn,
           onSignUp: signUp,
@@ -1513,6 +1523,8 @@ function OnboardingActions({ onComplete }: Readonly<{ onComplete: () => void }>)
 }
 
 type RouteRenderContext = {
+  ledgerFilter: LedgerPreset | null;
+  onOpenLedger: (filter?: LedgerPreset) => void;
   route: AppRoute;
   authState: AuthState;
   userId: string;
@@ -1571,6 +1583,8 @@ type RouteRenderContext = {
 };
 
 function renderRoute({
+  ledgerFilter,
+  onOpenLedger,
   route,
   authState,
   userId,
@@ -1740,10 +1754,11 @@ function renderRoute({
 
   switch (route) {
     case "overview":
-      return <OverviewPage records={records} onOpenLedger={() => navigate(navItemFor("ledger"))} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} accountReports={calculateAccountReports(accounts, records)} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} />;
+      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} accountReports={calculateAccountReports(accounts, records)} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} />;
     case "ledger":
       return (
         <LedgerPage
+          preset={ledgerFilter}
           records={records}
           accounts={accounts}
           categories={[...new Set([...expenseCategories, ...incomeCategories, ...customCategories])]}
@@ -1927,7 +1942,7 @@ function renderRoute({
 
 function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, accountReports, syncIssues, onRetrySyncItem }: Readonly<{
   records: LocalLedgerRecord[];
-  onOpenLedger: () => void;
+  onOpenLedger: (filter?: LedgerPreset) => void;
   onCreateAccount: () => void;
   onCreateRecord: () => void;
   accountReports: AccountReport[];
@@ -2036,7 +2051,10 @@ type LedgerFilterSort =
   | "category-asc"
   | "category-desc";
 
+export type LedgerPreset = { month: string; category: string };
+
 type LedgerFilters = {
+  month: string | null;
   query: string;
   accountName: string | null;
   category: string | null;
@@ -2045,6 +2063,7 @@ type LedgerFilters = {
 };
 
 const defaultLedgerFilters: LedgerFilters = {
+  month: null,
   query: "",
   accountName: null,
   category: null,
@@ -2200,12 +2219,14 @@ function LedgerFilterDropdown({
 }
 
 function LedgerFilterBar({
+  monthOptions,
   accountOptions,
   categoryOptions,
   merchantOptions,
   filters,
   onChange,
 }: Readonly<{
+  monthOptions: LedgerFilterDropdownItem[];
   accountOptions: LedgerFilterDropdownItem[];
   categoryOptions: LedgerFilterDropdownItem[];
   merchantOptions: LedgerFilterDropdownItem[];
@@ -2214,7 +2235,7 @@ function LedgerFilterBar({
 }>) {
   const { t } = useI18n();
   const hasActiveFilters = Boolean(
-    filters.query.trim() || filters.accountName || filters.category || filters.merchant,
+    filters.query.trim() || filters.month || filters.accountName || filters.category || filters.merchant,
   );
   const selectedSort = ledgerSortOptions.find((option) => option.sort === filters.sort) ?? ledgerSortOptions[0];
   return (
@@ -2238,6 +2259,15 @@ function LedgerFilterBar({
         ) : null}
       </div>
       <div className="ledger-filter-row">
+        <LedgerFilterDropdown
+          label={t("ledger.filterMonth")}
+          ariaLabel={t("ledger.filterMonth")}
+          value={monthOptions.find((option) => option.id === filters.month)?.name ?? null}
+          items={monthOptions}
+          selectedId={filters.month ?? undefined}
+          searchable={false}
+          onChange={(month) => onChange({ ...filters, month })}
+        />
         <LedgerFilterDropdown
           label={t("ledger.filterAccount")}
           ariaLabel={t("ledger.filterAccount")}
@@ -2288,7 +2318,9 @@ function LedgerPage({
   onConvertUnresolved,
   onDeleteRecord,
   deleteAction,
+  preset,
 }: Readonly<{
+  preset: LedgerPreset | null;
   records: LocalLedgerRecord[];
   accounts: LocalAccount[];
   categories: readonly string[];
@@ -2326,6 +2358,7 @@ function LedgerPage({
         onDiscardDraft={onDiscardDraft}
         onBeginEditRecord={setEditingRecordId}
         onReportDraftMessage={setDraftMessage}
+        preset={preset}
       />
       {editingRecord ? (
         <EditorDialog
@@ -2402,7 +2435,9 @@ function LedgerRecordsView({
   onDiscardDraft,
   onBeginEditRecord,
   onReportDraftMessage,
+  preset,
 }: Readonly<{
+  preset: LedgerPreset | null;
   records: LocalLedgerRecord[];
   drafts: TransactionDraft[];
   draftCount: number;
@@ -2415,7 +2450,7 @@ function LedgerRecordsView({
   onReportDraftMessage: (message: string) => void;
 }>) {
   const { t } = useI18n();
-  const [filters, setFilters] = useState<LedgerFilters>(defaultLedgerFilters);
+  const [filters, setFilters] = useState<LedgerFilters>(() => ({ ...defaultLedgerFilters, month: preset?.month ?? null, category: preset?.category || null }));
   const ledgerEntries = records.filter((record) => !isOpeningBalance(record));
 
   const buildOptions = useCallback((pick: (record: LocalLedgerRecord) => string | null) => {
@@ -2430,6 +2465,12 @@ function LedgerRecordsView({
       .map(([name, count]) => ({ id: name, name, count }));
   }, [ledgerEntries]);
 
+  const monthOptions = useMemo(
+    () => buildOptions((record) => ledgerDateKey(record).slice(0, 7) || null)
+      .sort((a, b) => b.id.localeCompare(a.id))
+      .map((option) => ({ ...option, name: friendlyMonth(option.id, localToday()) })),
+    [buildOptions],
+  );
   const accountOptions = useMemo(() => buildOptions((record) => record.accountName || null), [buildOptions]);
   const categoryOptions = useMemo(
     () => buildOptions((record) => record.category.trim() || null),
@@ -2442,6 +2483,7 @@ function LedgerRecordsView({
 
   const visibleRecords = useMemo(() => {
     let list = ledgerEntries;
+    if (filters.month) list = list.filter((record) => ledgerDateKey(record).startsWith(filters.month ?? ""));
     if (filters.accountName) list = list.filter((record) => record.accountName === filters.accountName);
     if (filters.category) list = list.filter((record) => record.category === filters.category);
     if (filters.merchant) list = list.filter((record) => record.counterparty === filters.merchant);
@@ -2452,29 +2494,10 @@ function LedgerRecordsView({
     }
     return [...list].sort((a, b) => compareLedgerRecords(a, b, filters.sort));
   }, [filters, ledgerEntries]);
+  const isFiltered = Boolean(filters.query.trim() || filters.month || filters.accountName || filters.category || filters.merchant);
 
   return (
     <>
-      {ledgerEntries.length > 0 ? (
-        <section className="ledger-history" aria-label={t("draft.confirmedListAria")}>
-          <LedgerFilterBar
-            accountOptions={accountOptions}
-            categoryOptions={categoryOptions}
-            merchantOptions={merchantOptions}
-            filters={filters}
-            onChange={setFilters}
-          />
-          {visibleRecords.length === 0 ? (
-            <p className="table-empty">{t("ledger.filterEmpty")}</p>
-          ) : null}
-          <LedgerRecordList
-            records={visibleRecords}
-            today={localToday()}
-            byDay={filters.sort === "date-desc" || filters.sort === "date-asc"}
-            onEdit={onBeginEditRecord}
-          />
-        </section>
-      ) : null}
       {draftCount > 0 ? (
         <section className="draft-list" aria-label={t("draft.pendingListAria")}>
           <div className="draft-list-heading">
@@ -2497,6 +2520,31 @@ function LedgerRecordsView({
         </section>
       ) : null}
       {draftMessage ? <p className="inline-message" aria-live="polite">{draftMessage}</p> : null}
+      {ledgerEntries.length > 0 ? (
+        <section className="ledger-history" aria-label={t("draft.confirmedListAria")}>
+          <LedgerFilterBar
+            monthOptions={monthOptions}
+            accountOptions={accountOptions}
+            categoryOptions={categoryOptions}
+            merchantOptions={merchantOptions}
+            filters={filters}
+            onChange={setFilters}
+          />
+          {visibleRecords.length === 0 ? (
+            <p className="table-empty">{t("ledger.filterEmpty")}</p>
+          ) : null}
+          {isFiltered && visibleRecords.length > 0 ? (
+            <p className="ledger-result" role="status"><strong>{t("ledger.filterResult", { count: visibleRecords.length })}</strong><span><FlowSummary records={visibleRecords} /></span></p>
+          ) : null}
+          <LedgerRecordList
+            records={visibleRecords}
+            today={localToday()}
+            byDay={filters.sort === "date-desc" || filters.sort === "date-asc"}
+            onEdit={onBeginEditRecord}
+            showOnlyMonth={!isFiltered}
+          />
+        </section>
+      ) : null}
       {ledgerEntries.length === 0 ? <section className="workspace-empty"><ReceiptText size={32} aria-hidden="true" /><p>{t("draft.emptyConfirmed")}</p><button className="primary-action" type="button" onClick={() => navigate(navItemFor("capture"))}><Plus size={18} aria-hidden="true" />{t("ledger.startRecord")}</button></section> : null}
     </>
   );

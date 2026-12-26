@@ -19,6 +19,13 @@ describe("summarizeSpending", () => {
     expect(summary.month).toEqual({ spent: 260, income: 0, count: 2 });
   });
 
+  test("looks back at another month while today stays today", () => {
+    const records = [{ amount: "180" }, { amount: "999", localDate: "2026-11-30" }].map(record);
+    const [summary] = summarizeSpending(records, today, "未分類", "2026-11");
+    expect(summary.month).toEqual({ spent: 999, income: 0, count: 1 });
+    expect(summary.today.count).toBe(0);
+  });
+
   test("refunds lower spending; voided entries and transfers do not count", () => {
     const [summary] = summarize({ amount: "300" }, { kind: "refund", amount: "100" }, { recordState: "voided" }, { kind: "transfer", amount: "5000" }, { kind: "fund-addition", amount: "5000" });
     expect(summary.month).toEqual({ spent: 200, income: 0, count: 2 });

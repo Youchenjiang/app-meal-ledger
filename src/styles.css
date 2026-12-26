@@ -864,7 +864,7 @@ a {
   display: grid;
   align-content: start;
   gap: 20px;
-  width: min(100%, 1184px);
+  width: min(100%, 824px);
   margin: 0 auto;
   /* The bottom bar is fixed at every width, and the raised 新增 circle breaks
      its top edge, so the clearance covers the bar plus that overhang. */
@@ -1541,12 +1541,9 @@ h2 {
   max-width: 460px;
 }
 
-.overview-page {
-  max-width: 1080px;
-}
-
-.ledger-page {
-  max-width: 1120px;
+/* Lists and forms read best narrow; only 概覽 has two columns to fill. */
+.workspace:has(.overview-page) {
+  width: min(100%, 1144px);
 }
 
 .settings-section {
@@ -1761,13 +1758,37 @@ h2 {
   overflow-wrap: anywhere;
 }
 
+.spending-month-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.spending-month-picker h2 {
+  min-width: 5em;
+  margin: 0;
+  font-size: 17px;
+  text-align: center;
+}
+
+.spending-month-picker .icon-button {
+  min-width: 44px;
+  min-height: 44px;
+  background: transparent;
+}
+
+.spending-month-picker .icon-button:disabled {
+  opacity: 0.3;
+}
+
 .spending-month {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border-soft);
+  margin-top: 8px;
 }
 
 .spending-month p {
@@ -1839,6 +1860,37 @@ h2 {
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The whole row opens the entries behind the figure. */
+.spending-categories li {
+  position: relative;
+}
+
+button.spending-category-name {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.spending-category-name::after {
+  position: absolute;
+  inset: -6px 0;
+  border-radius: 8px;
+  content: "";
+}
+
+button.spending-category-name:focus-visible {
+  outline: none;
+}
+
+button.spending-category-name:focus-visible::after {
+  outline: 2px solid var(--brand-focus);
 }
 
 .spending-category-amount,
@@ -2914,6 +2966,15 @@ h2 {
 .ledger-month {
   display: grid;
   gap: 12px;
+}
+
+.ledger-result {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .ledger-month-heading {

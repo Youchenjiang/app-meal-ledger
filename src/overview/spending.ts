@@ -20,13 +20,12 @@ function dateOf(record: LocalLedgerRecord): string {
 }
 
 /**
- * What went out today and this month, per currency, with the busiest currency
+ * What went out today and in one month (the current one unless told otherwise), per currency, with the busiest currency
  * first. It follows the account report: refunds lower spending, transfers and
  * opening balances are neither spending nor income, and voided entries do not
  * count. Currencies are never added together.
  */
-export function summarizeSpending(records: readonly LocalLedgerRecord[], today: string, uncategorized: string): SpendingSummary[] {
-  const month = today.slice(0, 7);
+export function summarizeSpending(records: readonly LocalLedgerRecord[], today: string, uncategorized: string, month = today.slice(0, 7)): SpendingSummary[] {
   type Totals = { todaySpent: bigint; todayCount: number; spent: bigint; income: bigint; count: number; categories: Map<string, bigint> };
   const byCurrency = new Map<string, Totals>();
 

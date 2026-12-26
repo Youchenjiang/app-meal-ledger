@@ -37,3 +37,9 @@ export function friendlyMonth(month: string, today: string): string {
   const name = t(`date.month.${Number(number)}`);
   return year === today.slice(0, 4) ? name : t("date.monthOfYear", { year, month: name });
 }
+
+/** Moves a YYYY-MM by whole months. */
+export function shiftMonth(month: string, months: number): string {
+  const [year, number] = month.split("-").map(Number);
+  return localToday(new Date(year, number - 1 + months, 1)).slice(0, 7);
+}
