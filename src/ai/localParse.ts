@@ -330,7 +330,7 @@ const MEAL_TIME_WORDS: ReadonlyArray<[RegExp, MealSlot]> = [
   [/中午/u, "午餐"],
   [/傍晚|晚上|今晚|昨晚|昨夜|半夜|凌晨/u, "晚餐"],
 ];
-const TIME_WORDS = /(?:[一二兩三四五六七八九十]{1,3}|\d{1,2})點(?:半|多|(?:[一二三四五十]{1,3}|\d{1,2})分?)?(?!心|數|餐)|早上|上午|今早|早晨|中午|下午|傍晚|晚上|今晚|昨晚|半夜|凌晨|剛剛|剛才/gu;
+const TIME_WORDS = /(?:[一二兩三四五六七八九十]{1,3}|\d{1,2})點(?:半|多|(?:[一二三四五十]{1,3}|\d{1,2})分?)?(?!心|數|餐)|早上|上午|今早|早晨|中午|下午(?!茶)|傍晚|晚上|今晚|昨晚|半夜|凌晨|剛剛|剛才/gu;
 
 export const KNOWN_SHOPS = [
   "全聯福利中心", "全聯", "7-ELEVEN", "7-11", "711", "小七", "全家", "萊爾富", "OK超商", "家樂福", "好市多", "Costco", "大潤發", "美廉社",
@@ -340,8 +340,8 @@ export const KNOWN_SHOPS = [
   "Uber Eats", "foodpanda", "中油", "台塑", "台灣高鐵",
 ];
 
-const FOOD_WORDS = /麥當勞|肯德基|摩斯|漢堡王|必勝客|達美樂|薩莉亞|鼎泰豐|八方雲集|四海遊龍|三商巧福|爭鮮|藏壽司|一蘭|一風堂|uber\s*eats|foodpanda|麵|飯|餐|鍋|粥|餃|包子|饅頭|便當|壽司|漢堡|薯條|炸雞|雞排|牛排|披薩|pizza|三明治|吐司|蛋餅|燒餅|油條|豆漿|沙拉|滷味|小吃|湯|關東煮|飯糰|熱狗|義大利|咖哩|拉麵|火鍋|燒烤|食|breakfast|lunch|dinner|noodle|rice/iu;
-const DRINK_WORDS = /星巴克|路易莎|cama|五十嵐|清心|可不可|85度c|咖啡|拿鐵|美式|奶茶|紅茶|綠茶|青茶|烏龍|飲料|珍奶|果汁|可樂|啤酒|手搖|茶|coffee|latte|tea/iu;
+const FOOD_WORDS = /麥當勞|肯德基|摩斯|漢堡王|必勝客|達美樂|薩莉亞|鼎泰豐|八方雲集|四海遊龍|三商巧福|爭鮮|藏壽司|一蘭|一風堂|uber\s*eats|foodpanda|麵|飯|餐|鍋|粥|餃|包子|饅頭|便當|壽司|漢堡|薯條|炸雞|雞排|牛排|披薩|pizza|三明治|吐司|蘿蔔糕|蛋餅|燒餅|油條|豆漿|沙拉|滷味|小吃|湯|關東煮|飯糰|熱狗|義大利|咖哩|拉麵|火鍋|燒烤|食|breakfast|lunch|dinner|noodle|rice/iu;
+const DRINK_WORDS = /星巴克|路易莎|cama|五十嵐|清心|可不可|85度c|咖啡|拿鐵|美式|奶茶|紅茶|綠茶|青茶|烏龍|飲料|珍奶|果汁|牛奶|鮮奶|優酪乳|可樂|啤酒|手搖|茶|coffee|latte|tea/iu;
 const SNACK_WORDS = /點心|蛋糕|麵包|餅乾|甜點|冰淇淋|巧克力|零食|下午茶|豆花|雞蛋糕|snack|cake/iu;
 
 type CategoryRule = { pattern: RegExp; candidates: readonly string[] };
@@ -353,7 +353,7 @@ const EXPENSE_RULES: readonly CategoryRule[] = [
   { pattern: /宵夜|消夜/u, candidates: ["宵夜", "晚餐", "飲食"] },
   { pattern: /晚餐|晚飯|dinner/iu, candidates: ["晚餐", "飲食"] },
   { pattern: /手續費/u, candidates: ["手續費"] },
-  { pattern: /捷運|公車|客運|計程車|小黃|uber(?!\s*eats)|高鐵|台鐵|臺鐵|火車|停車|加油|油錢|機票|車票|過路費|etag|共享單車|youbike|機車|租車|taxi|parking|悠遊卡|一卡通|中油|台塑/iu, candidates: ["交通"] },
+  { pattern: /捷運|公車|客運|計程車|小黃|uber(?!\s*eats)|高鐵|台鐵|臺鐵|火車|停車|加油|油錢|機票|車票|過路費|通行費|etag|\betc\b|洗車|車貸|共享單車|youbike|機車|租車|taxi|parking|悠遊卡|一卡通|中油|台塑/iu, candidates: ["交通"] },
   { pattern: /掛號|看醫生|診所|醫院|牙醫|看牙|藥|口罩|ok繃|維他命|健檢/iu, candidates: ["醫藥", "醫療"] },
   { pattern: /電影|遊戲|ktv|唱歌|netflix|spotify|youtube|演唱會|展覽|門票|桌遊|disney|movie|game/iu, candidates: ["娛樂"] },
   { pattern: /chatgpt|claude|gemini|copilot|openai/iu, candidates: ["AI", "訂閱"] },
@@ -365,11 +365,11 @@ const EXPENSE_RULES: readonly CategoryRule[] = [
   { pattern: /鞋|襪/u, candidates: ["鞋襪", "服飾"] },
   { pattern: /衣|褲|外套|裙|帽子|內衣|uniqlo/iu, candidates: ["服飾"] },
   { pattern: /洗衣|清潔|洗碗精|垃圾袋|漂白水|拖把|抹布|洗潔/u, candidates: ["清潔", "日用"] },
-  { pattern: /房租|租金|rent/iu, candidates: ["租賃", "居家", "房租"] },
+  { pattern: /房租|租金|房貸|rent/iu, candidates: ["租賃", "居家", "房租"] },
   { pattern: /水費|電費|瓦斯|管理費|網路費|電話費|月租/u, candidates: ["居家", "帳單", "日用"] },
   { pattern: /郵局|寄件|郵資|運費|包裹/u, candidates: ["郵費", "日用"] },
   { pattern: /水果|香蕉|蘋果|芭樂|西瓜|葡萄|橘子|草莓/u, candidates: ["水果", "飲食", "日用"] },
-  { pattern: /衛生紙|洗髮|沐浴|牙膏|牙刷|日用|生活用品|電池|燈泡|買菜|雜貨|理髮|剪頭髮|剪髮|全聯|家樂福|好市多|costco|大創|寶雅|屈臣氏|康是美|ikea/iu, candidates: ["日用", "居家"] },
+  { pattern: /衛生紙|洗髮|沐浴|牙膏|牙刷|日用|生活用品|電池|燈泡|買菜|雜貨|豬肉|雞肉|青菜|蔬菜|理髮|剪頭髮|剪髮|全聯|家樂福|好市多|costco|大創|寶雅|屈臣氏|康是美|ikea/iu, candidates: ["日用", "居家"] },
 ];
 
 const INCOME_RULES: readonly CategoryRule[] = [
@@ -385,7 +385,7 @@ const INCOME_RULES: readonly CategoryRule[] = [
 ];
 
 // Money that came back or was lent to the user, and money still to come back.
-const MONEY_BACK = /還(?:給)?我|退款(?!手續費|給(?!我))|退(?:給)?我|^\s*(?:收到)?[^\s我還]{1,6}還(?:了|的)(?:錢)?\s*$|退費|退貨(?!運費|手續費|的?運費)|退還|退回|(?:跟|向|找)[^借]{1,6}借(?:了|錢)?\s*$|^\s*[^借]{1,6}借(?:給)?我/u;
+const MONEY_BACK = /還(?:給)?我|^\s*[^\s我還給跟向幫]{1,6}還錢\s*$|退款(?!手續費|給(?!我))|退(?:給)?我|^\s*(?:收到)?[^\s我還]{1,6}還(?:了|的)(?:錢)?\s*$|退費|退貨(?!運費|手續費|的?運費)|退還|退回|(?:跟|向|找)[^借]{1,6}借(?:了|錢)?\s*$|^\s*[^借]{1,6}借(?:給)?我/u;
 const NOT_YET = /(?:要|會|再|得|應該|記得|沒|欠).{0,4}還(?:給)?我/u;
 const GIVEN = /^\s*[^\s我]{1,6}(?:給|包給|轉給|匯給)我(?:的)?(?:$|\s|.{0,4}(?:紅包|錢|零用|獎|薪|費|禮金))/u;
 const SOLD = /賣掉|賣了|賣出|^\s*賣(?!場)/u;
@@ -525,7 +525,9 @@ const BETWEEN_PEOPLE: ReadonlyArray<[RegExp, string]> = [
   [/^(.{1,6}?)還(?:給)?我(?:錢|的錢)?$/u, "還錢"],
   [/^(.{1,6}?)還(?:給)?我(.{2,})$/u, ""],
   [/^(?:收到)?([^還]{1,6})還(?:了|的)(?:錢)?$/u, "還錢"],
+  [/^([^我還給跟向幫]{1,6})還錢$/u, "還錢"],
   [/^(.{1,6}?)(?:給|包給|轉給|匯給)我(?:的)?(紅包|零用錢|獎金|生活費|禮金)?$/u, ""],
+  [/^還錢給(.{1,6})$/u, "還錢"],
   [/^還(?:給)?(?!款|債|卡|信用|錢$|書|要|是|需|.?貸)(.{1,4}?)(?:錢|的錢)?$/u, "還錢"],
   [/^借(?:給|了)?(?!款|書|錢|車|用|閱|給我|我)(.{1,4}?)(?:錢)?$/u, "借出"],
   [/^(?:跟|向|找)(.{1,6}?)借(?:了|錢|了錢)?$/u, "借入"],
@@ -581,7 +583,16 @@ const EACH = /^(.*?)([兩二三四五六七八九十]|\d{1,2})\s*(杯|個|份|�
 // 電影票兩張各 320.
 const EACH_AFTER = /^(.+?)([兩二三四五六七八九十]|\d{1,2})\s*(杯|個|份|盒|包|瓶|罐|顆|片|支|件|雙|碗|盤|串|張|本|條)\s*(?:各|每\3|一\3|單價)$/u;
 
+// 一瓶牛奶 89 買兩瓶.
+const EACH_THEN = /^[一1]\s*(杯|個|份|盒|包|瓶|罐|顆|片|支|件|雙|碗|盤|串|張|本|條)(.+?)\s*買了?([兩二三四五六七八九十]|\d{1,2})\s*\1$/u;
+// 唱歌 2500 我出一半.
+const HALF = /\s*(?:我(?:只)?(?:出|付|分攤)了?一半|一半(?:是)?我(?:出|付)的?)$/u;
+
 function withQuantity(entry: Entry): Entry {
+  const said = entry.text.trim();
+  if (entry.amount && HALF.test(said)) return { ...entry, text: said.replace(HALF, ""), amount: decimalText(Number(entry.amount) / 2), note: `我出一半，全部 ${entry.amount}` };
+  const several = EACH_THEN.exec(said);
+  if (several && entry.amount) return { ...entry, text: `${several[3]}${several[1]}${several[2]}`, amount: decimalText(Number(entry.amount) * (chineseNumber(several[3]) ?? Number(several[3]))) };
   const each = EACH.exec(entry.text.trim()) ?? EACH_AFTER.exec(entry.text.trim());
   if (!each || !entry.amount) return entry;
   const count = chineseNumber(each[2]) ?? Number(each[2]);
@@ -593,7 +604,7 @@ const MISSPOKEN = /^(?:啊|喔|欸|呃|不對|說錯了?|講錯了?|打錯了?|�
 const CHANGE = /^(?:找零?|找回|找我|找錢)$/u;
 const FULL_PRICE = /(?:原價|定價|標價)$/u;
 const REAL_PRICE = /^(?:特價後?|折扣後?|打折後?|打完折|折後|實付|只要|優惠價)$/u;
-const MY_SHARE = /(?:分|攤).{0,4}(?:我|一人|每人|一個人)(?:出|付|要付|攤)?$|^我(?:只|自己)?(?:付|出)了?(?:我|自己)?的?(?:部分|部份|那份)?$|^我的(?:部分|部份|那份)?$/u;
+const MY_SHARE = /(?:分|攤).{0,4}(?:我|一人|每人|一個人)(?:出|付|要付|攤)?$|^我(?:只|自己)?(?:付|出)了?(?:我|自己)?的?(?:部分|部份|那份)?$|^我的(?:部分|部份|那份)?$|^(?:平均)?(?:一人|每人|一個人)$/u;
 
 /** 飲料 50 不是 60 is one drink, and so are 飲料 60 不對是 50 and 停車付 100 找 20. */
 function dropCorrections(entries: Entry[]): Entry[] {
@@ -669,12 +680,14 @@ function joinDangling(entries: Entry[]): Entry[] {
   return joined;
 }
 
-const CARD_BILL = /(.*?)(?:信用)?(?:卡費|卡款|卡帳單)/u;
+const CARD_BILL = /(.*?)(?:信用)?(?:卡費|卡款|卡帳單|卡繳[費款])/u;
 
 /** The card a bill is paid for: the one named, or the only one there is. */
 export function billedCard(text: string, accounts: LocalParseContext["accounts"]): { name: string; named: boolean } | null {
   const before = CARD_BILL.exec(text)?.[1].trimEnd().toLocaleLowerCase();
   if (before === undefined) return null;
+  // 用玉山卡繳費 pays some fee with the card.
+  if (/(?:(?<!信)用|刷).{0,8}卡繳[費款]/u.test(text)) return null;
   const cards = accounts.filter(({ name }) => CREDIT_CARD.test(name));
   const named = cards.find(({ name }) => {
     const bank = name.replace(/(?:信用)?卡$/u, "").trim().toLocaleLowerCase();
@@ -707,7 +720,7 @@ function transferInput(text: string, amount: string, base: AiSuggestionInput, ex
   }
   // 儲值悠遊卡 and 悠遊卡加值 put money on the card; it is spent on the ride.
   const topped = STORED_VALUE.test(text)
-    ? mentions.find((mention) => /(?:儲值|加值)(?:到|進)?\s*$/u.test(text.slice(0, mention.index)) || /^\s*(?:儲值|加值)/u.test(text.slice(mention.index + mention.length)))
+    ? mentions.find((mention) => /(?:儲值|加值)(?:到|進)?\s*$/u.test(text.slice(0, mention.index)) || /^\s*(?:自動)?(?:儲值|加值)/u.test(text.slice(mention.index + mention.length)))
     : undefined;
   const destination = topped ?? mentions.find((mention) => mention.destination) ?? (mentions.length > 1 ? mentions[1] : undefined);
   // Without a known destination this is a payment to somebody, not a move
