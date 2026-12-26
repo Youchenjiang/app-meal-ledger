@@ -41,6 +41,13 @@ const kindNames: Record<string, ManualRecordKind> = {
   改餘額: "adjustment",
   缺漏支出: "unresolved-expense",
   忘了記的支出: "unresolved-expense",
+  支: "expense",
+  消費: "expense",
+  付款: "expense",
+  收: "income",
+  收款: "income",
+  移轉: "transfer",
+  轉出: "transfer",
 };
 
 // A sheet that keeps one table per kind has no kind column. Only what a row can
@@ -67,13 +74,19 @@ function required(row: NormalizedImportRow, field: NormalizedImportField, label:
   return value;
 }
 
+/** 2026/7/14, 2026-07-14 12:30, 2026年7月14日, 115/7/14 or 20260714. */
+function writtenDate(value: string): RegExpExecArray | null {
+  return /^(\d{4}|1\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?![\d/])/u.exec(value) ?? /^((?:19|20)\d{2})(\d{2})(\d{2})(?!\d)/u.exec(value);
+}
+
 function normalizeDate(value: string): string | null {
-  const match = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(value.trim());
+  const match = writtenDate(value.trim());
   if (!match) {
     return null;
   }
 
-  const year = Number(match[1]);
+  // 民國 115 年 is 2026.
+  const year = match[1].length === 3 ? Number(match[1]) + 1911 : Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
   const date = new Date(Date.UTC(year, month - 1, day));
@@ -81,7 +94,7 @@ function normalizeDate(value: string): string | null {
     return null;
   }
 
-  return `${match[1]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 function normalizeAmount(value: string): string | null {

@@ -2399,7 +2399,6 @@ button.spending-category-name:focus-visible::after {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
-  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2416,6 +2415,7 @@ button.spending-category-name:focus-visible::after {
   background: transparent;
   font: inherit;
   font-size: 13px;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
   text-align: center;
   white-space: nowrap;

@@ -176,8 +176,8 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
 
   const duplicateOf = (item: ImportItem): string => {
     const [first] = item.duplicates;
-    if (first.candidateType === "transfer-fee") return t("import.feeOfRow", { row: first.candidateRowNumber ?? 0 });
-    if (first.candidateType === "batch-row") return t("import.sameAsRow", { row: first.candidateRowNumber ?? 0 });
+    if (first.candidateType === "transfer-fee") return t("import.feeOfRow", { row: (first.candidateRowNumber ?? 0) + (file?.skippedRows ?? 0) });
+    if (first.candidateType === "batch-row") return t("import.sameAsRow", { row: (first.candidateRowNumber ?? 0) + (file?.skippedRows ?? 0) });
     const record = file?.recordsBefore.find((candidate) => candidate.id === first.candidateId);
     return t(first.candidateType === "edited-record" ? "import.olderCopyOf" : "import.sameAsRecord", { name: record ? recordTitle(record) : first.candidateId });
   };
@@ -187,7 +187,7 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
       <h3 id="csv-import-heading">{t("import.importCsvHeading")}</h3>
       <p className="panel-copy">{t("import.hint")}</p>
       <div className="file-picker">
-        <input id="csv-import-file" className="file-picker-input" aria-label={t("import.csvFileAria")} accept=".csv,text/csv" type="file" onChange={(event) => { choose(event).catch(() => setError(t("import.unreadable"))); }} />
+        <input id="csv-import-file" className="file-picker-input" aria-label={t("import.csvFileAria")} accept=".csv,.tsv,.txt,text/csv,text/plain" type="file" onChange={(event) => { choose(event).catch(() => setError(t("import.unreadable"))); }} />
         <label className="secondary-action file-picker-button" htmlFor="csv-import-file">{t("import.chooseCsv")}</label>
         {file ? <span className="file-picker-name" aria-live="polite">{t("import.fileRead", { file: file.name, count: file.rows.length })}</span> : null}
       </div>
@@ -220,6 +220,15 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
               </div>
             </div>
           ) : null}
+          {review.unknownAccounts > 0 && !choices.account ? (
+            <label className="import-question">
+              <span>{t("import.noAccountRows", { count: review.unknownAccounts })}</span>
+              <select aria-label={t("import.accountForRows")} value="" onChange={(event) => setChoices((current) => ({ ...current, account: event.target.value }))}>
+                <option value="" disabled>{t("import.selectAccount")}</option>
+                {accounts.map(({ id, name }) => <option key={id}>{name}</option>)}
+              </select>
+            </label>
+          ) : null}
           {review.missingAccounts.map(({ name, currency, count }) => (
             <div className="import-question" key={name}>
               <span>{t("import.missingAccount", { name, count })}</span>
@@ -239,9 +248,10 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
           {ready.length > 0 ? (
             <button className="primary-action align-start" type="button" onClick={() => importItems(ready)}>{t("import.importAll", { count: ready.length })}</button>
           ) : null}
-          <ImportRows summary={t("import.readyRows", { count: ready.length })} items={ready} />
+          <ImportRows skipped={file?.skippedRows} summary={t("import.readyRows", { count: ready.length })} items={ready} />
           <ImportRows
             open
+            skipped={file?.skippedRows}
             summary={t("import.duplicateRows", { count: duplicates.length })}
             hint={t("import.duplicateHint")}
             items={duplicates}
@@ -257,6 +267,7 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
           />
           <ImportRows
             open
+            skipped={file?.skippedRows}
             summary={t("import.problemRows", { count: problems.length })}
             hint={t("import.problemHint")}
             items={problems}
@@ -276,7 +287,7 @@ function rowTitle(row: NormalizedImportRow, unknown: string): string {
   return row.item_name || row.merchant || row.source || row.reason || row.target_account || unknown;
 }
 
-function ImportRows({ summary, hint, action, items, detail, actions, open = false }: Readonly<{
+function ImportRows({ summary, hint, action, items, detail, actions, open = false, skipped = 0 }: Readonly<{
   summary: string;
   hint?: string;
   action?: ReactNode;
@@ -284,6 +295,8 @@ function ImportRows({ summary, hint, action, items, detail, actions, open = fals
   detail?: (item: ImportItem) => string;
   actions?: (item: ImportItem) => ReactNode;
   open?: boolean;
+  /** Lines above the names of the columns. */
+  skipped?: number;
 }>) {
   const { t } = useI18n();
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -299,7 +312,7 @@ function ImportRows({ summary, hint, action, items, detail, actions, open = fals
           const { normalized: row } = item;
           const kind = row.kind ? kindLabel(row.kind as ManualRecordKind) : "";
           const day = row.date || row.period_start;
-          const facts = [t("draft.rowNumber", { row: item.rowNumber }), day ? friendlyDate(day, today) : t("import.noDate"), row.account || t("import.noAccount"), row.category || kind].filter(Boolean);
+          const facts = [t("draft.rowNumber", { row: item.rowNumber + skipped }), day ? friendlyDate(day, today) : t("import.noDate"), row.account || t("import.noAccount"), row.category || kind].filter(Boolean);
           return (
             <li key={item.importId}>
               <div className="import-row-main">

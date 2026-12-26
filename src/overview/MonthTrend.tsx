@@ -22,7 +22,7 @@ export function MonthTrend({ records, currency, thisMonth, firstMonth, month, on
   const spent = spentInMonths(records, currency, months);
   const most = Math.max(...spent);
   if (spent.filter((amount) => amount > 0).length < 2) return null;
-  const short = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 });
+  const short = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1, useGrouping: true });
   return (
     <section className="spending-block" aria-labelledby="spending-months">
       <h2 id="spending-months">{t("overview.lastMonths", { count: months.length })}</h2>
