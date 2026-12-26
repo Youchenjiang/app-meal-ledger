@@ -67,6 +67,7 @@ import { BackupReminder } from "./overview/BackupReminder";
 import { SpendingOverview } from "./overview/SpendingOverview";
 import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
 import { readList, writeList } from "./appShell/listStorage";
+import { PrivacyPage } from "./appShell/PrivacyPage";
 import { ConfirmActionButton } from "./appShell/ConfirmActionButton";
 import { googleAddress, MailOffer } from "./gmail/MailOffer";
 import { StatementImport, type StatementImportProps } from "./statements/StatementImport";
@@ -860,6 +861,8 @@ function routeFromLocation(): AppLocation {
 }
 
 export function App() {
+  // Read before the app is used, so neither signing in nor setting up comes first.
+  if (window.location.pathname.replace(/\/$/u, "") === "/privacy") return <PrivacyPage />;
   return (
     <AuthProvider>
       <AuthenticatedApp />
@@ -5484,6 +5487,7 @@ function SettingsPage({
             onChange={(value) => onEntityPolicyChange({ ...entityPolicy, category: value })}
           />
         </section>
+        <a className="privacy-link" href="/privacy">{t("privacy.title")}</a>
       </div>
     </section>
   );

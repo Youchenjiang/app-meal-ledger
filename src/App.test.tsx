@@ -605,6 +605,15 @@ describe("App shell draft flow", () => {
   };
   const storedRecords = () => JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<Record<string, unknown>>;
 
+  test("says where data is kept at an address of its own, before anything is set up", async () => {
+    window.localStorage.clear();
+    renderWorkspace("/privacy");
+    expect(screen.getByRole("heading", { level: 1, name: "你的資料放在哪裡" })).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(7);
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.getByRole("link", { name: "回到 MealLedger" })).toHaveAttribute("href", "/");
+  });
+
   test("offers a category that came in with a file for new entries too", async () => {
     const user = userEvent.setup();
     renderWorkspace();

@@ -73,6 +73,8 @@ Bulk export, account deletion, credential changes, and unusual signed URL activi
 
 ## Privacy Copy Before Launch
 
+`/privacy` covers the points below in plain words, except that a cloud account cannot be deleted from the app yet. Keep it true when a feature changes where data goes; it is not a reviewed policy.
+
 Before public launch, the app should have user-facing copy for:
 
 - what data is stored

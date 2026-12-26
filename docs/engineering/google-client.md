@@ -40,6 +40,10 @@ Opening it to everyone needs Google's verification, because reading mail is a
 domain, a reason for the scope, and a video of its use. Google decides whether
 the use is allowed.
 
+`/privacy` says in plain words where the app keeps people's data. It is a start,
+not a finished policy: whoever runs the app has to read it, add a contact
+(`VITE_CONTACT_EMAIL`), and add the statement on limited use that Google asks for.
+
 Google also asks for a security assessment, at least every 12 months, from an app
 that can reach restricted data from or through a server. MealLedger reads the mail and
 opens the file in the browser and sends neither anywhere. Keep it that way: a
