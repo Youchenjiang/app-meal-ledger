@@ -42,7 +42,7 @@ V1 may allow reverting a converted expense back to `unresolved_expense` if requi
 
 Refunds are negative spending, not income. They should keep an expense-related category so reports can subtract them from the matching spending area.
 
-A refund can link to one or more original expenses. One original expense can also have multiple partial refunds.
+A refund can link to one or more original expenses. One original expense can also have multiple partial refunds. A refund for several expenses is shared out by what each one cost, and evenly when their currencies differ.
 
 Refund accounts do not need to match original expense accounts. The refund account should reflect where money actually returned.
 

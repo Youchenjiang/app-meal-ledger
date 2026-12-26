@@ -50,7 +50,7 @@ describe("import row validation", () => {
     ], accounts);
 
     expect(unresolved.errors).toContain("期間開始不得晚於期間結束。");
-    expect(payback.errors).toContain("還款需要連結一筆支出。");
+    expect(payback.errors).toContain("朋友還的錢要選原本是哪一筆支出。");
   });
 
   test("rejects invalid currency precision and unknown accounts", () => {

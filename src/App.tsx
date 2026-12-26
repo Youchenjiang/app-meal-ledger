@@ -47,10 +47,12 @@ import { calculateAccountBalances, formatAccountBalance } from "./manualLedger/b
 import { calculateAccountReports, type AccountReport } from "./manualLedger/reports";
 import { ledgerDateKey } from "./manualLedger/ledgerGroups";
 import { formatAmountString } from "./manualLedger/money";
+import { RefundPicker } from "./manualLedger/RefundPicker";
+import { leftToRefund } from "./manualLedger/refunds";
 import { keepStorage } from "./pwa/install";
 import { FlowSummary, LedgerRecordList } from "./manualLedger/LedgerRecordList";
 import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecordBundle, refundedIds, updateOfficialRecord, voidOfficialRecord, type EditableRecordFields, type LocalAuditEvent, type LocalLedgerRecord, type UnresolvedExpenseConversion } from "./manualLedger/records";
-import { isOpeningBalance, kindLabel, recordDisplayName, recordTitle } from "./manualLedger/recordDisplay";
+import { isOpeningBalance, kindLabel, recordDisplayName, recordMerchant, recordTitle } from "./manualLedger/recordDisplay";
 import { SpendingOverview } from "./overview/SpendingOverview";
 import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
 import { ConfirmActionButton } from "./appShell/ConfirmActionButton";
@@ -118,6 +120,28 @@ function timePrecisionLabel(precision: DraftForm["timePrecision"]): string {
   if (precision === "day") return t("common.day");
   if (precision === "month") return t("common.month");
   return t("common.period");
+}
+
+/** What the chosen expenses can still give back in one currency. */
+function refundableAmount(expenses: LocalLedgerRecord[], currency: string, records: LocalLedgerRecord[]): number {
+  return expenses.filter((expense) => expense.currency === currency).reduce((total, expense) => total + leftToRefund(expense, records), 0);
+}
+
+/** The refund form for one expense, filled in with everything the expense already says. */
+function refundDraftFor(expense: LocalLedgerRecord, records: LocalLedgerRecord[]): TransactionDraft {
+  const left = leftToRefund(expense, records);
+  return {
+    ...createEmptyDraftForm(),
+    id: `refund-${crypto.randomUUID()}`,
+    kind: "refund",
+    account: expense.accountName,
+    amount: left > 0 ? String(left) : "",
+    currency: expense.currency,
+    category: expense.category,
+    counterparty: recordMerchant(expense),
+    refundLinkedRecordId: expense.id,
+    refundLinkedRecordIds: [expense.id],
+  };
 }
 
 function selectedRefundIdsFor(form: DraftForm): string[] {
@@ -1784,6 +1808,10 @@ function renderRoute({
             setDraftToEdit(draft);
             navigate(navItemFor("zone"));
           }}
+          onRefund={(record) => {
+            setDraftToEdit(refundDraftFor(record, records));
+            navigate(navItemFor("zone"));
+          }}
           onConfirmDraft={(draft) => {
             if (saveOfficialRecord(draft, accounts, `draft:${draft.id}`) !== null) {
               return false;
@@ -2326,6 +2354,7 @@ function LedgerPage({
   onUpdateRecord,
   onConvertUnresolved,
   onDeleteRecord,
+  onRefund,
   deleteAction,
   preset,
 }: Readonly<{
@@ -2342,6 +2371,7 @@ function LedgerPage({
   onUpdateRecord: (id: string, patch: Partial<EditableRecordFields>) => string | null;
   onConvertUnresolved: (id: string, fields: UnresolvedExpenseConversion) => boolean;
   onDeleteRecord: (id: string) => void;
+  onRefund: (record: LocalLedgerRecord) => void;
   deleteAction: DeleteAction;
 }>) {
   const { t } = useI18n();
@@ -2395,6 +2425,7 @@ function LedgerPage({
               setEditingUnresolvedId(editingRecord.id);
             }}
             onUpdate={(patch) => onUpdateRecord(editingRecord.id, patch)}
+            onRefund={editingRecord.kind === "expense" ? () => onRefund(editingRecord) : undefined}
           />
         </EditorDialog>
       ) : null}
@@ -2763,6 +2794,7 @@ function RecordEditor({
   onCancel,
   onCompleteDetails,
   onUpdate,
+  onRefund,
 }: Readonly<{
   record: LocalLedgerRecord;
   accounts: LocalAccount[];
@@ -2773,6 +2805,7 @@ function RecordEditor({
   onCancel: () => void;
   onCompleteDetails?: () => void;
   onUpdate?: (patch: Partial<EditableRecordFields>) => void;
+  onRefund?: () => void;
 }>) {
   const [amount, setAmount] = useState(record.amount);
   const [category, setCategory] = useState(record.category);
@@ -2989,6 +3022,11 @@ function RecordEditor({
       {record.kind === "unresolved-expense" && onCompleteDetails ? (
         <button className="set-recurrence-toggle" type="button" onClick={onCompleteDetails}>
           {t("ledger.completeDetails")}
+        </button>
+      ) : null}
+      {onRefund ? (
+        <button className="set-recurrence-toggle" type="button" onClick={onRefund}>
+          {t("ledger.recordRefund")}
         </button>
       ) : null}
       </div>
@@ -3484,6 +3522,8 @@ type ManualLedgerFormProps = {
   counterpartyLabel: string;
   sourceOptions: string[];
   refundableRecords: LocalLedgerRecord[];
+  selectRefunded: (ids: string[]) => void;
+  setRefundSubtype: (subtype: DraftForm["refundSubtype"]) => void;
   selectedRefundIds: string[];
   selectedRefundHasDifferentCurrency: boolean;
   refundDifferenceNeedsClassification: boolean;
@@ -3544,6 +3584,8 @@ type ManualLedgerDetailsProps = Pick<ManualLedgerFormProps,
   | "counterpartyLabel"
   | "sourceOptions"
   | "refundableRecords"
+  | "selectRefunded"
+  | "setRefundSubtype"
   | "selectedRefundIds"
   | "selectedRefundHasDifferentCurrency"
   | "refundDifferenceNeedsClassification"
@@ -3578,7 +3620,7 @@ type ManualLedgerDetailsProps = Pick<ManualLedgerFormProps,
 
 type ManualLedgerPartyFieldsProps = Pick<ManualLedgerDetailsProps,
   | "form" | "needsCategory" | "categoryOptions" | "needsCounterparty" | "counterpartyLabel" | "sourceOptions"
-  | "refundableRecords" | "selectedRefundIds" | "merchantSuggestions" | "itemSuggestions" | "isAddingCategory"
+  | "refundableRecords" | "selectRefunded" | "setRefundSubtype" | "selectedRefundIds" | "merchantSuggestions" | "itemSuggestions" | "isAddingCategory"
   | "quickCategoryName" | "quickCategoryError" | "isAddingSource" | "quickSourceName" | "quickSourceError"
   | "setForm" | "updateForm" | "setMissingExpenseField" | "applySuggestion" | "setIsAddingCategory"
   | "setQuickCategoryName" | "setQuickCategoryError" | "addQuickCategory" | "setIsAddingSource"
@@ -3586,7 +3628,7 @@ type ManualLedgerPartyFieldsProps = Pick<ManualLedgerDetailsProps,
 >;
 
 function ManualLedgerPartyFields({
-  form, needsCategory, categoryOptions, needsCounterparty, counterpartyLabel, sourceOptions, refundableRecords,
+  form, needsCategory, categoryOptions, needsCounterparty, counterpartyLabel, sourceOptions, refundableRecords, selectRefunded, setRefundSubtype,
   selectedRefundIds, merchantSuggestions, itemSuggestions, isAddingCategory, quickCategoryName, quickCategoryError,
   isAddingSource, quickSourceName, quickSourceError, setForm, updateForm, setMissingExpenseField, applySuggestion,
   setIsAddingCategory, setQuickCategoryName, setQuickCategoryError, addQuickCategory, setIsAddingSource,
@@ -3639,10 +3681,8 @@ function ManualLedgerPartyFields({
       ) : null}
       {form.kind === "refund" ? (
         <>
-          <label><span>{t("field.refundType")}</span><select value={form.refundSubtype} onChange={(event) => updateForm("refundSubtype", event.target.value as DraftForm["refundSubtype"])}><option value="refund">{t("capture.storeRefund")}</option><option value="payback">{t("capture.friendPayback")}</option></select></label>
-          {form.refundSubtype === "payback" ? (
-            <label htmlFor="entry-refund-links"><span>{t("field.originalExpense")}</span><select id="entry-refund-links" aria-label={t("field.originalExpense")} required multiple value={selectedRefundIds} onChange={(event) => { const ids = [...event.target.selectedOptions].map((option) => option.value).filter(Boolean); setForm((current) => ({ ...current, refundLinkedRecordId: ids[0] ?? "", refundLinkedRecordIds: ids })); }}><option value="">{t("capture.selectLinkedExpense")}</option>{refundableRecords.map((record) => <option key={record.id} value={record.id}>{record.localDate} · {record.counterparty} · {record.currency} {record.amount}</option>)}</select><small>{t("capture.linkedExpenseHint")}</small></label>
-          ) : null}
+          <label><span>{t("field.refundType")}</span><select value={form.refundSubtype} onChange={(event) => setRefundSubtype(event.target.value as DraftForm["refundSubtype"])}><option value="refund">{t("capture.storeRefund")}</option><option value="payback">{t("capture.friendPayback")}</option></select></label>
+          <RefundPicker expenses={refundableRecords} selectedIds={selectedRefundIds} onChange={selectRefunded} />
         </>
       ) : null}
       {form.kind === "expense" ? (
@@ -3740,7 +3780,7 @@ function RefundFields({ form, selectedRefundHasDifferentCurrency, refundDifferen
     : t("capture.differenceExcess");
   return (
     <>
-      <label className="full-span"><span>{t("field.refundReason")}</span><textarea required value={form.refundReason} onChange={(event) => updateForm("refundReason", event.target.value)} /></label>
+      <label className="full-span"><span>{t("field.refundReason")}</span><input placeholder={t("capture.optional")} value={form.refundReason} onChange={(event) => updateForm("refundReason", event.target.value)} /></label>
       {refundDifferenceNeedsClassification ? (
         <label className="full-span warning-field">
           <span>{refundDifferenceLabel}</span>
@@ -3842,7 +3882,7 @@ function ManualLedgerTimingFields({
 function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
   const {
     form, accounts, hasSelectedAccount, isUnresolvedExpense, isTransfer, needsCategory, categoryOptions,
-    needsCounterparty, counterpartyLabel, sourceOptions, refundableRecords, selectedRefundIds,
+    needsCounterparty, counterpartyLabel, sourceOptions, refundableRecords, selectRefunded, setRefundSubtype, selectedRefundIds,
     selectedRefundHasDifferentCurrency, refundDifferenceNeedsClassification, refundDifferenceLabel,
     merchantSuggestions, itemSuggestions, supportsRecurrence, autoRecordAllowed, hasUnsavedChanges,
     showCancelChoices, formError, savedMessage, onUndoSaved, onOpenLedger, quickAccountField, quickAccountProps, isAddingCategory, quickCategoryName,
@@ -3869,6 +3909,8 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                   counterpartyLabel={counterpartyLabel}
                   sourceOptions={sourceOptions}
                   refundableRecords={refundableRecords}
+                  selectRefunded={selectRefunded}
+                  setRefundSubtype={setRefundSubtype}
                   selectedRefundIds={selectedRefundIds}
                   selectedRefundHasDifferentCurrency={selectedRefundHasDifferentCurrency}
                   refundDifferenceNeedsClassification={refundDifferenceNeedsClassification}
@@ -4296,12 +4338,9 @@ function CapturePage({
   const selectedRefundIds = selectedRefundIdsFor(form);
   const selectedRefundRecords = refundableRecords.filter((record) => selectedRefundIds.includes(record.id));
   const selectedRefundHasDifferentCurrency = selectedRefundRecords.some((record) => record.currency !== form.currency);
-  const linkedRefundAmount = selectedRefundRecords
-    .filter((record) => record.currency === form.currency)
-    .reduce((total, record) => total + Number(record.amount), 0);
+  const linkedRefundAmount = refundableAmount(selectedRefundRecords, form.currency, records);
   const refundDifferenceNeedsClassification = Boolean(
     form.kind === "refund"
-      && form.refundSubtype === "payback"
       && selectedRefundRecords.length > 0
       && (selectedRefundHasDifferentCurrency || Number(form.amount) > linkedRefundAmount),
   );
@@ -4362,6 +4401,33 @@ function CapturePage({
     setQuickAccountBalance("");
     setQuickAccountBalanceDate(localToday());
     setQuickAccountError("");
+  };
+
+  const selectRefunded = (ids: string[]) => {
+    setFormError(null);
+    setSavedMessage("");
+    const chosen = refundableRecords.filter((record) => ids.includes(record.id));
+    const before = refundableAmount(selectedRefundRecords, form.currency, records);
+    const total = refundableAmount(chosen, form.currency, records);
+    const suggested = total > 0 ? String(total) : "";
+    setForm((current) => ({
+      ...current,
+      refundLinkedRecordId: ids[0] ?? "",
+      refundLinkedRecordIds: ids,
+      category: current.category || chosen[0]?.category || "",
+      // An amount the user typed stays; one that was filled in follows the choice.
+      amount: !current.amount || Number(current.amount) === before ? suggested : current.amount,
+      counterparty: current.counterparty || (current.refundSubtype === "refund" && chosen[0] ? recordMerchant(chosen[0]) : ""),
+    }));
+  };
+
+  // A shop gives back its own sale, but a friend is someone else.
+  const setRefundSubtype = (refundSubtype: DraftForm["refundSubtype"]) => {
+    const shop = selectedRefundRecords[0] ? recordMerchant(selectedRefundRecords[0]) : "";
+    setForm((current) => {
+      const cleared = current.counterparty === shop ? "" : current.counterparty;
+      return { ...current, refundSubtype, counterparty: refundSubtype === "payback" ? cleared : current.counterparty || shop };
+    });
   };
 
   const setRecordKind = (kind: DraftForm["kind"]) => {
@@ -4430,7 +4496,9 @@ function CapturePage({
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError(null);
-    const nextDraft = createTransactionDraft(form, draftId(), accounts);
+    // The type already says why the money came back, so a reason is extra.
+    const reason = form.refundReason.trim() || t(form.refundSubtype === "payback" ? "capture.friendPayback" : "capture.storeRefund");
+    const nextDraft = createTransactionDraft(form.kind === "refund" ? { ...form, refundReason: reason } : form, draftId(), accounts);
 
     if (!nextDraft) {
       setFormError(t("ledger.fillRequired"));
@@ -4618,6 +4686,8 @@ function CapturePage({
     counterpartyLabel,
     sourceOptions,
     refundableRecords,
+    selectRefunded,
+    setRefundSubtype,
     selectedRefundIds,
     selectedRefundHasDifferentCurrency,
     refundDifferenceNeedsClassification,

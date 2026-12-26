@@ -104,7 +104,7 @@ THE SYSTEM SHALL not count it as income or expense.
 ## Refund And Payback
 
 WHEN creating a refund
-THE SYSTEM SHALL require date, account, amount, merchant or source, category, and refund reason or linked expense when available.
+THE SYSTEM SHALL require date, account, amount, merchant or source, and category. The refund reason is optional and defaults to the refund type; the linked expenses are optional for a shop refund and required for a payback.
 
 WHEN the refund is a friend payback
 THE SYSTEM SHALL save it as `kind=refund` with `refund_subtype=payback`.

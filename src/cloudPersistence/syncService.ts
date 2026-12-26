@@ -3,7 +3,6 @@ import type { ReferenceBootstrapClient } from "./bootstrap";
 import { bootstrapReferences } from "./bootstrap";
 import type { CloudPersistenceClient, CloudReferenceMap } from "./contracts";
 import { mapDraft, mapLedgerRecord, mapMealEntry, mapMediaAsset, mapTemporaryScan, mapTemporaryScanMediaLink, stableCloudUuid } from "./mappers";
-import { refundAllocations } from "./refundAllocations";
 import { persistDraft, persistMealBundle, persistMediaAsset, persistProfile, persistRecordBundle, persistSourcePayload, type CloudPersistenceResult } from "./repository";
 import {
   enqueueDraftSync,
@@ -21,6 +20,7 @@ import {
 import type { TransactionDraft } from "../appShell/drafts";
 import type { LocalAccount } from "../manualLedger/accounts";
 import type { LocalLedgerRecord } from "../manualLedger/records";
+import { refundShares } from "../manualLedger/refunds";
 import type { TaxonomyAliasSeed } from "../taxonomy/defaults";
 import type { MealEntry } from "../captureMedia/meals";
 import type { TemporaryScan } from "../captureMedia/media";
@@ -263,7 +263,7 @@ async function syncRecordItem(item: CloudSyncQueueItem, context: SyncContext, st
   const feeRecord = record.kind === "transfer"
     ? input.records.find((candidate) => candidate.kind === "expense" && candidate.linkedRecordId === record.id)
     : undefined;
-  const mapped = mapLedgerRecord(record, input.userId, { ...references, refundAllocations: refundAllocations(record, input.records) }, "Asia/Taipei", input.auditEvents, feeRecord?.id);
+  const mapped = mapLedgerRecord(record, input.userId, { ...references, refundAllocations: { [record.id]: refundShares(record, input.records) } }, "Asia/Taipei", input.auditEvents, feeRecord?.id);
   if (!mapped.ok) return applyItemFailure(state, item, mapped.issues.map((entry) => entry.message).join(" "), input.now);
   const result = await persistRecordBundle(input.client, {
     userId: input.userId,

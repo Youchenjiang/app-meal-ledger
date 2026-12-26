@@ -1454,7 +1454,7 @@ describe("App shell draft flow", () => {
     await user.selectOptions(screen.getByLabelText("類型"), "refund");
     await user.selectOptions(screen.getByLabelText("類別"), "日用");
     await user.selectOptions(screen.getByLabelText("退款類型"), "payback");
-    await user.selectOptions(screen.getByLabelText("原始支出"), "record-local-2");
+    await user.click(screen.getByRole("checkbox", { name: /香蕉/u }));
     await user.clear(screen.getByLabelText("商家或來源"));
     await user.type(screen.getByLabelText("商家或來源"), "朋友");
     await user.clear(screen.getByLabelText("金額"));
@@ -1468,6 +1468,34 @@ describe("App shell draft flow", () => {
     expect(storedRecords[1]).toMatchObject({ kind: "refund", refundSubtype: "payback", refundLinkedRecordId: "record-local-2" });
   });
 
+  test("starts a refund from the expense, filled in with what is left of it", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await openWorkspace(user);
+    await createExpenseRecord(user);
+    const refundFromLedger = async () => {
+      await user.click(screen.getByRole("button", { name: "明細" }));
+      await user.click(screen.getByRole("button", { name: "編輯", description: "香蕉" }));
+      await user.click(screen.getByRole("button", { name: "記退款或還錢" }));
+    };
+
+    await refundFromLedger();
+    expect(screen.getByLabelText("金額")).toHaveValue(417);
+    expect(screen.getByLabelText("商家或來源")).toHaveValue("全聯");
+    expect(screen.getByRole("checkbox", { name: /香蕉/u })).toBeChecked();
+    await user.clear(screen.getByLabelText("金額"));
+    await user.type(screen.getByLabelText("金額"), "100");
+    await user.click(screen.getByRole("button", { name: "儲存記錄" }));
+    expect(screen.getByText("已存入明細。")).toBeInTheDocument();
+    expect(storedRecords()[1]).toMatchObject({ kind: "refund", amount: "100", category: "日用", refundReason: "店家退款", refundLinkedRecordId: "record-local-2" });
+
+    await refundFromLedger();
+    expect(screen.getByLabelText("金額")).toHaveValue(317);
+    await user.selectOptions(screen.getByLabelText("退款類型"), "payback");
+    expect(screen.getByLabelText("商家或來源")).toHaveValue("");
+  });
+
   test("blocks an excess payback until the excess is classified", async () => {
     const user = userEvent.setup();
     renderWorkspace();
@@ -1477,7 +1505,7 @@ describe("App shell draft flow", () => {
     await user.selectOptions(screen.getByLabelText("類型"), "refund");
     await user.selectOptions(screen.getByLabelText("類別"), "日用");
     await user.selectOptions(screen.getByLabelText("退款類型"), "payback");
-    await user.selectOptions(screen.getByLabelText("原始支出"), "record-local-2");
+    await user.click(screen.getByRole("checkbox", { name: /香蕉/u }));
     await user.clear(screen.getByLabelText("商家或來源"));
     await user.type(screen.getByLabelText("商家或來源"), "朋友");
     await user.clear(screen.getByLabelText("金額"));
@@ -1485,8 +1513,8 @@ describe("App shell draft flow", () => {
     await user.type(screen.getByLabelText("退款原因"), "朋友還款");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
 
-    expect(screen.getByRole("alert")).toHaveTextContent("請先分類超出");
-    await user.selectOptions(screen.getByRole("combobox", { name: "超額處理" }), "income");
+    expect(screen.getByRole("alert")).toHaveTextContent("請先選多出來的部分怎麼算");
+    await user.selectOptions(screen.getByRole("combobox", { name: "多出來的怎麼算" }), "income");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
     expect(screen.getByText("已存入明細。")).toBeInTheDocument();
   });
@@ -1510,19 +1538,18 @@ describe("App shell draft flow", () => {
     await user.type(screen.getByLabelText("金額"), "1000");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
 
-    const storedExpenses = JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<{ id: string }>;
     await user.selectOptions(screen.getByLabelText("帳戶"), "Taiwan wallet");
     await user.selectOptions(screen.getByLabelText("類型"), "refund");
     await user.selectOptions(screen.getByLabelText("類別"), "日用");
     await user.selectOptions(screen.getByLabelText("退款類型"), "payback");
-    await user.selectOptions(screen.getByLabelText("原始支出"), storedExpenses[0].id);
+    await user.click(screen.getByRole("checkbox", { name: /Travel item/u }));
     await user.clear(screen.getByLabelText("商家或來源"));
     await user.type(screen.getByLabelText("商家或來源"), "朋友");
     await user.clear(screen.getByLabelText("金額"));
     await user.type(screen.getByLabelText("金額"), "30");
     await user.type(screen.getByLabelText("退款原因"), "跨幣別還款");
 
-    const differenceHandling = screen.getByRole("combobox", { name: "匯差處理" });
+    const differenceHandling = screen.getByRole("combobox", { name: "匯差怎麼算" });
     expect(differenceHandling).toBeInTheDocument();
     await user.selectOptions(differenceHandling, "exchange_difference");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));

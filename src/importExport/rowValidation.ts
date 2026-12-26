@@ -214,8 +214,8 @@ function validateAdjustmentFields(normalized: NormalizedImportRow, amount: strin
 function validateRefundFields(normalized: NormalizedImportRow, errors: string[]): void {
   validateDateAndRequired(normalized, "category", t("field.category"), errors);
   required(normalized, "merchant", t("field.merchantOrSource"), errors);
-  required(normalized, "refund_reason", t("field.refundReason"), errors);
   const isPayback = text(normalized, "refund_subtype") === "payback";
+  normalized.refund_reason = text(normalized, "refund_reason") || t(isPayback ? "capture.friendPayback" : "capture.storeRefund");
   const hasLinkedExpense = Boolean(text(normalized, "refund_linked_record_ids") || text(normalized, "refund_linked_record_id"));
   if (isPayback && !hasLinkedExpense) errors.push(t("validation.paybackNeedsExpense"));
 }
