@@ -81,6 +81,44 @@ describe("readStatement", () => {
       .toEqual(["2026-11-03 out 60 purchase 很長很長的 店名"]);
   });
 
+  it("goes by a word such as 借 or 存入 where the amounts share one column", () => {
+    expect(summary(page(["40|日期", "110|摘要", "200|借貸別", "金額>340", "400|備註"],
+      ["40|115/11/01", "110|薪資", "200|貸", "50,000>340", "400|公司"], ["40|115/11/03", "110|消費", "200|借", "1,280>340", "400|全聯"])).entries)
+      .toEqual(["2026-11-01 in 50000 income 公司", "2026-11-03 out 1280 purchase 全聯"]);
+  });
+
+  it("takes a minus for spending on an account that writes both signs", () => {
+    expect(summary(page(["40|日期", "110|摘要", "金額>340", "400|備註"],
+      ["40|115/11/01", "110|薪資", "+50,000>340", "400|公司"], ["40|115/11/03", "110|消費", "-1,280>340", "400|全聯"])).entries)
+      .toEqual(["2026-11-01 in 50000 income 公司", "2026-11-03 out 1280 purchase 全聯"]);
+  });
+
+  it("parts numbers that stand too close to their neighbours", () => {
+    const close = (text: string, left: number) => ({ text, left, right: left + [...text].reduce((sum, letter) => sum + (letter > "\u2e80" ? 10 : 5), 0) });
+    const lines = [
+      [close("日期", 40), close("摘要", 110), close("支出", 200), close("餘額", 250), close("備註", 280)],
+      [close("115/11/01 薪資", 40), close("5,000 公司", 245)],
+      [close("115/11/02 消費", 40), close("1,280.00 3,720 全聯 2 店", 200)],
+    ].map((cells, index) => ({ page: 1, top: 40 + index * 18, height: 10, cells }));
+    expect(summary(lines).entries).toContain("2026-11-02 out 1280 purchase 全聯 2 店");
+  });
+
+  it("reads dates in three cells, and short ones without a slash", () => {
+    expect(summary(page(["40|年月日", ...DEPOSIT.slice(1)], ["40|115", "64|11", "82|01", "110|薪資", "5,000>380", "5,000>460"], ["40|115 11 03", "110|消費", "280>300", "4,720>460"])))
+      .toMatchObject({ check: "agrees", entries: ["2026-11-01 in 5000 income", "2026-11-03 out 280 purchase"] });
+    expect(summary(page(["40|消費日", "150|商店名稱", "台幣金額>540"], ["40|11-03", "150|全聯", "350>540"], ["40|1104", "150|全家", "60>540"])).entries)
+      .toEqual(["2026-11-03 out 350 purchase 全聯", "2026-11-04 out 60 purchase 全家"]);
+  });
+
+  it("reads an amount with stars before it, and keeps a card number out of a name", () => {
+    expect(summary(page(["40|消費日", "150|商店名稱", "台幣金額>540"], ["40|11/03", "150|全聯", "***350>540"], ["150|卡號末四碼 1234"])).entries)
+      .toEqual(["2026-11-03 out 350 purchase 全聯"]);
+  });
+
+  it("counts a row whose amount has no place, instead of passing over it", () => {
+    expect(summary(page(DEPOSIT, ["40|115/11/01", "110|消費X1,280Y"]))).toMatchObject({ entries: [], unread: 1 });
+  });
+
   it("finds nothing in a letter", () => {
     expect(summary(page(["40|親愛的客戶您好"], ["40|請於 115/11/30 前更新資料"], ["40|0800-000-000"]))).toMatchObject({ entries: [], unread: 0 });
   });

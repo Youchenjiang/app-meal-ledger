@@ -1,4 +1,4 @@
-import type { StatementCell, StatementLine } from "./lines";
+import { partOf, type StatementCell, type StatementLine } from "./lines";
 
 // Finds the entries in the text of a bank statement.
 //
@@ -53,7 +53,7 @@ export const COLUMN_WORDS: ReadonlyArray<[ColumnKind, readonly string[]]> = [
   ["out", ["支出金額", "提款金額", "提出金額", "轉出金額", "扣款金額", "支出", "提款", "提出", "支取", "借方", "付款金額"]],
   ["in", ["存入金額", "存款金額", "收入金額", "轉入金額", "存入", "收入", "存款", "貸方"]],
   ["amount", ["新台幣金額", "台幣金額", "臺幣金額", "消費金額", "交易金額", "入帳金額", "請款金額", "金額"]],
-  ["date", ["交易日期", "消費日期", "入帳日期", "記帳日期", "帳務日期", "入帳日", "消費日", "交易日", "起息日", "日期"]],
+  ["date", ["年月日", "交易日期", "消費日期", "入帳日期", "記帳日期", "帳務日期", "入帳日", "消費日", "交易日", "起息日", "日期"]],
   ["shop", ["特約商店名稱", "特約商店", "商店名稱", "消費明細", "交易明細", "消費商店", "商店", "店名"]],
   ["note", ["備註", "附註", "註記", "交易說明", "消費說明", "說明", "交易資訊"]],
   ["summary", ["交易摘要", "摘要", "交易項目", "交易種類", "交易類別", "項目"]],
@@ -61,12 +61,22 @@ export const COLUMN_WORDS: ReadonlyArray<[ColumnKind, readonly string[]]> = [
 const MONEY_COLUMNS: ReadonlySet<ColumnKind> = new Set(["out", "in", "amount", "balance"]);
 
 const DATE = String.raw`(?:\d{2,4}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{1,2}|\d{2,4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日|(?:1\d{2}|20\d{2})(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])|\d{1,2}\/\d{1,2})`;
+// Only under a heading for dates: without one, 1103 and 11-03 are just numbers.
+const SHORT_DATE = /^((?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])|(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))(?![\d/.,-])\s*/u;
+const SPACED_DATE = /^((?:1\d{2}|20\d{2}) (?:0?[1-9]|1[0-2]) (?:0?[1-9]|[12]\d|3[01]))(?![\d/.,-])\s*/u;
 const LEADING_DATE = new RegExp(`^(${DATE})(?![\\d/.-])\\s*`, "u");
-const MONEY = /^(?:NT\$?|TWD|\$)?\s*([-+(]?)\s*(?:NT\$?|\$)?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(\)|-|CR|DR|元)?$/iu;
+const MONEY = /^\**(?:NT\$?|TWD|\$)?\s*([-+(]?)\s*(?:NT\$?|\$)?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(\)|-|CR|DR|元)?$/iu;
 const TOTAL_LINE = /合計|總計|小計|總額|累計|共計/u;
 const SECTION_CURRENCY = /幣別:?(新台幣|台幣|NTD|TWD|美[元金]|日[圓元幣]|歐元|人民幣|港幣|[A-Z]{3})/iu;
 const LOCAL_CURRENCY = /台幣|NTD|TWD/iu;
 const NOT_A_ROW = /承前|承上|上期|前期|期初|期末|本期餘額|結轉/u;
+
+const PAGE_WORDS = /卡號|末四碼|正卡|附卡|頁次|第\d+頁|次頁|續下頁/u;
+/** A column can hold a word for the way the money went. */
+const WAYS: Readonly<Record<string, EntryDirection>> = {
+  借: "out", 支: "out", 支出: "out", 提: "out", 提出: "out", 扣: "out", 扣款: "out", 出: "out", 轉出: "out", 提款: "out", D: "out", DR: "out",
+  貸: "in", 存: "in", 存入: "in", 收: "in", 收入: "in", 入: "in", 轉入: "in", 存款: "in", C: "in", CR: "in",
+};
 
 const FEE = /手續費|年費|違約金|工本費/u;
 const REFUND = /退貨|退款|刷退|退刷|沖正|沖銷|回沖|退費/u;
@@ -91,7 +101,8 @@ function isoDate(year: number, month: number, day: number): string | null {
 }
 
 function readDate(text: string, period: Period): string | null {
-  const plain = compact(text);
+  const plain = SPACED_DATE.test(text) ? text.trim().replace(/ /gu, "/") : compact(text);
+  if (/^\d{4}$/u.test(plain)) return readDate(`${plain.slice(0, 2)}/${plain.slice(2)}`, period);
   const dense = /^(\d{3,4})(\d{2})(\d{2})$/u.exec(plain);
   if (dense) return isoDate(westernYear(Number(dense[1])), Number(dense[2]), Number(dense[3]));
   const parts = plain.split(/[^\d]+/u).filter(Boolean).map(Number);
@@ -119,8 +130,10 @@ function periodOf(lines: readonly StatementLine[], today: string): Period {
 /** Every letter of a line with its place, because headings are often spaced out. */
 function letters(cells: readonly StatementCell[]): Array<{ letter: string; left: number; right: number }> {
   return cells.flatMap((cell) => {
-    const step = (cell.right - cell.left) / Math.max(1, cell.text.length);
-    return [...cell.text].map((letter, index) => ({ letter, left: cell.left + step * index, right: cell.left + step * (index + 1) }));
+    return [...cell.text].map((_, index) => {
+      const { text, left, right } = partOf(cell, index, index + 1);
+      return { letter: text, left, right };
+    });
   }).filter(({ letter }) => letter.trim());
 }
 
@@ -197,7 +210,7 @@ function columnOf(cell: StatementCell, columns: readonly Column[], isNumber: boo
 
 // --- Rows -------------------------------------------------------------------
 
-type Money = { value: number; negative: boolean };
+type Money = { value: number; negative: boolean; plus: boolean };
 
 function readMoney(text: string): Money | null {
   const match = MONEY.exec(text.trim());
@@ -205,7 +218,7 @@ function readMoney(text: string): Money | null {
   if (!match || /^0\d/u.test(match[2])) return null;
   const value = Number(match[2].replace(/,/gu, "") + (match[3] ?? ""));
   const negative = match[1] === "-" || match[1] === "(" || match[4] === "-" || match[4]?.toUpperCase() === "CR";
-  return Number.isFinite(value) ? { value, negative } : null;
+  return Number.isFinite(value) ? { value, negative, plus: match[1] === "+" } : null;
 }
 
 type Row = {
@@ -214,6 +227,8 @@ type Row = {
   /** Numbers whose column is not known, from left to right. */
   loose: Money[];
   words: Partial<Record<WordKind, string>>;
+  /** What a word such as 借 or 存入 says about the way the money went. */
+  way: EntryDirection | null;
   /** The first row under a heading, whose balance may belong to another account. */
   first: boolean;
   foreign: boolean;
@@ -231,12 +246,53 @@ function wordColumn(column: Column | null): WordKind {
   return kind === "shop" || kind === "note" || kind === "summary" ? kind : "other";
 }
 
+/**
+ * Numbers that stand so close to their neighbours that they came as one cell.
+ * They are taken off both ends, and only where they stand under a heading for
+ * money, so the number in the name of a shop stays with it.
+ */
+function apart(cell: StatementCell, columns: readonly Column[]): StatementCell[] {
+  if (!cell.text.includes(" ") || readMoney(cell.text)) return [cell];
+  const isAmount = (part: StatementCell) => readMoney(part.text) !== null
+    && (columns.length > 0 ? MONEY_COLUMNS.has(columnOf(part, columns, true)?.kind ?? "other") : /[,.]\d/u.test(part.text));
+  const after: StatementCell[] = [];
+  let rest = cell;
+  for (let space = rest.text.lastIndexOf(" "); space !== -1; space = rest.text.lastIndexOf(" ")) {
+    const last = partOf(rest, space + 1);
+    if (!isAmount(last)) break;
+    after.unshift(last);
+    rest = partOf(rest, 0, space);
+  }
+  const before: StatementCell[] = [];
+  for (let space = rest.text.indexOf(" "); space !== -1; space = rest.text.indexOf(" ")) {
+    const first = partOf(rest, 0, space);
+    if (!isAmount(first)) break;
+    before.push(first);
+    rest = partOf(rest, space + 1);
+  }
+  return [...before, rest, ...after];
+}
+
+/** A date in three cells, one each for the year, the month, and the day. */
+function joinDate(cells: StatementCell[]): StatementCell[] {
+  const [year, month, day, ...rest] = cells;
+  if (!day) return cells;
+  const text = `${year.text} ${month.text} ${day.text}`;
+  return /^\d+ \d+ \d+$/u.test(text) && SPACED_DATE.test(text) ? [{ text, left: year.left, right: day.right }, ...rest] : cells;
+}
+
+function leadingDate(cell: StatementCell, columns: readonly Column[]): RegExpExecArray | null {
+  const plain = LEADING_DATE.exec(cell.text);
+  if (plain || !columns.some(({ kind }) => kind === "date")) return plain;
+  return SPACED_DATE.exec(cell.text) ?? (columnOf(cell, columns, false)?.kind === "date" ? SHORT_DATE.exec(cell.text) : null);
+}
+
 function readRow(line: StatementLine, columns: readonly Column[], period: Period): Row | "unread" | null {
-  const cells = line.cells.map((cell) => ({ ...cell }));
+  const cells = joinDate(line.cells.map((cell) => ({ ...cell })));
   const dates: string[] = [];
   while (cells.length > 0) {
     const [cell] = cells;
-    const match = LEADING_DATE.exec(cell.text);
+    const match = leadingDate(cell, columns);
     if (!match) break;
     // 1,234 in a first column is no date, and neither is a second number that
     // stands under a heading for money.
@@ -244,34 +300,33 @@ function readRow(line: StatementLine, columns: readonly Column[], period: Period
     const date = readDate(match[1], period);
     if (!date) return dates.length > 0 ? "unread" : null;
     dates.push(date);
-    const rest = cell.text.slice(match[0].length);
-    if (rest) {
-      const share = match[0].length / cell.text.length;
-      cells[0] = { text: rest, left: cell.left + (cell.right - cell.left) * share, right: cell.right };
-    } else {
-      cells.shift();
-    }
+    if (match[0].length < cell.text.length) cells[0] = partOf(cell, match[0].length);
+    else cells.shift();
   }
   if (dates.length === 0) return null;
 
-  const row: Row = { date: dates[0], amounts: {}, loose: [], words: {}, first: false, foreign: false, page: line.page, top: line.top, height: line.height };
-  for (const cell of cells) {
+  const row: Row = { date: dates[0], amounts: {}, loose: [], words: {}, way: null, first: false, foreign: false, page: line.page, top: line.top, height: line.height };
+  for (const cell of cells.flatMap((cell) => apart(cell, columns))) {
     const money = readMoney(cell.text);
     const column = money ? columnOf(cell, columns, true) : wordColumnOf(cell, columns);
     if (money && column && MONEY_COLUMNS.has(column.kind)) {
       row.amounts[column.kind as "out" | "in" | "amount" | "balance"] ??= money;
     } else if (money && (columns.length === 0 || !column)) {
       row.loose.push(money);
+    } else if (WAYS[cell.text.toUpperCase()] && column?.kind !== "shop") {
+      row.way ??= WAYS[cell.text.toUpperCase()];
+      if (column?.kind === "summary") addWords(row, "summary", cell.text);
     } else if (/[\p{L}]/u.test(cell.text)) {
       addWords(row, wordColumn(column), cell.text);
     }
   }
   const hasMoney = Object.keys(row.amounts).length > 0 || row.loose.length > 0;
-  if (!hasMoney) return null;
+  // An amount nobody could place is told, not passed over.
+  if (!hasMoney) return cells.some((cell) => /\d,\d{3}(?!\d)|\d\.\d{2}(?!\d)/u.test(cell.text)) ? "unread" : null;
   return row;
 }
 
-function signOf(row: Row, previousBalance: number | null): { value: number; direction: EntryDirection | null; checked: boolean | null } | null {
+function signOf(row: Row, previousBalance: number | null, minusIsSpent: boolean): { value: number; direction: EntryDirection | null; checked: boolean | null } | null {
   const { out, in: into, amount, balance } = row.amounts;
   let money = out?.value ? out : into?.value ? into : amount;
   let direction: EntryDirection | null = out?.value ? "out" : into?.value ? "in" : null;
@@ -282,7 +337,9 @@ function signOf(row: Row, previousBalance: number | null): { value: number; dire
     if (after === null && row.loose.length > 1) after = row.loose[row.loose.length - 1].value;
   }
   if (!money || !(money.value > 0)) return null;
-  if (money.negative) direction = direction === "out" ? "in" : direction === "in" ? "out" : "in";
+  if (!direction && row.way) direction = row.way;
+  else if (!direction && minusIsSpent) direction = money.negative ? "out" : "in";
+  else if (money.negative) direction = direction === "out" ? "in" : direction === "in" ? "out" : "in";
   if (after === null || previousBalance === null) return { value: money.value, direction, checked: null };
   const change = after - previousBalance;
   const checked = Math.abs(Math.abs(change) - money.value) < 0.005;
@@ -353,7 +410,7 @@ export function readStatement(lines: readonly StatementLine[], today: string): S
       underHeading = false;
       rows.push(row);
       current = row;
-    } else if (current && line.page === current.page && line.top - current.top < current.height * 2.2 && columns.length > 0) {
+    } else if (current && !PAGE_WORDS.test(text) && line.page === current.page && line.top - current.top < current.height * 2.2 && columns.length > 0) {
       // A long name runs on under its row.
       for (const cell of line.cells) {
         const kind = wordColumn(wordColumnOf(cell, columns));
@@ -378,9 +435,15 @@ function runsUpwards(rows: readonly Row[]): boolean {
   return rows.length > 1 && first.date > last.date;
 }
 
-function finish(rows: Row[], { unread, opening, totals, heading, isCard }: { unread: number; opening: number | null; totals: number[]; heading: string; isCard: boolean }): StatementReading {
+function finish(rows: Row[], { unread, opening, totals, heading, isCard: oneAmount }: { unread: number; opening: number | null; totals: number[]; heading: string; isCard: boolean }): StatementReading {
   const ordered = runsUpwards(rows) ? [...rows].reverse() : rows;
   const entries: StatementEntry[] = [];
+  // On a card statement a minus is money back. An account that writes + and -,
+  // or mostly -, means the way the money went.
+  const signs = rows.flatMap((row) => row.amounts.amount ?? row.loose[0] ?? []);
+  const minuses = signs.filter(({ negative }) => negative).length;
+  const minusIsSpent = signs.some(({ plus }) => plus) || (minuses >= 3 && minuses * 2 > signs.length);
+  const isCard = oneAmount && !minusIsSpent && !rows.some(({ way }) => way);
   let previous = opening;
   let fits = 0;
   let differs = 0;
@@ -391,7 +454,7 @@ function finish(rows: Row[], { unread, opening, totals, heading, isCard }: { unr
       foreign += 1;
       continue;
     }
-    const signed = signOf(row, previous);
+    const signed = signOf(row, previous, minusIsSpent);
     previous = balanceOf(row) ?? previous;
     if (!signed) {
       lost += 1;

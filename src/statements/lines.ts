@@ -4,6 +4,20 @@ export type PlacedText = { text: string; left: number; top: number; width: numbe
 export type StatementCell = { text: string; left: number; right: number };
 export type StatementLine = { page: number; top: number; height: number; cells: StatementCell[] };
 
+/** Chinese letters, and the signs that go with them, are twice as wide as the others. */
+export function letterWidth(letter: string): number {
+  return /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/u.test(letter) ? 2 : 1;
+}
+
+/** The part of a cell from one letter up to another, with its place. */
+export function partOf(cell: StatementCell, from: number, to = cell.text.length): StatementCell {
+  const width = (text: string) => [...text].reduce((sum, letter) => sum + letterWidth(letter), 0);
+  const step = (cell.right - cell.left) / Math.max(1, width(cell.text));
+  const left = cell.left + step * width(cell.text.slice(0, from));
+  const text = cell.text.slice(from, to);
+  return { text, left, right: left + step * width(text) };
+}
+
 /** Puts loose pieces of text back into lines, and lines into cells. */
 export function linesFrom(texts: readonly PlacedText[], page: number): StatementLine[] {
   const rows: Array<{ top: number; height: number; texts: PlacedText[] }> = [];
