@@ -54,8 +54,8 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
   const [saved, setSaved] = useState<Saved | null>(null);
   // Several statements can be chosen at once; they are gone through one by one.
   const [waiting, setWaiting] = useState<File[]>([]);
-  // One bank locks all of its statements alike. The password is remembered only
-  // from one file of the same choice to the next, and forgotten with the last.
+  // The statements of one person are mostly locked with the same number. It is
+  // tried on the next file, and gone when this page is left.
   const lastPassword = useRef("");
   const turn = useRef(0);
   // Until whoever runs the app has set it up at Google, nothing is said about mail.
@@ -70,7 +70,7 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
     if (mail) changeGmail((current) => markMail(current, mail.email, mail.key, done));
   };
 
-  const open = async (file: Locked, password?: string, remaining = waiting.length) => {
+  const open = async (file: Locked, password?: string) => {
     const mine = turn.current += 1;
     setBusy(true);
     setError("");
@@ -85,8 +85,7 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
     // Another file was chosen while this one was being read.
     if (mine !== turn.current) return;
     setBusy(false);
-    if (remaining === 0) lastPassword.current = "";
-    else if (password && capitals && result.kind === "lines") lastPassword.current = capitals;
+    if (capitals && result.kind === "lines") lastPassword.current = capitals;
     if (result.kind === "password") {
       setLocked(file);
       setError(result.wrong ? t("statement.stillLocked") : "");
@@ -116,7 +115,7 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
       setError(t("statement.error.too-large"));
       return;
     }
-    await open({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }, undefined, rest.length);
+    await open({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
   };
 
   const unreadable = () => {
@@ -129,7 +128,6 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
     const files = [...event.target.files ?? []].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     event.target.value = "";
     if (files.length === 0) return;
-    lastPassword.current = "";
     openFirst(files).catch(unreadable);
   };
 
@@ -157,21 +155,24 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
           <button className="quiet-action" type="button" disabled={busy} onClick={() => { openFirst(waiting).catch(unreadable); }}>{t("statement.skip")}</button>
         </div>
       ) : null}
-      {opened || locked || !clientId ? null : (
-        <MailStatements
-          clientId={clientId}
-          signInEmail={signInEmail}
-          settings={gmail}
-          onChange={changeGmail}
-          onDone={(mail) => markDone(mail, true)}
-          onOpen={(file) => {
-            startOver();
-            setWaiting([]);
-            lastPassword.current = "";
-            open(file, undefined, 0).catch(unreadable);
-          }}
-        />
-      )}
+      {clientId ? (
+        // Out of sight while a statement is open, so its list and Google's leave to read are still there after it.
+        <div hidden={Boolean(opened || locked)}>
+          <MailStatements
+            clientId={clientId}
+            signInEmail={signInEmail}
+            settings={gmail}
+            onChange={changeGmail}
+            onDone={(mail) => markDone(mail, true)}
+            onOpen={(file) => {
+              startOver();
+              setWaiting([]);
+              open(file).catch(unreadable);
+            }}
+          />
+        </div>
+      ) : null}
+      {opened?.mail && !saved ? <button className="quiet-action" type="button" onClick={startOver}>{t("statement.backToMail")}</button> : null}
       {error && !locked ? <p className="quick-account-error" role="alert">{error}</p> : null}
       {locked ? <PasswordForm name={locked.name} error={error} busy={busy} onOpen={(password) => { open(locked, password).catch(unreadable); }} onCancel={() => { setLocked(null); setError(""); }} /> : null}
       {opened ? (
@@ -190,6 +191,7 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
             <output className="import-result">
               <span>{saved.message}</span>
               {waiting.length > 0 ? <button className="primary-action" type="button" disabled={busy} onClick={() => { openFirst(waiting).catch(unreadable); }}>{t("statement.next", { count: waiting.length })}</button> : null}
+              {opened.mail ? <button className="primary-action" type="button" onClick={startOver}>{t("statement.backToMail")}</button> : null}
               <button className="quiet-action" type="button" onClick={undo}>{t("ai.undo")}</button>
               <button className="quiet-action" type="button" onClick={onOpenLedger}>{t("capture.openLedger")}</button>
             </output>

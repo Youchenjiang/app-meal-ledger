@@ -52,9 +52,6 @@ describe("StatementImport", () => {
     expect(await screen.findByText("11月.pdf")).toBeInTheDocument();
     expect(screen.queryByText(/後面還有/u)).toBeNull();
 
-    // The next choice starts without it.
-    choose();
-    expect(await screen.findByLabelText("「bill.pdf」有密碼")).toBeInTheDocument();
   });
 
   test("offers Gmail only when the app was built with its client ID, and never asks a user for one", () => {

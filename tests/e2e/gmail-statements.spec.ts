@@ -39,6 +39,9 @@ test("opens a statement from a made-up mailbox, and asks Google for nothing befo
   await page.getByRole("button", { name: "新增「台新銀行」帳戶" }).click();
   await page.getByRole("button", { name: /^存入 5 筆/u }).click();
   await expect(page.getByText("已存入 5 筆")).toBeVisible();
+  // The list is still there, and what was saved is off it.
+  await page.getByRole("button", { name: "回到信箱的帳單" }).click();
+  await expect(page.getByText("最近四個月沒有還沒處理的銀行帳單。")).toBeVisible();
 
   // Everything that left the app went to Google, to read.
   for (const request of outside) expect(request).toMatch(/^(?:GET|OPTIONS) https:\/\/(?:accounts\.google\.com\/gsi\/client|gmail\.googleapis\.com\/)/u);
