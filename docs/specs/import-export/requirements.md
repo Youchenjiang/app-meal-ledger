@@ -72,6 +72,29 @@ THE SYSTEM SHALL record the missing one as 不詳.
 WHEN rows could be spending or income
 THE SYSTEM SHALL ask once for the whole file.
 
+## Bank Statement Requirements
+
+WHEN the user chooses a bank statement
+THE SYSTEM SHALL open the PDF in the browser, and never upload, store, or log the file, its text, or its password, or hand any of them to an AI provider.
+
+WHEN the statement is locked
+THE SYSTEM SHALL ask for its password on the device and forget it once the file is open.
+
+WHEN a statement is read
+THE SYSTEM SHALL list its purchases for review, choose them beforehand, and save the chosen ones together with one undo.
+
+WHEN a row looks like an entry the ledger already has (the same amount within a few days)
+THE SYSTEM SHALL say which entry, and leave the row out until the user picks it. One entry answers for one row.
+
+WHEN a row is a transfer, a withdrawal, or income
+THE SYSTEM SHALL list it apart and leave it out until the user picks it. A withdrawal is a transfer to the cash account, never spending.
+
+WHEN the statement prints balances or a total
+THE SYSTEM SHALL check the amounts against them and say whether they fit.
+
+WHEN a statement cannot be read
+THE SYSTEM SHALL say so, and offer its layout with every number, name, and shop covered, shown to the user before they copy it.
+
 ## Deduplication Requirements
 
 WHEN a request is retried with the same idempotency key

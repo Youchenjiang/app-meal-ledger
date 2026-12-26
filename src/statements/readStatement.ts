@@ -1,0 +1,424 @@
+import type { StatementCell, StatementLine } from "./lines";
+
+// Finds the entries in the text of a bank statement.
+//
+// Banks lay their statements out differently and change them without notice, so
+// nothing here is written for one bank. A statement is a table: a heading that
+// names its columns, and rows that start with a date. Numbers are taken by the
+// column they stand under, and where the statement prints a balance after every
+// row, the balance is used to check each amount and its direction.
+
+export type EntryDirection = "out" | "in";
+/** What a row is, as far as its words say. Only purchases are chosen beforehand. */
+export type EntryPurpose = "purchase" | "withdrawal" | "transfer" | "income" | "refund";
+
+export type StatementEntry = {
+  id: number;
+  date: string;
+  /** Always positive, without separators. */
+  amount: string;
+  direction: EntryDirection;
+  purpose: EntryPurpose;
+  /** The shop or the other party. Empty when the row names none. */
+  party: string;
+  /** The bank's own word for the row, such as 手續費 or 金融卡消費. */
+  summary: string;
+  /** Everything else the row says. */
+  detail: string;
+};
+
+export type StatementReading = {
+  entries: StatementEntry[];
+  /** Rows that start with a date and hold a number, but could not be read. */
+  unread: number;
+  /** Rows of an account in another currency, which are left out. */
+  foreign: number;
+  /**
+   * "agrees": every balance, or a printed total, fits the amounts.
+   * "differs": at least one does not. "unknown": the file prints neither.
+   */
+  check: "agrees" | "differs" | "unknown";
+  /** The first lines, where a statement names its bank and account. */
+  heading: string;
+};
+
+type WordKind = "shop" | "note" | "summary" | "other";
+type ColumnKind = "date" | "out" | "in" | "amount" | "balance" | "shop" | "note" | "summary" | "other";
+type Column = { kind: ColumnKind; left: number; right: number };
+
+// The first word that fits wins, so longer names stand before the ones they contain.
+export const COLUMN_WORDS: ReadonlyArray<[ColumnKind, readonly string[]]> = [
+  ["other", ["外幣金額", "原幣金額", "消費地金額", "外幣消費金額", "折算日", "匯率", "幣別", "手續費", "卡號末四碼", "卡號", "序號", "消費地", "國家", "地區", "分行", "櫃員", "經辦", "票號", "票據號碼", "對方帳號", "轉出入帳號", "交易時間", "時間"]],
+  ["balance", ["帳戶餘額", "結存金額", "存款餘額", "目前餘額", "可用餘額", "餘額", "結存", "結餘"]],
+  ["out", ["支出金額", "提款金額", "提出金額", "轉出金額", "扣款金額", "支出", "提款", "提出", "支取", "借方", "付款金額"]],
+  ["in", ["存入金額", "存款金額", "收入金額", "轉入金額", "存入", "收入", "存款", "貸方"]],
+  ["amount", ["新台幣金額", "台幣金額", "臺幣金額", "消費金額", "交易金額", "入帳金額", "請款金額", "金額"]],
+  ["date", ["交易日期", "消費日期", "入帳日期", "記帳日期", "帳務日期", "入帳日", "消費日", "交易日", "起息日", "日期"]],
+  ["shop", ["特約商店名稱", "特約商店", "商店名稱", "消費明細", "交易明細", "消費商店", "商店", "店名"]],
+  ["note", ["備註", "附註", "註記", "交易說明", "消費說明", "說明", "交易資訊"]],
+  ["summary", ["交易摘要", "摘要", "交易項目", "交易種類", "交易類別", "項目"]],
+];
+const MONEY_COLUMNS: ReadonlySet<ColumnKind> = new Set(["out", "in", "amount", "balance"]);
+
+const DATE = String.raw`(?:\d{2,4}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{1,2}|\d{2,4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日|(?:1\d{2}|20\d{2})(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])|\d{1,2}\/\d{1,2})`;
+const LEADING_DATE = new RegExp(`^(${DATE})(?![\\d/.-])\\s*`, "u");
+const MONEY = /^(?:NT\$?|TWD|\$)?\s*([-+(]?)\s*(?:NT\$?|\$)?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(\)|-|CR|DR|元)?$/iu;
+const TOTAL_LINE = /合計|總計|小計|總額|累計|共計/u;
+const SECTION_CURRENCY = /幣別:?(新台幣|台幣|NTD|TWD|美[元金]|日[圓元幣]|歐元|人民幣|港幣|[A-Z]{3})/iu;
+const LOCAL_CURRENCY = /台幣|NTD|TWD/iu;
+const NOT_A_ROW = /承前|承上|上期|前期|期初|期末|本期餘額|結轉/u;
+
+const FEE = /手續費|年費|違約金|工本費/u;
+const REFUND = /退貨|退款|刷退|退刷|沖正|沖銷|回沖|退費/u;
+const WITHDRAWAL = /提款|提現|領現|領款|現金提|ATM(?!.*轉)|CD提|無卡/iu;
+const PURCHASE = /消費|刷卡|簽帳|VISA|購物|代繳|代扣|扣繳|自扣|電費|水費|瓦斯|電信|保費|學費/iu;
+const TRANSFER = /轉帳|轉出|轉入|轉支|匯款|匯出|匯入|跨行轉|網轉|行動轉|卡費|卡款|信用卡|定存|定期|還款|繳款|證券|交割|轉存/u;
+
+const compact = (text: string) => text.replace(/\s+/gu, "");
+
+// --- Dates ------------------------------------------------------------------
+
+type Period = { year: number; month: number };
+
+function westernYear(year: number): number {
+  return year < 1911 ? year + 1911 : year;
+}
+
+function isoDate(year: number, month: number, day: number): string | null {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return date.toISOString().slice(0, 10);
+}
+
+function readDate(text: string, period: Period): string | null {
+  const plain = compact(text);
+  const dense = /^(\d{3,4})(\d{2})(\d{2})$/u.exec(plain);
+  if (dense) return isoDate(westernYear(Number(dense[1])), Number(dense[2]), Number(dense[3]));
+  const parts = plain.split(/[^\d]+/u).filter(Boolean).map(Number);
+  if (parts.length === 3) return isoDate(westernYear(parts[0]), parts[1], parts[2]);
+  if (parts.length !== 2) return null;
+  // A row from December stands on a statement that closes in January.
+  const [month, day] = parts;
+  return isoDate(month > period.month ? period.year - 1 : period.year, month, day);
+}
+
+/** The month the statement closes, which gives its short dates their year. */
+function periodOf(lines: readonly StatementLine[], today: string): Period {
+  let last: Period | null = null;
+  const text = lines.map((line) => compact(line.cells.map((cell) => cell.text).join(" "))).join("\n");
+  for (const match of text.matchAll(/(?<!\d)(1\d{2}|20\d{2})(?:年|[/.-])(\d{1,2})(?!\d)/gu)) {
+    const found = { year: westernYear(Number(match[1])), month: Number(match[2]) };
+    if (found.month < 1 || found.month > 12) continue;
+    if (!last || found.year * 12 + found.month > last.year * 12 + last.month) last = found;
+  }
+  return last ?? { year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) };
+}
+
+// --- Columns ----------------------------------------------------------------
+
+/** Every letter of a line with its place, because headings are often spaced out. */
+function letters(cells: readonly StatementCell[]): Array<{ letter: string; left: number; right: number }> {
+  return cells.flatMap((cell) => {
+    const step = (cell.right - cell.left) / Math.max(1, cell.text.length);
+    return [...cell.text].map((letter, index) => ({ letter, left: cell.left + step * index, right: cell.left + step * (index + 1) }));
+  }).filter(({ letter }) => letter.trim());
+}
+
+function columnsIn(cells: readonly StatementCell[]): Column[] {
+  const placed = letters(cells);
+  let text = placed.map(({ letter }) => letter).join("");
+  const columns: Column[] = [];
+  for (const [kind, words] of COLUMN_WORDS) {
+    for (const word of words) {
+      for (let index = text.indexOf(word); index !== -1; index = text.indexOf(word)) {
+        columns.push({ kind, left: placed[index].left, right: placed[index + word.length - 1].right });
+        // Taken letters are blanked, so 餘額 is not found again inside 帳戶餘額.
+        text = text.slice(0, index) + "\u0000".repeat(word.length) + text.slice(index + word.length);
+      }
+    }
+  }
+  return columns.sort((a, b) => a.left - b.left);
+}
+
+function isHeading(columns: readonly Column[]): boolean {
+  return columns.some(({ kind }) => kind === "date") && columns.some(({ kind }) => MONEY_COLUMNS.has(kind)) && columns.length >= 3;
+}
+
+const HEADING_LINES = 3;
+
+/** A heading can stand on one line, or have its words stacked over two or three. */
+function headingAt(lines: readonly StatementLine[], index: number): { columns: Column[]; lines: number } | null {
+  let cells: StatementCell[] = [];
+  let best: { columns: Column[]; lines: number } | null = null;
+  for (let count = 1; count <= HEADING_LINES; count += 1) {
+    const line = lines[index + count - 1];
+    const above = lines[index + count - 2];
+    // Stacked words stand close together; a title above a table does not.
+    if (!line || (count > 1 && (line.page !== above.page || line.top - above.top > Math.max(line.height, above.height) * 1.4))) break;
+    if (/\d/u.test(line.cells.map((cell) => cell.text).join(""))) break;
+    cells = count === 1 ? line.cells : stackedCells(cells, line.cells);
+    const columns = columnsIn(cells);
+    if (isHeading(columns) && (!best || columns.length > best.columns.length)) best = { columns, lines: count };
+  }
+  return best;
+}
+
+function stackedCells(upper: readonly StatementCell[], lower: readonly StatementCell[]): StatementCell[] {
+  const rest = [...lower];
+  const cells = upper.map((cell) => {
+    const under = rest.findIndex((other) => other.left < cell.right && other.right > cell.left);
+    if (under === -1) return cell;
+    const [below] = rest.splice(under, 1);
+    return { text: `${cell.text}${below.text}`, left: Math.min(cell.left, below.left), right: Math.max(cell.right, below.right) };
+  });
+  return [...cells, ...rest].sort((a, b) => a.left - b.left);
+}
+
+/** Words that stand under no heading belong to the next one: they start left of a centered heading, never right of their own. */
+function wordColumnOf(cell: StatementCell, columns: readonly Column[]): Column | null {
+  const near = columnOf(cell, columns, false);
+  if (near && (cell.left < near.right || Math.abs(cell.left - near.left) < 6)) return near;
+  return columns.find((column) => column.left >= cell.left) ?? columns[columns.length - 1] ?? null;
+}
+
+/** Numbers line up on the right, words on the left, and headings can be centered. */
+function columnOf(cell: StatementCell, columns: readonly Column[], isNumber: boolean): Column | null {
+  let best: { column: Column; distance: number } | null = null;
+  for (const column of columns) {
+    const overlaps = cell.left < column.right && cell.right > column.left;
+    const edges = isNumber
+      ? [Math.abs(cell.right - column.right), Math.abs((cell.left + cell.right) / 2 - (column.left + column.right) / 2)]
+      : [Math.abs(cell.left - column.left), Math.abs((cell.left + cell.right) / 2 - (column.left + column.right) / 2)];
+    const distance = Math.min(...edges) - (overlaps ? 20 : 0);
+    if (!best || distance < best.distance) best = { column, distance };
+  }
+  return best && best.distance < 60 ? best.column : null;
+}
+
+// --- Rows -------------------------------------------------------------------
+
+type Money = { value: number; negative: boolean };
+
+function readMoney(text: string): Money | null {
+  const match = MONEY.exec(text.trim());
+  // 0123 is the code of a branch or a teller, not a price.
+  if (!match || /^0\d/u.test(match[2])) return null;
+  const value = Number(match[2].replace(/,/gu, "") + (match[3] ?? ""));
+  const negative = match[1] === "-" || match[1] === "(" || match[4] === "-" || match[4]?.toUpperCase() === "CR";
+  return Number.isFinite(value) ? { value, negative } : null;
+}
+
+type Row = {
+  date: string;
+  amounts: Partial<Record<"out" | "in" | "amount" | "balance", Money>>;
+  /** Numbers whose column is not known, from left to right. */
+  loose: Money[];
+  words: Partial<Record<WordKind, string>>;
+  /** The first row under a heading, whose balance may belong to another account. */
+  first: boolean;
+  foreign: boolean;
+  page: number;
+  top: number;
+  height: number;
+};
+
+function addWords(row: Row, kind: WordKind, text: string) {
+  row.words[kind] = row.words[kind] ? `${row.words[kind]} ${text}` : text;
+}
+
+function wordColumn(column: Column | null): WordKind {
+  const kind = column?.kind;
+  return kind === "shop" || kind === "note" || kind === "summary" ? kind : "other";
+}
+
+function readRow(line: StatementLine, columns: readonly Column[], period: Period): Row | "unread" | null {
+  const cells = line.cells.map((cell) => ({ ...cell }));
+  const dates: string[] = [];
+  while (cells.length > 0) {
+    const [cell] = cells;
+    const match = LEADING_DATE.exec(cell.text);
+    if (!match) break;
+    // 1,234 in a first column is no date, and neither is a second number that
+    // stands under a heading for money.
+    if (dates.length > 0 && MONEY_COLUMNS.has(columnOf(cell, columns, true)?.kind ?? "other")) break;
+    const date = readDate(match[1], period);
+    if (!date) return dates.length > 0 ? "unread" : null;
+    dates.push(date);
+    const rest = cell.text.slice(match[0].length);
+    if (rest) {
+      const share = match[0].length / cell.text.length;
+      cells[0] = { text: rest, left: cell.left + (cell.right - cell.left) * share, right: cell.right };
+    } else {
+      cells.shift();
+    }
+  }
+  if (dates.length === 0) return null;
+
+  const row: Row = { date: dates[0], amounts: {}, loose: [], words: {}, first: false, foreign: false, page: line.page, top: line.top, height: line.height };
+  for (const cell of cells) {
+    const money = readMoney(cell.text);
+    const column = money ? columnOf(cell, columns, true) : wordColumnOf(cell, columns);
+    if (money && column && MONEY_COLUMNS.has(column.kind)) {
+      row.amounts[column.kind as "out" | "in" | "amount" | "balance"] ??= money;
+    } else if (money && (columns.length === 0 || !column)) {
+      row.loose.push(money);
+    } else if (/[\p{L}]/u.test(cell.text)) {
+      addWords(row, wordColumn(column), cell.text);
+    }
+  }
+  const hasMoney = Object.keys(row.amounts).length > 0 || row.loose.length > 0;
+  if (!hasMoney) return null;
+  return row;
+}
+
+function signOf(row: Row, previousBalance: number | null): { value: number; direction: EntryDirection | null; checked: boolean | null } | null {
+  const { out, in: into, amount, balance } = row.amounts;
+  let money = out?.value ? out : into?.value ? into : amount;
+  let direction: EntryDirection | null = out?.value ? "out" : into?.value ? "in" : null;
+  let after = balance?.value ?? null;
+  if (balance?.negative && after !== null) after = -after;
+  if (!money && row.loose.length > 0) {
+    money = row.loose[0];
+    if (after === null && row.loose.length > 1) after = row.loose[row.loose.length - 1].value;
+  }
+  if (!money || !(money.value > 0)) return null;
+  if (money.negative) direction = direction === "out" ? "in" : direction === "in" ? "out" : "in";
+  if (after === null || previousBalance === null) return { value: money.value, direction, checked: null };
+  const change = after - previousBalance;
+  const checked = Math.abs(Math.abs(change) - money.value) < 0.005;
+  // The balance says which way the money went better than a column can.
+  return { value: money.value, direction: checked ? (change < 0 ? "out" : "in") : direction, checked };
+}
+
+function balanceOf(row: Row): number | null {
+  const { balance } = row.amounts;
+  if (balance) return balance.negative ? -balance.value : balance.value;
+  return row.loose.length > 1 ? row.loose[row.loose.length - 1].value : null;
+}
+
+function purposeOf(text: string, direction: EntryDirection): EntryPurpose {
+  if (direction === "in") return REFUND.test(text) ? "refund" : TRANSFER.test(text) ? "transfer" : "income";
+  if (FEE.test(text)) return "purchase";
+  if (WITHDRAWAL.test(text)) return "withdrawal";
+  if (/卡費|卡款|信用卡費/u.test(text)) return "transfer";
+  if (PURCHASE.test(text)) return "purchase";
+  return TRANSFER.test(text) ? "transfer" : "purchase";
+}
+
+function wordsOf(row: Row): Pick<StatementEntry, "party" | "summary" | "detail"> {
+  const { shop, note, summary, other } = row.words;
+  // A table without a heading has all of its words in one place.
+  const party = shop ?? note ?? (summary ? "" : other ?? "");
+  const detail = [shop ? note : "", party === other ? "" : other].filter(Boolean).join(" ");
+  return { party: party.slice(0, 60), summary: (summary ?? "").slice(0, 40), detail: detail.slice(0, 120) };
+}
+
+/** Reads the rows of a statement. Without a heading, the order of the numbers decides. */
+export function readStatement(lines: readonly StatementLine[], today: string): StatementReading {
+  const period = periodOf(lines, today);
+  const heading = lines.slice(0, 12).map((line) => line.cells.map((cell) => cell.text).join(" ")).join("\n");
+  const rows: Row[] = [];
+  const totals: number[] = [];
+  let columns: Column[] = [];
+  let unread = 0;
+  let opening: number | null = null;
+  let current: Row | null = null;
+  let underHeading = false;
+  let inForeign = false;
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    const found = headingAt(lines, index);
+    if (found) {
+      ({ columns } = found);
+      underHeading = true;
+      index += found.lines - 1;
+      current = null;
+      continue;
+    }
+    const text = compact(line.cells.map((cell) => cell.text).join(" "));
+    const currency = SECTION_CURRENCY.exec(text);
+    if (currency) inForeign = !LOCAL_CURRENCY.test(currency[1]);
+    const row = readRow(line, columns, period);
+    if (row === "unread") {
+      unread += 1;
+      current = null;
+    } else if (NOT_A_ROW.test(text) || (TOTAL_LINE.test(text) && !row)) {
+      if (row && NOT_A_ROW.test(text) && rows.length === 0) opening = balanceOf(row) ?? row.amounts.amount?.value ?? row.loose[0]?.value ?? null;
+      totals.push(...numbersIn(text));
+      current = null;
+    } else if (row) {
+      row.first = underHeading;
+      row.foreign = inForeign;
+      underHeading = false;
+      rows.push(row);
+      current = row;
+    } else if (current && line.page === current.page && line.top - current.top < current.height * 2.2 && columns.length > 0) {
+      // A long name runs on under its row.
+      for (const cell of line.cells) {
+        const kind = wordColumn(wordColumnOf(cell, columns));
+        if (kind !== "other" && /\p{L}/u.test(cell.text)) addWords(current, kind, cell.text);
+      }
+      current.top = line.top;
+    } else {
+      current = null;
+    }
+  }
+  return finish(rows, { unread, opening, totals, heading, isCard: columns.some(({ kind }) => kind === "amount") && !columns.some(({ kind }) => kind === "out" || kind === "in") });
+}
+
+function numbersIn(text: string): number[] {
+  return [...text.matchAll(/-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?/gu)].map(([number]) => Number(number.replace(/,/gu, "")));
+}
+
+/** Some statements print the newest row first, and their balances then run upwards. */
+function runsUpwards(rows: readonly Row[]): boolean {
+  const first = rows[0];
+  const last = rows[rows.length - 1];
+  return rows.length > 1 && first.date > last.date;
+}
+
+function finish(rows: Row[], { unread, opening, totals, heading, isCard }: { unread: number; opening: number | null; totals: number[]; heading: string; isCard: boolean }): StatementReading {
+  const ordered = runsUpwards(rows) ? [...rows].reverse() : rows;
+  const entries: StatementEntry[] = [];
+  let previous = opening;
+  let fits = 0;
+  let differs = 0;
+  let lost = unread;
+  let foreign = 0;
+  for (const row of ordered) {
+    if (row.foreign) {
+      foreign += 1;
+      continue;
+    }
+    const signed = signOf(row, previous);
+    previous = balanceOf(row) ?? previous;
+    if (!signed) {
+      lost += 1;
+      continue;
+    }
+    if (signed.checked) fits += 1;
+    if (signed.checked === false && !row.first) differs += 1;
+    const words = compact(Object.values(row.words).join(" "));
+    // One column of amounts is a card statement: what it lists was spent.
+    const direction = signed.direction ?? (isCard && REFUND.test(words) ? "in" : "out");
+    entries.push({
+      id: entries.length,
+      date: row.date,
+      amount: Number(signed.value.toFixed(2)).toString(),
+      direction,
+      purpose: isCard && direction === "in" ? (/繳/u.test(words) ? "transfer" : "refund") : purposeOf(words, direction),
+      ...wordsOf(row),
+    });
+  }
+
+  let check: StatementReading["check"] = "unknown";
+  if (differs > 0) check = "differs";
+  else if (fits > 0) check = "agrees";
+  else if (entries.length > 0 && totals.length > 0) {
+    const net = entries.reduce((sum, entry) => sum + (entry.direction === "out" ? 1 : -1) * Number(entry.amount), 0);
+    const spent = entries.reduce((sum, entry) => sum + (entry.direction === "out" ? Number(entry.amount) : 0), 0);
+    if (totals.some((total) => Math.abs(total - net) < 0.005 || Math.abs(total - spent) < 0.005)) check = "agrees";
+  }
+  return { entries, unread: lost, foreign, check, heading };
+}

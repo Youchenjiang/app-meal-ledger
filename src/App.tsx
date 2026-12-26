@@ -66,6 +66,7 @@ import { SpendingOverview } from "./overview/SpendingOverview";
 import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
 import { readList, writeList } from "./appShell/listStorage";
 import { ConfirmActionButton } from "./appShell/ConfirmActionButton";
+import { StatementImport, type StatementImportProps } from "./statements/StatementImport";
 import { ImportExportPanel, type ImportEntry } from "./importExport/ImportExportPanel";
 import { toImportedTransactionDraft } from "./importExport/recordDraft";
 import { repeatFromRow } from "./importExport/repeatFields";
@@ -1961,6 +1962,8 @@ function renderRoute({
           onSaveRecord={(draft, extraAccounts = []) => saveOfficialRecord(draft, [...accounts, ...extraAccounts], `manual:${draft.id}`)}
           onUndoSave={(draftIds) => draftIds.forEach((id) => deleteRecord(`record-${id}`))}
           onSaveDraft={(draft) => setDrafts((current) => [...current, draft])}
+          onImport={importEntries}
+          onUndoImport={undoImport}
         />
       );
     case "zone":
@@ -4281,9 +4284,13 @@ function VoiceCapturePage({
   onSaveRecord,
   onUndoSave,
   onSaveDraft,
+  onImport,
+  onUndoImport,
 }: Readonly<{
   accounts: LocalAccount[];
   records: LocalLedgerRecord[];
+  onImport: StatementImportProps["onImport"];
+  onUndoImport: StatementImportProps["onUndoImport"];
   onOpenLedger: () => void;
   entityPolicy: AiEntityPolicy;
   mode: "a" | "b";
@@ -4308,6 +4315,16 @@ function VoiceCapturePage({
   // Someone who has no account yet can still say a sentence: the first save
   // creates a cash account, marked as new on the entry before they confirm.
   const starting = accounts.length === 0;
+  const [withStatement, setWithStatement] = useState(false);
+
+  if (withStatement) {
+    return (
+      <section className="capture-layout">
+        <button className="quiet-action align-start" type="button" onClick={() => setWithStatement(false)}>{t("statement.back")}</button>
+        <StatementImport accounts={accounts} records={records} categories={categories} onAddAccount={onAddAccount} onImport={onImport} onUndoImport={onUndoImport} onOpenLedger={onOpenLedger} />
+      </section>
+    );
+  }
 
   return (
     <section className="capture-layout">
@@ -4326,6 +4343,7 @@ function VoiceCapturePage({
         onUndoSave={onUndoSave}
         onSaveDraft={onSaveDraft}
       />
+      <button className="quiet-action statement-entry" type="button" onClick={() => setWithStatement(true)}>{t("statement.heading")}</button>
     </section>
   );
 }

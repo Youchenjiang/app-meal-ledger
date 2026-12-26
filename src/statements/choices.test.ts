@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import type { LocalLedgerRecord } from "../manualLedger/records";
+import { choicesFor, findRecorded, importRowFor } from "./choices";
+import type { StatementEntry } from "./readStatement";
+
+const entry = (id: number, patch: Partial<StatementEntry> = {}): StatementEntry => ({ id, date: "2026-11-10", amount: "95", direction: "out", purpose: "purchase", party: "街角咖啡", summary: "金融卡消費", detail: "", ...patch });
+const record = (id: string, patch: Partial<LocalLedgerRecord> = {}) => ({ id, kind: "expense", recordState: "active", localDate: "2026-11-10", amount: "95", currency: "TWD", counterparty: "咖啡", itemName: "", accountName: "錢包", category: "早餐", ...patch }) as LocalLedgerRecord;
+const accounts = [{ id: "a", name: "郵局", currency: "TWD" }, { id: "b", name: "錢包", currency: "TWD" }] as never;
+const base = { records: [], accounts, account: { name: "郵局", currency: "TWD" }, categories: ["交通", "日用", "早餐", "其他", "其他收入", "手續費"], history: [], today: "2026-12-26" };
+
+describe("findRecorded", () => {
+  const ids = (entries: StatementEntry[], records: LocalLedgerRecord[]) => [...findRecorded(entries, records, "TWD")].map(([id, { id: found }]) => [id, found]);
+
+  it("finds a purchase that the bank booked some days later, on any account", () => {
+    expect(ids([entry(0)], [record("r", { localDate: "2026-11-06" })])).toEqual([[0, "r"]]);
+    expect(ids([entry(0)], [record("r", { localDate: "2026-11-01" })])).toEqual([]);
+    expect(ids([entry(0)], [record("r", { localDate: "2026-11-14" })])).toEqual([]);
+  });
+
+  it("lets one entry answer for one row, the closest one", () => {
+    expect(ids([entry(0, { date: "2026-11-09" }), entry(1), entry(2, { date: "2026-11-11" })], [record("r")])).toEqual([[1, "r"]]);
+  });
+
+  it("ignores deleted entries, other amounts, other currencies, and money that went the other way", () => {
+    expect(ids([entry(0)], [record("a", { recordState: "voided" }), record("b", { amount: "96" }), record("c", { currency: "USD" }), record("d", { kind: "income" })])).toEqual([]);
+  });
+});
+
+describe("what goes into the ledger", () => {
+  const rowOf = (patch: Partial<StatementEntry>, more = {}) => {
+    const [choice] = choicesFor({ ...base, ...more, entries: [entry(0, patch)] });
+    return importRowFor(choice, choice.category, base.account, (accounts as { name: string }[])[1] as never);
+  };
+
+  it("keeps the shop, and leaves the item empty when the bank only says how it was paid", () => {
+    expect(rowOf({ party: "全聯福利中心板橋店" })).toMatchObject({ kind: "expense", merchant: "全聯福利中心", item_name: "", category: "日用", account: "郵局", amount: "95" });
+    expect(rowOf({ party: "", summary: "手續費" })).toMatchObject({ merchant: "", item_name: "手續費", category: "手續費" });
+  });
+
+  it("uses the category the shop had last time", () => {
+    expect(rowOf({}, { history: [{ itemName: "拿鐵", counterparty: "街角咖啡", category: "早餐" }] })).toMatchObject({ category: "早餐" });
+  });
+
+  it("moves a withdrawal to the cash account, and never counts it as spending", () => {
+    expect(rowOf({ purpose: "withdrawal", party: "ATM", amount: "3000" })).toMatchObject({ kind: "transfer", account: "郵局", target_account: "錢包", target_amount: "3000" });
+    const [choice] = choicesFor({ ...base, accounts: [accounts[0]] as never, entries: [entry(0, { purpose: "withdrawal" })] });
+    expect(choice.kind).toBeNull();
+  });
+
+  it("writes money that came in as income", () => {
+    expect(rowOf({ direction: "in", purpose: "refund", party: "某商店" })).toMatchObject({ kind: "income", source: "某商店", category: "其他收入" });
+  });
+});

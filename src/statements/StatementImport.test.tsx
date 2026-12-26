@@ -1,0 +1,105 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { LanguageProvider } from "../i18n/react";
+import type { LocalLedgerRecord } from "../manualLedger/records";
+import { openStatement } from "./readPdf";
+import { StatementImport, type StatementImportProps } from "./StatementImport";
+
+vi.mock("./readPdf", () => ({ openStatement: vi.fn() }));
+
+const line = (top: number, ...cells: Array<[string, number]>) => ({ page: 1, top, height: 10, cells: cells.map(([text, left]) => ({ text, left, right: left + text.length * 8 })) });
+const lines = [
+  line(20, ["中華郵政 對帳單 115年11月", 40]),
+  line(50, ["日期", 40], ["摘要", 120], ["支出", 260], ["存入", 340], ["餘額", 420], ["備註", 500]),
+  line(70, ["115/11/03", 40], ["金融卡消費", 120], ["350", 252], ["650", 412], ["全聯", 500]),
+  line(90, ["115/11/05", 40], ["金融卡消費", 120], ["95", 260], ["555", 412], ["街角咖啡", 500]),
+  line(110, ["115/11/08", 40], ["轉帳", 120], ["500", 252], ["55", 420], ["房東", 500]),
+];
+const accounts = [{ id: "a", name: "郵局", currency: "TWD" }, { id: "b", name: "錢包", currency: "TWD" }];
+const coffee = { id: "r", kind: "expense", recordState: "active", localDate: "2026-11-04", amount: "95", currency: "TWD", counterparty: "街角咖啡", itemName: "拿鐵", accountName: "錢包", category: "早餐", createdAt: "2026-11-04T00:00:00Z" } as LocalLedgerRecord;
+
+function show(patch: Partial<StatementImportProps> = {}) {
+  const props: StatementImportProps = {
+    accounts: accounts as never, records: [coffee], categories: ["日用", "早餐", "其他"], onAddAccount: vi.fn(),
+    onImport: vi.fn<StatementImportProps["onImport"]>((entries) => ({ imported: entries.map(({ importId }) => importId), reason: null })), onUndoImport: vi.fn(), onOpenLedger: vi.fn(), ...patch,
+  };
+  render(<LanguageProvider><StatementImport {...props} /></LanguageProvider>);
+  return props;
+}
+const choose = (name = "bill.pdf") => fireEvent.change(screen.getByLabelText("選擇銀行帳單 PDF"), { target: { files: [new File(["%PDF-"], name)] } });
+
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.mocked(openStatement).mockReset();
+});
+
+describe("StatementImport", () => {
+  test("opens with a password, saves the purchases together, and takes them back", async () => {
+    vi.mocked(openStatement).mockImplementation(async (_, password) => password === "SECRET99" ? { kind: "lines", lines } : { kind: "password", wrong: Boolean(password) });
+    const user = userEvent.setup();
+    const props = show();
+    choose();
+
+    const box = await screen.findByLabelText("「bill.pdf」有密碼");
+    await user.type(box, "nope");
+    await user.click(screen.getByRole("button", { name: "打開" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("密碼不對");
+    expect(box).toHaveValue("");
+    await user.type(box, "SECRET99");
+    await user.click(screen.getByRole("button", { name: "打開" }));
+
+    const purchases = await screen.findByRole("list", { name: "帳單裡的消費" });
+    expect(within(purchases).getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByText(/對得起來/u)).toBeInTheDocument();
+    expect(screen.getByLabelText("這是哪個帳戶的帳單？")).toHaveValue("郵局");
+    // Recorded already, and a transfer: both listed, neither ticked.
+    expect(screen.getByRole("checkbox", { name: /街角咖啡/u, hidden: true })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /房東/u, hidden: true })).not.toBeChecked();
+    expect(document.body.innerHTML).not.toContain("SECRET99");
+    expect(JSON.stringify(Object.entries(window.localStorage))).not.toContain("SECRET99");
+
+    await user.click(screen.getByRole("button", { name: "存入 1 筆 · 支出 $350" }));
+    const [entries] = vi.mocked(props.onImport).mock.calls[0];
+    expect(entries.map(({ row }) => row)).toEqual([expect.objectContaining({ date: "2026-11-03", account: "郵局", amount: "350", merchant: "全聯", category: "日用" })]);
+    await user.click(screen.getByRole("button", { name: "復原" }));
+    expect(props.onUndoImport).toHaveBeenCalledWith([entries[0].importId]);
+  });
+
+  test("saves nothing when the ledger refuses, and says why", async () => {
+    vi.mocked(openStatement).mockResolvedValue({ kind: "lines", lines });
+    const user = userEvent.setup();
+    show({ onImport: vi.fn(() => ({ imported: [], reason: "郵局會變成負的" })) });
+    choose();
+    await user.click(await screen.findByRole("button", { name: /^存入 1 筆/u }));
+    expect(screen.getByRole("alert")).toHaveTextContent("郵局會變成負的");
+    expect(screen.queryByRole("button", { name: "復原" })).toBeNull();
+  });
+
+  test("asks for the account when none fits, and offers to add it", async () => {
+    vi.mocked(openStatement).mockResolvedValue({ kind: "lines", lines });
+    const user = userEvent.setup();
+    const props = show({ accounts: [accounts[1]] as never });
+    choose();
+    expect(await screen.findByRole("button", { name: /^存入/u })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "新增「郵局」帳戶" }));
+    expect(props.onAddAccount).toHaveBeenCalledWith(expect.objectContaining({ name: "郵局", currency: "TWD" }));
+  });
+
+  test("says so when the layout makes no sense, and shows it with the details covered", async () => {
+    vi.mocked(openStatement).mockResolvedValue({ kind: "lines", lines: [line(20, ["王小明 您好", 40]), line(40, ["帳號 12345678", 40])] });
+    show();
+    choose();
+    expect(await screen.findByRole("alert")).toHaveTextContent("看不懂");
+    const layout = screen.getByRole<HTMLTextAreaElement>("textbox", { name: /遮掉個資/u });
+    expect(layout.value).toContain("帳號 00000000");
+    expect(layout.value).not.toMatch(/王|小|明|123/u);
+  });
+
+  test.each([["not-pdf", "不是 PDF"], ["no-text", "是圖片"], ["broken", "打不開"], ["reader-missing", "沒有載入"]] as const)("explains %s", async (kind, words) => {
+    vi.mocked(openStatement).mockResolvedValue({ kind });
+    show();
+    choose();
+    expect(await screen.findByRole("alert")).toHaveTextContent(words);
+  });
+});

@@ -59,7 +59,7 @@ const UNDONE = /失敗|未成功|不成功|未完成|未通過|遭拒|被拒|拒
 const OTHER_MATTER = /存入|入帳|轉入|轉出|轉帳|匯款|匯入|提款|提領|預借|繳款|應繳|帳單|卡費|卡款|薪|包裹|取貨|到貨|即將|將於|預計|滿\s*(?:nt\$?|\$)?\s*\d|消費達|每筆|單筆|(?:請|尚未|待|未)[^,。]{0,12}(?:付款|支付|繳)/iu;
 const ADVERTISEMENT = /即日起|活動期間|首刷|抽獎|登錄|優惠|折扣|回饋|限時|加碼|[享打]\s*\d+\s*折/u;
 
-const BANKS = [
+export const BANKS = [
   "玉山", "國泰", "中信", "中國信託", "台新", "富邦", "永豐", "第一銀行", "一銀", "華南", "兆豐", "合庫", "合作金庫", "聯邦", "元大", "星展",
   "匯豐", "渣打", "遠東", "遠銀", "新光", "上海", "凱基", "樂天", "將來", "王道", "郵局", "中華郵政", "彰化", "彰銀", "台灣銀行", "台銀", "土地銀行", "土銀", "台企銀",
 ];
@@ -67,7 +67,7 @@ const SAME_BANK: Record<string, string> = {
   中國信託: "中信", 合作金庫: "合庫", 第一銀行: "一銀", 中華郵政: "郵局", 彰化: "彰銀", 台灣銀行: "台銀", 土地銀行: "土銀", 遠東: "遠銀",
 };
 
-function banksIn(text: string): Set<string> {
+export function banksIn(text: string): Set<string> {
   return new Set(BANKS.filter((bank) => text.includes(bank)).map((bank) => SAME_BANK[bank] ?? bank));
 }
 
@@ -113,7 +113,8 @@ const NOT_A_SHOP = /^(?:消費|刷卡|簽帳|感應|付款|支付|購物|扣款|
 
 type Shops = { used: readonly string[]; common: readonly string[] };
 
-function knownShop(name: string, shops: readonly string[]): string | undefined {
+/** The shop of a longer name, such as 全聯 in 全聯福利中心-板橋店. */
+export function knownShop(name: string, shops: readonly string[]): string | undefined {
   return [...shops].sort((a, b) => b.length - a.length).find((shop) => name.toLocaleLowerCase().startsWith(shop.toLocaleLowerCase()));
 }
 

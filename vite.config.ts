@@ -11,7 +11,7 @@ function serviceWorker(): Plugin {
     apply: "build",
     enforce: "post",
     generateBundle(_, bundle) {
-      const built = Object.keys(bundle).filter((name) => /\.(js|css|woff2?)$/.test(name)).map((name) => `/${name}`);
+      const built = Object.keys(bundle).filter((name) => /\.(js|css|woff2?)$/.test(name) && !name.includes("pdf-reader")).map((name) => `/${name}`);
       const fixed = ["/favicon.svg", "/manifest.webmanifest", ...readdirSync("public/icons").map((name) => `/icons/${name}`)];
       const files = [...built, ...fixed].sort((a, b) => a.localeCompare(b));
       const page = bundle["index.html"];
@@ -28,8 +28,33 @@ function serviceWorker(): Plugin {
   };
 }
 
+const CHARACTER_MAPS = "node_modules/pdfjs-dist/cmaps";
+
+/**
+ * Puts the character maps of pdf.js next to the app. A statement can name its
+ * Chinese letters by number without saying which letters those are, and these
+ * files say it. The browser fetches only the ones a file needs.
+ */
+function pdfCharacterMaps(): Plugin {
+  return {
+    name: "mealledger-pdf-character-maps",
+    configureServer(server) {
+      server.middlewares.use("/pdf-cmaps", (request, response, next) => {
+        const name = /^\/([\w-]+\.bcmap)$/.exec(request.url ?? "")?.[1];
+        if (!name || !readdirSync(CHARACTER_MAPS).includes(name)) next();
+        else response.end(readFileSync(`${CHARACTER_MAPS}/${name}`));
+      });
+    },
+    generateBundle() {
+      for (const name of readdirSync(CHARACTER_MAPS).filter((file) => file.endsWith(".bcmap"))) {
+        this.emitFile({ type: "asset", fileName: `pdf-cmaps/${name}`, source: readFileSync(`${CHARACTER_MAPS}/${name}`) });
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), serviceWorker()],
+  plugins: [react(), pdfCharacterMaps(), serviceWorker()],
   envPrefix: ["VITE_", "AI_"],
   build: {
     rollupOptions: {
@@ -39,6 +64,8 @@ export default defineConfig({
         // are cached by browsers across deploys.
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;
+          // Loaded only when a bank statement is chosen.
+          if (id.includes("pdfjs-dist")) return "pdf-reader";
           if (id.includes("@supabase")) return "supabase-vendor";
           if (id.includes("lucide-react")) return "icons-vendor";
           if (id.includes("react") || id.includes("scheduler")) return "react-vendor";

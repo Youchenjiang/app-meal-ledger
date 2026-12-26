@@ -1438,6 +1438,128 @@ h2 {
   margin-left: -8px;
 }
 
+.statement-entry {
+  justify-self: center;
+}
+
+.statement-password {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.statement-password > label {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.statement-password > div {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+
+.statement-password input {
+  flex: 1;
+  min-width: 0;
+  max-width: 320px;
+}
+
+.statement-check {
+  margin: 0;
+  font-weight: 700;
+}
+
+.statement-check.agrees {
+  color: var(--brand-text);
+}
+
+.statement-check.differs {
+  color: var(--amber);
+}
+
+.statement-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.statement-rows > li {
+  display: grid;
+  gap: 4px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border-soft);
+}
+
+.statement-rows > li > label {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.statement-rows input[type="checkbox"] {
+  width: 20px;
+  min-height: 20px;
+  height: 20px;
+  margin: 0;
+}
+
+.statement-row-main {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.statement-row-main small {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.statement-row-main .statement-same {
+  color: var(--amber);
+}
+
+.statement-row-amount {
+  white-space: nowrap;
+}
+
+.statement-rows > li:not(.picked) strong,
+.statement-rows > li:not(.picked) .statement-row-amount {
+  color: var(--text-muted);
+}
+
+.statement-rows select {
+  justify-self: start;
+  max-width: calc(100% - 34px);
+  min-height: 44px;
+  margin-left: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  font: inherit;
+}
+
+.statement-save {
+  position: sticky;
+  bottom: calc(var(--mobile-nav-height, 72px) + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  gap: 4px;
+  padding: 8px 0;
+  background: var(--bg-surface);
+}
+
+.statement-layout {
+  width: 100%;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  white-space: pre;
+}
+
 .account-page {
   width: min(440px, 100%);
   margin-inline: auto;

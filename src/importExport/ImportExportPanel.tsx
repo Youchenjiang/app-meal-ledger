@@ -7,6 +7,7 @@ import type { ManualRecordKind } from "../manualLedger/kinds";
 import { formatAmountString } from "../manualLedger/money";
 import { kindLabel, recordTitle } from "../manualLedger/recordDisplay";
 import type { LocalLedgerRecord } from "../manualLedger/records";
+import { StatementImport } from "../statements/StatementImport";
 import { validateCsvBytes } from "./csv";
 import { toImportedTransactionDraft } from "./recordDraft";
 import { readImportFile, reviewImport, type ImportChoices, type ImportFile, type ImportItem } from "./review";
@@ -36,6 +37,7 @@ export function ImportExportPanel(props: ImportExportPanelProps) {
     <article className="panel">
       <div className="panel-heading"><h2 id={props.headingId}>{t("import.panelTitle")}</h2></div>
       <ExportSection accounts={props.accounts} records={props.records} />
+      <StatementImport {...props} />
       <ImportSection {...props} />
     </article>
   );
