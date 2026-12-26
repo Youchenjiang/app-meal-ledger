@@ -5519,7 +5519,7 @@ function SettingsPage({
             name="entity-category"
             legend={t("settings.entityCategory")}
             showLegend
-            options={ENTITY_POLICY_OPTIONS}
+            options={CATEGORY_POLICY_OPTIONS}
             value={entityPolicy.category}
             onChange={(value) => onEntityPolicyChange({ ...entityPolicy, category: value })}
           />
@@ -5763,6 +5763,12 @@ const ENTITY_POLICY_OPTIONS: Array<{ value: AiEntityPolicyOption; labelKey: stri
   { value: "existing", labelKey: "settings.entityPolicyExisting", hintKey: "settings.entityPolicyExistingHint" },
   { value: "ask", labelKey: "settings.entityPolicyAsk", hintKey: "settings.entityPolicyAskHint" },
   { value: "auto", labelKey: "settings.entityPolicyAuto", hintKey: "settings.entityPolicyAutoHint" },
+];
+
+const CATEGORY_POLICY_OPTIONS: typeof ENTITY_POLICY_OPTIONS = [
+  { value: "existing", labelKey: "settings.entityPolicyExisting", hintKey: "settings.entityPolicyCategoryExistingHint" },
+  { value: "ask", labelKey: "settings.entityPolicyAsk", hintKey: "settings.entityPolicyAskHint" },
+  { value: "auto", labelKey: "settings.entityPolicyAuto", hintKey: "settings.entityPolicyCategoryAutoHint" },
 ];
 
 function PasswordInput({ id, value, autoComplete, visible, onValueChange, onToggleVisible }: Readonly<{

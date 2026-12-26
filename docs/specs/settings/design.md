@@ -57,6 +57,17 @@ Settings becomes one page with sections:
 - Read by the AI panel and both voice-capture modes at parse/confirm time;
   entity creation happens only as part of the confirmed write (ADR 0003).
 
+## Monthly Budget
+
+- One amount in one currency, persisted as `mealledger.settings.monthly-budget`
+  and set, changed or removed on the overview, where it is read.
+- What is left is the amount less this month's net spending in that currency,
+  as the overview counts it: refunds add back, transfers and opening balances
+  do not count, and voided entries are left out.
+- What is left is also spread over the days still to come, with today among
+  them. It is shown for the current month only, because past months were not
+  planned with today's amount.
+
 ## Persistence
 
 All related settings live in localStorage behind the existing replaceable

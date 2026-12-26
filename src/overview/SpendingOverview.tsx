@@ -8,6 +8,7 @@ import type { LocalLedgerRecord } from "../manualLedger/records";
 import { isMoneyIn, ledgerDateKey } from "../manualLedger/ledgerGroups";
 import { recordTitle } from "../manualLedger/recordDisplay";
 import { categoryHue, CategoryTile } from "../taxonomy/CategoryTile";
+import { MonthlyBudget } from "./MonthlyBudget";
 import { spentMonthBefore, summarizeSpending, type SpendingSummary } from "./spending";
 
 const TOP_CATEGORIES = 5;
@@ -29,7 +30,8 @@ export function SpendingOverview({ records, today, currency, onOpenLedger, repea
   const [showsAll, setShowsAll] = useState(false);
   const uncategorized = t("overview.uncategorized");
   const nothing: SpendingSummary = { currency, today: { spent: 0, count: 0 }, month: { spent: 0, income: 0, count: 0 }, categories: [] };
-  const [now = nothing] = summarizeSpending(records, today, uncategorized);
+  const current = summarizeSpending(records, today, uncategorized);
+  const [now = nothing] = current;
   const viewed = summarizeSpending(records, today, uncategorized, month);
   // The other month leads with the same currency, so the two can be compared.
   const main = viewed.find((summary) => summary.currency === now.currency) ?? viewed[0] ?? { ...nothing, currency: now.currency };
@@ -70,6 +72,14 @@ export function SpendingOverview({ records, today, currency, onOpenLedger, repea
               ? t("overview.spentByNow", { day: Number(today.slice(8, 10)), total: formatAccountBalance(before, main.currency) })
               : t("overview.spentMonthBefore", { total: formatAccountBalance(before, main.currency) })}
           </p>
+        ) : null}
+        {month === thisMonth ? (
+          <MonthlyBudget
+            currency={now.currency}
+            spentIn={(planned) => current.find((summary) => summary.currency === planned)?.month.spent ?? 0}
+            today={today}
+            lastMonth={spentMonthBefore(records, `${thisMonth}-31`, thisMonth, now.currency)}
+          />
         ) : null}
         {others.map((summary) => (
           <p className="spending-other" key={summary.currency}>
