@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { LanguageProvider } from "../i18n/react";
 import type { LocalLedgerRecord } from "../manualLedger/records";
-import { budgetFrom, budgetLeft, readBudget, writeBudget } from "./budget";
+import { billsToCome, budgetFrom, budgetLeft, readBudget, writeBudget } from "./budget";
 import { SpendingOverview } from "./SpendingOverview";
 
 const record = (id: number, patch: Partial<LocalLedgerRecord>) => ({
@@ -60,6 +60,17 @@ test("sets, changes and removes the budget on the overview", async () => {
   await user.click(screen.getByRole("button", { name: "拿掉預算" }));
   expect(screen.getByRole("button", { name: "設每月預算" })).toBeInTheDocument();
   expect(readBudget()).toBeNull();
+});
+
+test("sets aside the monthly bills that are not written down yet", () => {
+  const bill = (id: number, patch: Partial<LocalLedgerRecord>) => record(id, { localDate: "2026-11-28", recurrenceStatus: "active", repeatNext: "2026-12-28", amount: "1200", ...patch });
+  const records = [record(1, { amount: "2000" }), bill(2, {}), bill(3, { repeatNext: "2027-01-05" }), bill(4, { recurrenceStatus: "paused" }), bill(5, { kind: "income" }), bill(6, { currency: "JPY" }), bill(7, { recordState: "voided" })];
+  expect(billsToCome(records, "TWD", "2026-12-26")).toBe(1200);
+  writeBudget({ amount: "5000", currency: "TWD" });
+  show(records);
+  expect(screen.getByText("$3,000")).toBeInTheDocument();
+  expect(screen.getByText("預算 $5,000 · 還有 6 天，平均一天 $300")).toBeInTheDocument();
+  expect(screen.getByText("每月的帳還有 $1,200 沒記，平均裡已經先扣掉")).toBeInTheDocument();
 });
 
 test("holds the budget against its own currency only", () => {

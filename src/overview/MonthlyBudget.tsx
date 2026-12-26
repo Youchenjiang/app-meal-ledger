@@ -4,11 +4,13 @@ import { formatAccountBalance } from "../manualLedger/balances";
 import { budgetFrom, budgetLeft, readBudget, writeBudget, type MonthlyBudget as Budget } from "./budget";
 
 /** What is left to spend this month, or the way to say how much that may be. */
-export function MonthlyBudget({ currency, spentIn, today, lastMonth }: Readonly<{
+export function MonthlyBudget({ currency, spentIn, comingIn, today, lastMonth }: Readonly<{
   /** The currency a new budget is set in. */
   currency: string;
   /** What this month has cost in one currency. */
   spentIn: (currency: string) => number;
+  /** What monthly bills will still cost this month in one currency. */
+  comingIn: (currency: string) => number;
   today: string;
   /** What the whole month before had cost, to go by, or null when that is unknown. */
   lastMonth: number | null;
@@ -56,7 +58,8 @@ export function MonthlyBudget({ currency, spentIn, today, lastMonth }: Readonly<
 
   if (!budget) return <button className="quiet-action monthly-budget-start" type="button" onClick={() => setTyped("")}>{t("budget.set")}</button>;
 
-  const { left, days, perDay, used } = budgetLeft(budget, spentIn(budget.currency), today);
+  const coming = comingIn(budget.currency);
+  const { left, days, perDay, used } = budgetLeft(budget, spentIn(budget.currency), today, coming);
   const over = left < 0;
   return (
     <div className={`monthly-budget${over ? " over" : ""}`}>
@@ -70,6 +73,7 @@ export function MonthlyBudget({ currency, spentIn, today, lastMonth }: Readonly<
         {t("budget.of", { total: formatAccountBalance(Number(budget.amount), budget.currency) })}
         {perDay > 0 ? ` · ${t(days === 1 ? "budget.lastDay" : "budget.perDay", { days, amount: formatAccountBalance(perDay, budget.currency) })}` : ""}
       </p>
+      {coming > 0 ? <p className="field-help">{t(perDay > 0 && days > 1 ? "budget.comingTaken" : "budget.coming", { amount: formatAccountBalance(coming, budget.currency) })}</p> : null}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import type { LocalLedgerRecord } from "../manualLedger/records";
 import { isMoneyIn, ledgerDateKey } from "../manualLedger/ledgerGroups";
 import { recordTitle } from "../manualLedger/recordDisplay";
 import { categoryHue, CategoryTile } from "../taxonomy/CategoryTile";
+import { billsToCome } from "./budget";
 import { MonthlyBudget } from "./MonthlyBudget";
 import { spentMonthBefore, summarizeSpending, type SpendingSummary } from "./spending";
 
@@ -77,6 +78,7 @@ export function SpendingOverview({ records, today, currency, onOpenLedger, repea
           <MonthlyBudget
             currency={now.currency}
             spentIn={(planned) => current.find((summary) => summary.currency === planned)?.month.spent ?? 0}
+            comingIn={(planned) => billsToCome(records, planned, today)}
             today={today}
             lastMonth={spentMonthBefore(records, `${thisMonth}-31`, thisMonth, now.currency)}
           />

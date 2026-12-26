@@ -2207,6 +2207,19 @@ h2 {
   border-top: 1px solid var(--border-soft);
 }
 
+.monthly-budget .form-field input {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 18px;
+}
+
 .monthly-budget-left {
   display: flex;
   flex-wrap: wrap;

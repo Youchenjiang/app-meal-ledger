@@ -65,7 +65,8 @@ Settings becomes one page with sections:
   as the overview counts it: refunds add back, transfers and opening balances
   do not count, and voided entries are left out.
 - What is left is also spread over the days still to come, with today among
-  them. It is shown for the current month only, because past months were not
+  them, after setting aside active monthly expenses that are due this month and
+  not recorded yet, by their latest amount. It is shown for the current month only, because past months were not
   planned with today's amount.
 
 ## Persistence

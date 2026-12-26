@@ -188,6 +188,8 @@ export const enUS: Record<string, string> = {
   "budget.over": "Over budget this month by",
   "budget.of": "Budget {total}",
   "budget.perDay": "{days} days to go, {amount} a day",
+  "budget.coming": "Monthly bills of {amount} are still to be recorded",
+  "budget.comingTaken": "Monthly bills of {amount} are still to be recorded, and the daily figure already leaves them out",
   "budget.lastDay": "last day of the month",
   "budget.notAnAmount": "Enter an amount above 0.",
   "budget.notKept": "This device could not keep the budget. Free up some space and try again.",

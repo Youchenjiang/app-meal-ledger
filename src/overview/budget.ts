@@ -1,4 +1,6 @@
 import { minorUnitsToMajorNumber, parseMinorUnits } from "../manualLedger/money";
+import type { LocalLedgerRecord } from "../manualLedger/records";
+import { isRepeating, nextRepeatDate } from "../manualLedger/repeats";
 
 /** What someone means to spend in a month, in one currency. */
 export type MonthlyBudget = { amount: string; currency: string };
@@ -36,23 +38,35 @@ export type BudgetLeft = {
   left: number;
   /** Days still to come this month, with today among them. */
   days: number;
-  /** What is left for each of those days, rounded down. */
+  /** What is left for each of those days once the monthly bills are paid, rounded down. */
   perDay: number;
   /** How much of the budget is spent, from 0 to 1. */
   used: number;
 };
 
-export function budgetLeft(budget: MonthlyBudget, spent: number, today: string): BudgetLeft {
+/** Monthly spending that is due before this month ends and is not written down yet, by its latest amount. */
+export function billsToCome(records: readonly LocalLedgerRecord[], currency: string, today: string): number {
+  const month = today.slice(0, 7);
+  let units = 0n;
+  for (const record of records) {
+    if (record.kind !== "expense" || record.currency !== currency || !isRepeating(record) || record.recurrenceStatus !== "active") continue;
+    if (nextRepeatDate(record, today).startsWith(month)) units += parseMinorUnits(record.amount, currency) ?? 0n;
+  }
+  return minorUnitsToMajorNumber(units, currency);
+}
+
+export function budgetLeft(budget: MonthlyBudget, spent: number, today: string, toCome = 0): BudgetLeft {
   const { amount, currency } = budget;
   const planned = parseMinorUnits(amount, currency) ?? 0n;
   const gone = parseMinorUnits(String(spent), currency) ?? 0n;
   const left = planned - gone;
+  const free = left - (parseMinorUnits(String(toCome), currency) ?? 0n);
   const [year, month, day] = today.split("-").map(Number);
   const days = new Date(year, month, 0).getDate() - day + 1;
   return {
     left: minorUnitsToMajorNumber(left, currency),
     days,
-    perDay: left > 0n ? minorUnitsToMajorNumber(left / BigInt(days), currency) : 0,
+    perDay: free > 0n ? minorUnitsToMajorNumber(free / BigInt(days), currency) : 0,
     // More money came back than went out: nothing of the budget is used.
     used: Math.min(1, Math.max(0, Number(gone) / Number(planned))),
   };
