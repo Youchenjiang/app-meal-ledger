@@ -236,6 +236,15 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
       setNotice({ tone: "info", text: record ? t("command.last", { topic, day: friendlyDate(record.localDate, localToday()), amount: formatAmountString(record.amount, record.currency) }) : t("command.never", { topic }) });
       return;
     }
+    if (command.kind === "nothing") {
+      setNotice({ tone: "info", text: t("command.nothingSpent"), withBudget: true });
+      return;
+    }
+    if (command.kind === "owed") {
+      const { name, amount, toMe } = command;
+      setNotice({ tone: "info", text: t(toMe ? "command.owedToMe" : "command.iOwe", { name, amount }) });
+      return;
+    }
     if (command.kind === "save") {
       if (ready.length > 0) saving.start(ready.map(({ id }) => id));
       else setNotice({ tone: "error", text: t(suggestions.length > 0 ? "command.notReady" : "command.nothingToSave") });

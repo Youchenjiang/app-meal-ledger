@@ -25,6 +25,9 @@ export type Command =
   | Readonly<{ kind: "last"; topic: string }>
   // 存入 said out loud, for what is waiting on the page.
   | Readonly<{ kind: "save" }>
+  // 今天沒花錢, and 小明欠我五百: no money moved.
+  | Readonly<{ kind: "nothing" }>
+  | Readonly<{ kind: "owed"; name: string; toMe: boolean; amount: string }>
   | Readonly<{ kind: "ask"; income: boolean; period: string; from: string; to: string; topic: string }>;
 
 const LAST = "(?:剛剛|剛才|上|前|最後|最新)(?:面|的)?[那這一]{0,2}筆|[那這]一?筆";
@@ -51,6 +54,10 @@ const REMOVE_NAMED = [
 ];
 
 const SAVE = /^(?:(?:全部|都|通通)?(?:存入|存起來|存檔|確認)|好|對|可以|沒問題|沒錯|ok)$/iu;
+
+const NOTHING = /^(?:我?(?:今天|昨天|早餐|午餐|晚餐|中午|晚上|早上))*(?:都|完全)?沒有?花(?:到)?(?:什麼)?錢?$/u;
+const THEY_OWE = new RegExp(String.raw`^([^\d,，]{1,6}?)(?:還|總共)?欠我(?:錢)?\s*${NUMBER}$`, "iu");
+const I_OWE = new RegExp(String.raw`^我?(?:還|總共)?欠(?!款|費|繳|稅)([^\d,，]{1,6}?)(?:錢)?\s*${NUMBER}$`, "iu");
 
 const HOW_MUCH = /多少(?:錢|塊|元)?$/u;
 const MONEY_LEFT = /^(?:這個?月|本月)?的?(?:預算)?我?(?:還|只)(?:剩下?|能花|可以花|能用|可以用|有)多少(?:錢|預算)?(?:可以花|能花|可以用)?$|^預算(?:還|只)?剩下?多少(?:錢)?$/u;
@@ -154,6 +161,9 @@ export function readCommand(sentence: string, today: string, known: Known): Comm
   const said = whole
     .replace(/(?<=.)(?:了|喔|啦|吧|呢|嗎|好了)+$/u, "");
   if (SAVE.test(said)) return { kind: "save" };
+  if (NOTHING.test(whole)) return { kind: "nothing" };
+  const owed = THEY_OWE.exec(whole) ?? I_OWE.exec(whole);
+  if (owed) return { kind: "owed", name: owed[1].trim(), toMe: THEY_OWE.test(whole), amount: numberOf(owed[2]) };
   const budget = numberOf(SET_BUDGET.exec(said)?.[1] ?? "");
   if (budget) return { kind: "set-budget", amount: budget };
   const holder = BALANCE.exec(said)?.[1];

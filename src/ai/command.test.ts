@@ -120,3 +120,10 @@ test("finds the last time something was paid for", () => {
   expect(lastRecordOf(records, "加油", today)?.amount).toBe("1200");
   expect(lastRecordOf(records, "房租", today)).toBeNull();
 });
+
+test("records nothing when no money moved", () => {
+  for (const sentence of ["今天沒花錢", "今天都沒有花錢", "午餐沒花錢"]) expect(read(sentence)).toEqual({ kind: "nothing" });
+  expect(read("小明欠我五百")).toEqual({ kind: "owed", name: "小明", toMe: true, amount: "500" });
+  expect(read("欠小明300")).toEqual({ kind: "owed", name: "小明", toMe: false, amount: "300" });
+  for (const entry of ["茶30他欠我15", "小明還我500", "欠費補繳300", "花錢買書300"]) expect(read(entry)).toBeNull();
+});

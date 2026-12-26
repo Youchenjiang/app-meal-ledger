@@ -314,6 +314,24 @@ describe("everyday sentences that used to be read wrong", () => {
     expect(at("這禮拜買菜800", "2026-12-26")).toEqual(["12-26 800"]);
   });
 
+  test("reads which way the money went in longer sentences", () => {
+    expect(first("昨天買的衣服退了1200")).toMatchObject({ kind: "income", amount: "1200" });
+    expect(first("報帳下來兩千三")).toMatchObject({ kind: "income", amount: "2300" });
+    expect(read("中午吃火鍋每個人450我先幫大家刷卡總共1800")).toHaveLength(1);
+    expect(first("中午吃火鍋每個人450我先幫大家付總共1800")).toMatchObject({ itemName: "火鍋", amount: "1800", note: "每人 450" });
+    const shared = parseLedgerSentence("午餐120小明欠我60", context);
+    expect(shared).toEqual([expect.objectContaining({ itemName: "午餐", amount: "120", note: "小明欠我 60" })]);
+  });
+
+  test("reads a service fee, half a dollar, and a price for each of a weight", () => {
+    expect(first("牛排580加一成服務費")).toMatchObject({ itemName: "牛排", amount: "638" });
+    expect(first("買菜八百七十三塊半")).toMatchObject({ amount: "873.5" });
+    expect(first("午餐80元半糖綠茶")).toMatchObject({ amount: "80" });
+    expect(first("水果一斤60買兩斤")).toMatchObject({ itemName: "水果兩斤", amount: "120" });
+    expect(first("去加油站加了95加滿共1350")).toMatchObject({ itemName: "加油", amount: "1350" });
+    expect(first("每週三鋼琴課800")).toMatchObject({ itemName: "鋼琴課", amount: "800" });
+  });
+
   test("keeps money put aside out of the spending", () => {
     for (const sentence of ["存錢5000", "存5000", "昨天存了5000"]) {
       expect(parseLedgerSentence(sentence, context)).toEqual([expect.objectContaining({ kind: "transfer", amount: "5000", transferAccount: "" })]);
