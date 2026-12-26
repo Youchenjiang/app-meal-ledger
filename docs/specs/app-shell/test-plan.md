@@ -33,7 +33,7 @@ React Testing Library covers the local-only entry point, all core navigation, sa
 
 Run `npm run test:e2e`.
 
-Playwright uses a dedicated local Vite server on `127.0.0.1:4174`, so it does not reuse the regular development server. It covers the local-only-to-Ledger draft flow, console/page errors, and document-level horizontal overflow at 1440px desktop, 720px compact, and 390px mobile viewports.
+Playwright uses a dedicated local Vite server on `127.0.0.1:4174`, so it does not reuse the regular development server. The offline check runs against a built copy on `127.0.0.1:4175`, because the service worker exists only in a build. It covers the local-only-to-Ledger draft flow, console/page errors, and document-level horizontal overflow at 1440px desktop, 720px compact, and 390px mobile viewports.
 
 Playwright HTML reports and failed-test artifacts remain ignored by git.
 

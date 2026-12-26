@@ -46,6 +46,7 @@ import { belowZeroReason, negativeBalanceRejectionReason, readNegativeBalancePol
 import { calculateAccountBalances, formatAccountBalance } from "./manualLedger/balances";
 import { calculateAccountReports, type AccountReport } from "./manualLedger/reports";
 import { ledgerDateKey } from "./manualLedger/ledgerGroups";
+import { keepStorage } from "./pwa/install";
 import { FlowSummary, LedgerRecordList } from "./manualLedger/LedgerRecordList";
 import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecordBundle, updateOfficialRecord, voidOfficialRecord, type EditableRecordFields, type LocalAuditEvent, type LocalLedgerRecord, type UnresolvedExpenseConversion } from "./manualLedger/records";
 import { isOpeningBalance, kindLabel, recordDisplayName, recordTitle } from "./manualLedger/recordDisplay";
@@ -1203,6 +1204,11 @@ function AuthenticatedApp() {
       current,
     ));
   };
+
+  const hasRecords = records.length > 0;
+  useEffect(() => {
+    if (hasRecords) keepStorage();
+  }, [hasRecords]);
 
   const openLedger = (filter?: LedgerPreset) => {
     navigate(navItemFor("ledger"));
