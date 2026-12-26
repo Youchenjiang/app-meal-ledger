@@ -1,3 +1,4 @@
+import { asMeant, banksIn, isCreditCard, plainName, withOwnAccountNames } from "./banks";
 import type { AiSuggestionInput } from "./parse";
 
 // On-device parser for spoken or typed ledger sentences.
@@ -460,36 +461,39 @@ export function guessCategory(itemName: string, counterparty: string, context: P
 
 type AccountMention = { name: string; index: number; length: number; destination: boolean };
 
-const CREDIT_CARD = /信用卡|visa|master|jcb|(?:(?<!悠遊|金融)卡$)/iu;
-const PAYMENT_NAME = /卡|現金|錢包|pay|銀行|帳戶|街口/iu;
+const PAYMENT_NAME = /卡|現金|錢包|pay|銀行|郵政|帳戶|街口/iu;
+/** A name that means paying wherever it stands. 玉山 and 上海 are places as well. */
+function namesPayment(name: string): boolean {
+  return PAYMENT_NAME.test(name) || [...banksIn(plainName(name))].some((bank) => !["郵局", "玉山", "上海", "將來", "遠銀", "彰銀"].includes(bank));
+}
 
 export function accountMentions(text: string, accounts: LocalParseContext["accounts"], transfer: boolean): AccountMention[] {
   const mentions: AccountMention[] = [];
   const names = accounts.map((account) => account.name).filter((name) => name.trim().length >= 2).sort((a, b) => b.length - a.length);
   const lower = text.toLocaleLowerCase();
   for (const name of names) {
-    const index = lower.indexOf(name.toLocaleLowerCase());
+    const index = plainName(lower).indexOf(plainName(name).toLocaleLowerCase());
     if (index === -1 || mentions.some((other) => index < other.index + other.length && other.index < index + name.length)) continue;
     const before = text.slice(0, index);
     const after = text.slice(index + name.length);
     // 買悠遊卡 buys the card itself.
     if (!transfer && /(?:買|辦|補辦)\s*$/u.test(before)) continue;
-    const marked = /(?:用|刷|從|以|拿)\s*$/u.test(before) || /^\s*(?:付|支付|刷|結帳|領|(?:信用|金融|簽帳)?卡(?!片|套|通))/u.test(after);
-    if (!transfer && !marked && !PAYMENT_NAME.test(name)) continue;
-    mentions.push({ name, index, length: name.length, destination: /(?:到|給|入|進|至)\s*$/u.test(before) });
+    const marked = /(?:用|刷|從|以|拿)\s*$/u.test(before) || /^\s*(?:付|支付|刷|結帳|領|扣|提|轉|匯|存|(?:信用|金融|簽帳)?卡(?!片|套|通))/u.test(after);
+    if (!transfer && !marked && !namesPayment(name)) continue;
+    mentions.push({ name, index, length: name.length, destination: /(?:到|給|入|進|至|存)\s*$/u.test(before) || /^\s*存款/u.test(after) });
   }
   return mentions.sort((a, b) => a.index - b.index);
 }
 
 // "刷卡" and "付現" name a kind of account rather than an account.
 function impliedAccount(text: string, accounts: LocalParseContext["accounts"]): { name: string; phrase: RegExp } | null {
-  const kinds: ReadonlyArray<[RegExp, RegExp]> = [
-    [/刷(?:信用)?卡|用?信用卡(?:付)?/u, CREDIT_CARD],
-    [/付現金?|用現金(?:付)?|現金付/u, /現金|錢包|cash|wallet/iu],
+  const kinds: ReadonlyArray<[RegExp, (name: string) => boolean]> = [
+    [/刷(?:信用)?卡|用?信用卡(?:付)?/u, isCreditCard],
+    [/付現金?|用現金(?:付)?|現金付/u, (name) => /現金|錢包|cash|wallet/iu.test(name)],
   ];
-  for (const [phrase, accountPattern] of kinds) {
+  for (const [phrase, isKind] of kinds) {
     if (!phrase.test(text)) continue;
-    const account = accounts.find(({ name }) => accountPattern.test(name));
+    const account = accounts.find(({ name }) => isKind(name));
     if (account) return { name: account.name, phrase };
   }
   return null;
@@ -500,8 +504,8 @@ const WALLET = String.raw`(?:line|apple|google|samsung|台灣|臺灣|pi)\s*(?:pa
 const WALLET_PHRASE = new RegExp(`(?:用|刷|以)\\s*(${WALLET})\\s*(?:付款|支付|付|結帳)?(?:的|了)?|(${WALLET})\\s*(?:付款|支付|付|結帳)(?:的|了)?`, "iu");
 
 function removeAccount(text: string, mention: AccountMention): string {
-  const before = text.slice(0, mention.index).replace(/(?:用|刷|從|以|拿|到|給|入|進|至)\s*$/u, " ");
-  const after = text.slice(mention.index + mention.length).replace(/^\s*(?:信用|金融|簽帳)?卡(?!片|套|通)/u, " ").replace(/^\s*(?:支付|付款|付|刷|結帳)(?:的|了)?/u, " ");
+  const before = text.slice(0, mention.index).replace(/(?:用|刷|從|以|拿|到|給|存進|存入|入|進|至)\s*$/u, " ");
+  const after = text.slice(mention.index + mention.length).replace(/^\s*(?:信用|金融|簽帳)?卡(?!片|套|通)/u, " ").replace(/^\s*(?:支付|付款|付|刷卡?|結帳|扣款|扣)(?:的|了)?/u, " ");
   return `${before} ${after}`;
 }
 
@@ -751,9 +755,9 @@ export function billedCard(text: string, accounts: LocalParseContext["accounts"]
   const before = (said[1] ?? said[2] ?? "").trimEnd().toLocaleLowerCase();
   // 用玉山卡繳費 pays some fee with the card.
   if (/(?:(?<!信)用|刷).{0,8}卡繳[費款]/u.test(text)) return null;
-  const cards = accounts.filter(({ name }) => CREDIT_CARD.test(name));
+  const cards = accounts.filter(({ name }) => isCreditCard(name));
   const named = cards.find(({ name }) => {
-    const bank = name.replace(/(?:信用)?卡$/u, "").trim().toLocaleLowerCase();
+    const bank = plainName(name).replace(/(?:信用)?卡$/u, "").trim().toLocaleLowerCase();
     return bank && before.endsWith(bank);
   });
   if (named) return { name: named.name, named: true };
@@ -764,7 +768,7 @@ const STORED_VALUE = /儲值|加值/u;
 const WITHDRAWAL = /提款|領錢|提領|(?:(?:^|[^認])領[了出]?(?:現金)?\s*$)/u;
 const PAID_OUT = /發票|獎|薪|津貼|補助|紅包|年金|退休/u;
 
-const TRANSFER_WORDS = /存\s*[到進入]|轉(?![角運賣蛋])|提款|領錢|提領/u;
+const TRANSFER_WORDS = /存\s*[到進入款]|存(?=\S{0,6}(?:銀行|郵政|郵局|帳戶))|匯(?!率)|轉(?![角運賣蛋])|提款|領錢|提領/u;
 
 function transferInput(text: string, amount: string, base: AiSuggestionInput, explicit: string[], context: LocalParseContext): AiSuggestionInput | null {
   const card = billedCard(text, context.accounts);
@@ -772,7 +776,7 @@ function transferInput(text: string, amount: string, base: AiSuggestionInput, ex
   if (!card && !withdrawal && !STORED_VALUE.test(text) && !TRANSFER_WORDS.test(text)) return null;
   const mentions = accountMentions(text, context.accounts, true);
   if (card) {
-    const source = mentions.find((mention) => mention.name !== card.name && !CREDIT_CARD.test(mention.name));
+    const source = mentions.find((mention) => mention.name !== card.name && !isCreditCard(mention.name));
     return { ...base, kind: "transfer", account: source?.name ?? "", transferAccount: card.name, amount, explicit: ["kind", ...(card.named ? ["transferAccount"] : []), ...explicit, ...(source ? ["account"] : [])] };
   }
   if (withdrawal) {
@@ -781,6 +785,8 @@ function transferInput(text: string, amount: string, base: AiSuggestionInput, ex
     if (!cash) return null;
     return { ...base, kind: "transfer", account: source?.name ?? "", transferAccount: cash.name, amount, explicit: ["kind", ...explicit, ...(source ? ["account"] : [])] };
   }
+  // 薪水存進台銀 is pay that came in there, not a move from another account.
+  if (INCOME_WORDS.test(text) && !PAID_TO.test(text) && mentions.length < 2) return null;
   // 儲值悠遊卡 and 悠遊卡加值 put money on the card; it is spent on the ride.
   const topped = STORED_VALUE.test(text)
     ? mentions.find((mention) => /(?:儲值|加值)(?:到|進)?\s*$/u.test(text.slice(0, mention.index)) || /^\s*(?:自動)?(?:儲值|加值)/u.test(text.slice(mention.index + mention.length)))
@@ -920,7 +926,7 @@ function onEachDay(text: string): string {
  * with an empty amount so the caller can ask for it instead of losing it.
  */
 export function parseLedgerSentence(sentence: string, context: LocalParseContext): AiSuggestionInput[] {
-  const normalized = sentence.normalize("NFKC").replace(/臺/gu, "台").replace(/(\d),(?=\d{3}(?!\d))/gu, "$1");
+  const normalized = withOwnAccountNames(asMeant(sentence.normalize("NFKC")).replace(/臺/gu, "台").replace(/(\d),(?=\d{3}(?!\d))/gu, "$1"), context.accounts);
   const historyShops = (context.history ?? []).map((entry) => entry.counterparty).filter((name) => name.length >= 2);
   const shops = [...new Set([...KNOWN_SHOPS, ...historyShops])];
   const names = [

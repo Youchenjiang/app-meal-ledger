@@ -1,3 +1,4 @@
+import { accountNamed } from "./banks";
 import { t } from "../i18n";
 import { createTransactionDraft, missingCounterpartyLabel, missingItemNameLabel, type DraftForm, type RecurrenceChoice, type TransactionDraft } from "../appShell/drafts";
 import { DEFAULT_AI_ENTITY_POLICY, type AiEntityPolicy } from "./entityPolicy";
@@ -95,9 +96,7 @@ function repeatChoice(value: unknown): RecurrenceChoice {
 }
 
 function matchAccount(value: unknown, accounts: AiLedgerAccounts): { name: string; currency: string } | null {
-  const raw = asText(value);
-  const normalized = raw.toLocaleLowerCase();
-  return accounts.find((account) => account.name.toLocaleLowerCase() === normalized) ?? null;
+  return accountNamed(asText(value), accounts);
 }
 
 function matchCategory(value: unknown, categories: string[]): string {

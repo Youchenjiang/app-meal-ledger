@@ -1,3 +1,4 @@
+import { accountNamed } from "./banks";
 import { t } from "../i18n";
 import { createTransactionDraft, type DraftForm, type TransactionDraft } from "../appShell/drafts";
 import type { AiEntityPolicy } from "./entityPolicy";
@@ -184,8 +185,7 @@ function resolveCategoryField(
 }
 
 function matchAccountName(value: string, accounts: AiLedgerAccounts): { name: string; currency: string } | null {
-  const normalized = value.toLocaleLowerCase();
-  return accounts.find((account) => account.name.toLocaleLowerCase() === normalized) ?? null;
+  return accountNamed(value, accounts);
 }
 
 function matchCategoryName(value: string, categories: string[]): string {

@@ -2,6 +2,7 @@ import { shiftMonth } from "../appShell/dates";
 import { ledgerDateKey } from "../manualLedger/ledgerGroups";
 import type { LocalLedgerRecord } from "../manualLedger/records";
 import { searchRecords } from "../manualLedger/search";
+import { accountNamed } from "./banks";
 import { accountMentions, chineseNumber, findDate } from "./localParse";
 
 /** One thing about an entry that a sentence changes. */
@@ -100,6 +101,8 @@ function fixTo(value: string, today: string, { accounts, categories }: Known): F
   if (found?.matched === value) return { date: found.date };
   const category = categories.find((name) => name === value || `${name}類` === value);
   if (category) return { category };
+  const own = accountNamed(value.replace(/^(?:用|刷|從)/u, "").replace(/(?:付|刷)$/u, ""), accounts);
+  if (own) return { account: own.name };
   const [mention] = accountMentions(value, accounts, false);
   if (mention && value.replace(/^(?:用|刷|從)/u, "").replace(/(?:付|刷)$/u, "").length <= mention.length + 1) return { account: mention.name };
   const cards = accounts.filter(({ name }) => name.includes("信用卡"));
@@ -142,7 +145,9 @@ export function readCommand(sentence: string, today: string, known: Known): Comm
     const match = pattern.exec(said);
     if (match) return { kind: "remove", name: match[1].trim() };
   }
-  return question(said, today);
+  const asked = question(said, today);
+  // 台銀花了多少 asks about 臺灣銀行.
+  return asked?.kind === "ask" ? { ...asked, topic: accountNamed(asked.topic, known.accounts)?.name ?? asked.topic } : asked;
 }
 
 type Named = Readonly<{ itemName?: unknown; counterparty?: unknown; category?: unknown }>;
