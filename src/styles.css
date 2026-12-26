@@ -3711,6 +3711,7 @@ button.spending-category-name:focus-visible::after {
   overflow-wrap: anywhere;
 }
 
+.record-state-label,
 .danger-action {
   color: var(--danger-text);
   font-weight: 700;

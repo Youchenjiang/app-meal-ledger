@@ -62,7 +62,7 @@ WHEN the delete behavior is 作廢
 THE SYSTEM SHALL keep deleted ledger records stored, marked voided, and
 excluded from balances and reports. The ledger lists them under a closed
 "已作廢" section, not among the days, and offers 復原 there and right after the
-delete. Restoring a transfer restores the fee voided with it.
+delete, which therefore asks no question first. Restoring a transfer restores the fee voided with it.
 
 WHEN the delete behavior is 真正刪除
 THE SYSTEM SHALL remove the ledger record and its bundle children entirely,

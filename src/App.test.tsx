@@ -1292,7 +1292,6 @@ describe("App shell draft flow", () => {
 
     await user.click(screen.getByRole("button", { name: "編輯" }));
     await user.click(screen.getByRole("button", { name: "作廢" }));
-    await user.click(screen.getByRole("button", { name: "確認" }));
     expect(screen.getByText("「香蕉」已作廢。")).toBeInTheDocument();
     expect(screen.getByText("已作廢的 1 筆")).toBeInTheDocument();
 
@@ -1920,7 +1919,6 @@ describe("ledger days and filters", () => {
 
     await user.click(within(screen.getByText("轉帳").closest("article") as HTMLElement).getByRole("button", { name: "編輯" }));
     await user.click(screen.getByRole("button", { name: "作廢" }));
-    await user.click(screen.getByRole("button", { name: "確認" }));
     const states = () => (JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<{ recordState: string }>).map((record) => record.recordState);
     expect(states()).toEqual(["voided", "voided"]);
 

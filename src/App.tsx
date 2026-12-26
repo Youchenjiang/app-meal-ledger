@@ -2408,6 +2408,11 @@ function LedgerPage({
   const [lastVoidedId, setLastVoidedId] = useState<string | null>(null);
   const [restoreProblem, setRestoreProblem] = useState<string | null>(null);
   const lastVoided = records.find((item) => item.id === lastVoidedId && item.recordState === "voided");
+  const deleteNow = (id: string) => {
+    onDeleteRecord(id);
+    setLastVoidedId(id);
+    setRestoreProblem(null);
+  };
   const restore = (id: string) => {
     setRestoreProblem(onRestoreRecord(id));
     setLastVoidedId(null);
@@ -2448,7 +2453,9 @@ function LedgerPage({
             deleteLabel={hardDelete ? t("ledger.delete") : t("ledger.void")}
             onDelete={() => {
               setEditingRecordId(null);
-              setDeleteConfirmRecordId(editingRecord.id);
+              // Voiding can be taken back, so it asks nothing; removing asks first.
+              if (hardDelete) setDeleteConfirmRecordId(editingRecord.id);
+              else deleteNow(editingRecord.id);
             }}
             onCancel={() => setEditingRecordId(null)}
             onSave={(patch) => {
@@ -2491,13 +2498,11 @@ function LedgerPage({
       ) : null}
       {deleteConfirmRecord ? (
         <ConfirmActionDialog
-          title={hardDelete ? t("ledger.delete") : t("ledger.void")}
-          message={hardDelete ? t("ledger.deleteConfirm") : t("ledger.voidConfirm")}
+          title={t("ledger.delete")}
+          message={t("ledger.deleteConfirm")}
           onCancel={() => setDeleteConfirmRecordId(null)}
           onConfirm={() => {
-            onDeleteRecord(deleteConfirmRecord.id);
-            setLastVoidedId(deleteConfirmRecord.id);
-            setRestoreProblem(null);
+            deleteNow(deleteConfirmRecord.id);
             setDeleteConfirmRecordId(null);
           }}
         />

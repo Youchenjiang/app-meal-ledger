@@ -229,7 +229,6 @@ export const enUS: Record<string, string> = {
   "ledger.currentCycleOnlyHint": "This record applies to the current cycle only and will not repeat.",
   "ledger.edit": "Edit",
   "ledger.void": "Void",
-  "ledger.voidConfirm": "Void this record? It leaves the balance and spending, and you can bring it back later.",
   "ledger.delete": "Delete",
   "ledger.deleteConfirm": "Permanently delete this record? This cannot be undone.",
   "ledger.saveChanges": "Save changes",

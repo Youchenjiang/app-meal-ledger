@@ -230,7 +230,6 @@ export const zhTW: Record<string, string> = {
   "ledger.currentCycleOnlyHint": "此記錄只記錄本期，不會重複。",
   "ledger.edit": "編輯",
   "ledger.void": "作廢",
-  "ledger.voidConfirm": "要作廢這筆嗎？餘額和花費會跟著改，之後還可以復原。",
   "ledger.delete": "刪除",
   "ledger.deleteConfirm": "要刪除這筆嗎？刪掉就找不回來了。",
   "ledger.saveChanges": "儲存變更",
