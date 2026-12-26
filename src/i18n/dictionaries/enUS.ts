@@ -460,7 +460,7 @@ export const enUS: Record<string, string> = {
   // --- settings ---
   "settings.sectionsAria": "Settings sections",
   "import.exportFormat": "Export format",
-  "settings.accountTab": "Account",
+  "settings.accountTab": "Sign in",
   "settings.dataTab": "Data",
   "settings.categoriesTab": "Categories",
   "settings.preferencesTab": "Preferences",
@@ -519,9 +519,15 @@ export const enUS: Record<string, string> = {
   "settings.sourceExists": "This source already exists.",
 
   // --- account setup panel ---
-  "settings.accountPanelTitle": "Ledger accounts",
-  "settings.accountPanelEyebrow": "Local setup",
+  "settings.accountPanelTitle": "Accounts",
+  "settings.accountPanelEyebrow": "Cash, bank, cards",
   "settings.availableAccountsAria": "Available accounts",
+  "settings.accountsTab": "Accounts",
+  "settings.editAccountTitle": "Edit {name}",
+  "settings.accountRemove": "Delete account",
+  "settings.accountUnused": "No entry uses this account yet, so it can be deleted.",
+  "settings.accountInUse": "{count} entries use this account, so it cannot be deleted. A new name is applied to them too.",
+  "auth.whySignIn": "You can use the app without signing in; everything stays on this device. Signing in also backs it up to the cloud, but it cannot be brought back from there yet. To move to a new phone, export under Data and import there.",
   "settings.addAccount": "Add account",
   "settings.currentBalanceInvalid": "Enter a positive current balance and a valid date.",
   "settings.onboardingEyebrow": "First-time setup",
@@ -532,7 +538,7 @@ export const enUS: Record<string, string> = {
   "settings.onboardingCaption": "Personal ledger records",
 
   // --- auth / account page ---
-  "auth.optionalCloudSync": "Optional cloud sync",
+  "auth.optionalCloudSync": "Cloud backup",
   "auth.signInOrSignUp": "Sign in or create an account",
   "auth.signIn": "Sign in",
   "auth.signUp": "Create account",

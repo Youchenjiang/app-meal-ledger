@@ -76,7 +76,7 @@ describe("password auth action", () => {
 
     await expect(signUpWithPassword(passwordClient(vi.fn(), signUpMock), "new@example.com", "secret")).resolves.toEqual({
       ok: false,
-      message: "帳戶已建立。請驗證電子郵件後登入，以啟用雲端同步。",
+      message: "註冊好了。請先到信箱點驗證連結，再回來登入。",
     });
   });
 

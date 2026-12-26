@@ -1133,7 +1133,7 @@ h2 {
 
 .workspace-empty p { margin: 0; color: var(--text-secondary); }
 .workspace-empty > svg { color: var(--brand-text); }
-.account-list li > div { display: grid; gap: 4px; min-width: 0; }
+.account-list li > div { display: grid; flex: 1; gap: 4px; min-width: 0; }
 .account-list strong { overflow-wrap: anywhere; }
 .account-setup-form { max-width: 640px; }
 .account-setup-form > .primary-action { grid-column: 1 / -1; }
@@ -1632,6 +1632,8 @@ h2 {
 }
 
 .category-list-name {
+  flex: 1;
+  min-width: 0;
   font-weight: 700;
 }
 
@@ -2080,6 +2082,8 @@ button.spending-category-name:focus-visible::after {
   margin-top: -6px;
 }
 
+.account-editor .form-field input,
+.account-editor .form-field select,
 .balance-check .form-field input {
   margin-top: 6px;
   min-height: 44px;
@@ -3635,6 +3639,11 @@ button.spending-category-name:focus-visible::after {
   text-decoration: underline;
 }
 
+.account-editor {
+  display: grid;
+  gap: 14px;
+}
+
 .record-dialog-actions {
   display: flex;
   align-items: center;
@@ -3658,6 +3667,7 @@ button.spending-category-name:focus-visible::after {
 }
 
 .record-editor label,
+.account-editor label,
 .balance-check label {
   display: grid;
   gap: 6px;
@@ -3666,6 +3676,8 @@ button.spending-category-name:focus-visible::after {
   font-weight: 700;
 }
 
+.account-editor input,
+.account-editor select,
 .balance-check input,
 .record-editor input,
 .record-editor select,

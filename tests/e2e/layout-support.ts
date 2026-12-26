@@ -34,9 +34,9 @@ export async function addAccount(page: Page, name: string, currency?: string): P
   // The settings page is one scrollable page in the committed layout and a tab
   // strip in the working tree; click the tab only when it is there so this seed
   // step survives either shape.
-  const preferencesTab = page.getByRole("tab", { name: "相關設定", exact: true });
-  if ((await preferencesTab.count()) > 0) {
-    await preferencesTab.click();
+  const accountsTab = page.getByRole("tab", { name: "帳戶", exact: true });
+  if ((await accountsTab.count()) > 0) {
+    await accountsTab.click();
   }
   // Once an account exists the form sits behind a toggle button that carries
   // the same accessible name as the form's submit button, so open it only when

@@ -85,6 +85,8 @@ export type EditableRecordFields = Pick<
   | "localDate"
   | "accountId"
   | "accountName"
+  | "transferAccountName"
+  | "feeAccountName"
   | "amount"
   | "category"
   | "counterparty"

@@ -56,7 +56,7 @@ async function addCaptureAccount(user: ReturnType<typeof userEvent.setup>, name:
 
 async function addAccount(user: ReturnType<typeof userEvent.setup>, name: string, currency = "TWD") {
   await user.click(screen.getByRole("button", { name: "設定" }));
-  await user.click(screen.getByRole("tab", { name: "相關設定" }));
+  await user.click(screen.getByRole("tab", { name: "帳戶" }));
   if (!screen.queryByLabelText("帳戶名稱")) await user.click(screen.getByRole("button", { name: "新增帳戶" }));
   await user.clear(screen.getByLabelText("帳戶名稱"));
   await user.selectOptions(screen.getByLabelText("幣別"), currency);
@@ -149,12 +149,43 @@ describe("App shell draft flow", () => {
     expect(document.documentElement.lang).toBe("zh-Hant");
   });
 
+  test("renames an account with its entries and drafts, and deletes only an unused one", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await openWorkspace(user);
+    await createExpenseRecord(user);
+    await user.type(screen.getByLabelText("商家"), "書店");
+    await user.click(screen.getByRole("button", { name: "取消輸入" }));
+    await user.click(screen.getByRole("button", { name: "保留為草稿" }));
+    await addAccount(user, "Savings");
+
+    await user.click(screen.getByRole("button", { name: "編輯「Daily wallet」" }));
+    const dialog = () => within(screen.getByRole("dialog"));
+    expect(dialog().getByText(/有 1 筆記錄用到這個帳戶/u)).toBeInTheDocument();
+    expect(dialog().queryByRole("button", { name: "刪除帳戶" })).not.toBeInTheDocument();
+    await user.clear(dialog().getByLabelText("帳戶名稱"));
+    await user.type(dialog().getByLabelText("帳戶名稱"), "savings");
+    await user.click(dialog().getByRole("button", { name: "儲存" }));
+    expect(dialog().getByRole("alert")).toHaveTextContent("已有同名帳戶");
+    await user.clear(dialog().getByLabelText("帳戶名稱"));
+    await user.type(dialog().getByLabelText("帳戶名稱"), "錢包");
+    await user.click(dialog().getByRole("button", { name: "儲存" }));
+
+    expect(screen.getByLabelText("可用帳戶")).toHaveTextContent("錢包");
+    expect(storedRecords()[0]).toMatchObject({ accountName: "錢包", version: 2 });
+    expect(JSON.parse(window.localStorage.getItem("mealledger.app-shell.drafts") ?? "[]")).toMatchObject([{ account: "錢包" }]);
+
+    await user.click(screen.getByRole("button", { name: "編輯「Savings」" }));
+    await user.click(dialog().getByRole("button", { name: "刪除帳戶" }));
+    expect(screen.getByLabelText("可用帳戶")).not.toHaveTextContent("Savings");
+  });
+
   test("records an entered starting balance as fund addition", async () => {
     const user = userEvent.setup();
     renderWorkspace();
 
     await user.click(screen.getByRole("button", { name: "設定" }));
-    await user.click(screen.getByRole("tab", { name: "相關設定" }));
+    await user.click(screen.getByRole("tab", { name: "帳戶" }));
     await user.type(screen.getByLabelText("帳戶名稱"), "Bank account");
     await user.click(screen.getByRole("radio", { name: "輸入目前餘額" }));
     await user.type(screen.getByLabelText("目前餘額"), "2500");
@@ -900,7 +931,7 @@ describe("App shell draft flow", () => {
     await user.click(screen.getByRole("button", { name: "概覽" }));
     expect(screen.queryByRole("region", { name: "應用程式狀態" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "設定" }));
-    expect(screen.getByRole("heading", { name: "選用雲端同步" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "雲端備份" })).toBeInTheDocument();
   });
 
   test("keeps an offline manual record visibly local-only", async () => {
@@ -1256,7 +1287,7 @@ describe("App shell draft flow", () => {
 
     await openWorkspace(user);
     await user.click(screen.getByRole("button", { name: "設定" }));
-    await user.click(screen.getByRole("tab", { name: "相關設定" }));
+    await user.click(screen.getByRole("tab", { name: "帳戶" }));
     await user.type(screen.getByLabelText("帳戶名稱"), "Savings");
     await user.selectOptions(screen.getByLabelText("帳戶類型"), "bank");
     await user.click(screen.getByRole("radio", { name: "輸入目前餘額" }));
@@ -1466,7 +1497,7 @@ describe("App shell draft flow", () => {
 
     // Account with a 2500 starting balance.
     await user.click(screen.getByRole("button", { name: "設定" }));
-    await user.click(screen.getByRole("tab", { name: "相關設定" }));
+    await user.click(screen.getByRole("tab", { name: "帳戶" }));
     await user.type(screen.getByLabelText("帳戶名稱"), "Daily wallet");
     await user.click(screen.getByRole("radio", { name: "輸入目前餘額" }));
     await user.type(screen.getByLabelText("目前餘額"), "2500");

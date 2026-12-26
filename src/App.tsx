@@ -53,6 +53,10 @@ import { keepStorage } from "./pwa/install";
 import { FlowSummary, LedgerRecordList, VoidedRecords } from "./manualLedger/LedgerRecordList";
 import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecordBundle, refundedIds, restoreOfficialRecord, updateOfficialRecord, voidOfficialRecord, type EditableRecordFields, type LocalAuditEvent, type LocalLedgerRecord, type UnresolvedExpenseConversion } from "./manualLedger/records";
 import { isOpeningBalance, kindLabel, recordDisplayName, recordMerchant, recordTitle } from "./manualLedger/recordDisplay";
+import { AccountEditor } from "./manualLedger/AccountEditor";
+import { isAccountUnused, recordsOfAccount, renameAccountInDrafts, renameAccountInRecords, type AccountPatch } from "./manualLedger/accountEdits";
+import { renamePendingAccount } from "./ai/pendingCapture";
+import { CategoryTile } from "./taxonomy/CategoryTile";
 import { BalanceCheck, type BalanceFix } from "./overview/BalanceCheck";
 import { SpendingOverview } from "./overview/SpendingOverview";
 import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
@@ -1960,6 +1964,21 @@ function renderRoute({
           onUnlinkIdentity={onUnlinkIdentity}
           onClaimLocalWorkspace={onClaimLocalWorkspace}
           onSignOut={onSignOut}
+          drafts={drafts}
+          onEditAccount={(account, patch) => {
+            if (!patch.name) return t("capture.quickAccountNameRequired");
+            if (accounts.some((item) => item.id !== account.id && item.name.toLocaleLowerCase() === patch.name.toLocaleLowerCase())) return t("capture.quickAccountDuplicate");
+            setAccounts((current) => current.map((item) => item.id === account.id ? { ...item, ...patch } : item));
+            if (patch.name !== account.name) {
+              const renamed = renameAccountInRecords(records, account.id, patch.name, new Date().toISOString());
+              setRecords(renamed.records);
+              setAuditEvents((current) => [...current, ...renamed.auditEvents]);
+              setDrafts((current) => renameAccountInDrafts(current, account.name, patch.name));
+              renamePendingAccount(account.name, patch.name);
+            }
+            return null;
+          }}
+          onRemoveAccount={(account) => setAccounts((current) => current.filter((item) => item.id !== account.id))}
           onAddAccount={(account) => setAccounts((current) => [...current, account])}
           onSaveInitialFunding={(account, draft) => saveOfficialRecord(draft, [account, ...accounts], `settings:${draft.id}`) === null}
           onReopenOnboarding={onReopenOnboarding}
@@ -4998,6 +5017,7 @@ function FeeAccountField({ form, accounts, quickAccountField, quickAccountProps,
 
 type AccountSetupPanelProps = {
   accounts: LocalAccount[];
+  onEdit: (account: LocalAccount) => void;
   balances: ReturnType<typeof calculateAccountBalances>;
   accountName: string;
   accountCurrency: string;
@@ -5018,7 +5038,7 @@ type AccountSetupPanelProps = {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 };
 
-type AccountSetupFormProps = Omit<AccountSetupPanelProps, "accounts" | "balances" | "onReopenOnboarding">;
+type AccountSetupFormProps = Omit<AccountSetupPanelProps, "accounts" | "onEdit" | "balances" | "onReopenOnboarding">;
 
 function AccountSetupForm({
   accountName, accountCurrency, accountType, allowNegativeBalance, balanceMode, balance, balanceDate, accountError,
@@ -5045,7 +5065,7 @@ function AccountSetupForm({
 }
 
 function AccountSetupPanel({
-  accounts, balances, accountName, accountCurrency, accountType, allowNegativeBalance, balanceMode, balance, balanceDate, accountError,
+  accounts, balances, onEdit, accountName, accountCurrency, accountType, allowNegativeBalance, balanceMode, balance, balanceDate, accountError,
   onAccountNameChange, onAccountCurrencyChange, onAccountTypeChange, onAllowNegativeBalanceChange, onBalanceModeChange,
   onBalanceChange, onBalanceDateChange, onReopenOnboarding, onSubmit,
 }: Readonly<AccountSetupPanelProps>) {
@@ -5054,7 +5074,7 @@ function AccountSetupPanel({
   useEffect(() => setAdding(false), [accounts.length]);
   return (
     <Panel title={t("settings.accountPanelTitle")} eyebrow={t("settings.accountPanelEyebrow")}>
-      {accounts.length > 0 ? <ul className="account-list" aria-label={t("settings.availableAccountsAria")}>{accounts.map((account) => <li key={account.id}><div><strong>{account.name}</strong><span>{t(`field.accountType${(account.accountType || "cash").replace(/^./, (letter) => letter.toUpperCase())}`)} · {account.currency}</span></div><strong>{formatAccountBalance(balances.find((item) => item.id === account.id)?.balance ?? 0, account.currency)}</strong></li>)}</ul> : null}
+      {accounts.length > 0 ? <ul className="account-list" aria-label={t("settings.availableAccountsAria")}>{accounts.map((account) => <li key={account.id}><div><strong>{account.name}</strong><span>{t(`field.accountType${(account.accountType || "cash").replace(/^./, (letter) => letter.toUpperCase())}`)} · {account.currency}</span></div><strong>{formatAccountBalance(balances.find((item) => item.id === account.id)?.balance ?? 0, account.currency)}</strong><button className="quiet-action" type="button" aria-label={t("settings.editAccountTitle", { name: account.name })} onClick={() => onEdit(account)}>{t("ledger.edit")}</button></li>)}</ul> : null}
       {accounts.length > 0 && !adding ? <button className="secondary-action align-start" type="button" onClick={() => setAdding(true)}><Plus size={18} aria-hidden="true" />{t("settings.addAccount")}</button> : null}
       {accounts.length === 0 || adding ? <AccountSetupForm
         accountName={accountName}
@@ -5079,7 +5099,13 @@ function AccountSetupPanel({
   );
 }
 
-function LedgerAccountsPanel({ accounts, records, onAddAccount, onSaveInitialFunding, onReopenOnboarding }: Readonly<{
+type AccountEditProps = {
+  drafts: TransactionDraft[];
+  onEditAccount: (account: LocalAccount, patch: AccountPatch) => string | null;
+  onRemoveAccount: (account: LocalAccount) => void;
+};
+
+function LedgerAccountsPanel({ accounts, records, drafts, onAddAccount, onEditAccount, onRemoveAccount, onSaveInitialFunding, onReopenOnboarding }: Readonly<AccountEditProps & {
   accounts: LocalAccount[];
   records: LocalLedgerRecord[];
   onAddAccount: (account: LocalAccount) => void;
@@ -5094,6 +5120,7 @@ function LedgerAccountsPanel({ accounts, records, onAddAccount, onSaveInitialFun
   const [balance, setBalance] = useState("");
   const [balanceDate, setBalanceDate] = useState(localToday());
   const [accountError, setAccountError] = useState("");
+  const [editing, setEditing] = useState<LocalAccount | null>(null);
   const handleAccountSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setAccountError("");
@@ -5119,32 +5146,54 @@ function LedgerAccountsPanel({ accounts, records, onAddAccount, onSaveInitialFun
   };
 
   return (
-    <AccountSetupPanel
-      accounts={accounts}
-      balances={calculateAccountBalances(accounts, records)}
-      accountName={accountName}
-      accountCurrency={accountCurrency}
-      accountType={accountType}
-      allowNegativeBalance={allowNegativeBalance}
-      balanceMode={balanceMode}
-      balance={balance}
-      balanceDate={balanceDate}
-      accountError={accountError}
-      onAccountNameChange={setAccountName}
-      onAccountCurrencyChange={setAccountCurrency}
-      onAccountTypeChange={setAccountType}
-      onAllowNegativeBalanceChange={setAllowNegativeBalance}
-      onBalanceModeChange={setBalanceMode}
-      onBalanceChange={setBalance}
-      onBalanceDateChange={setBalanceDate}
-      onReopenOnboarding={onReopenOnboarding}
-      onSubmit={handleAccountSubmit}
-    />
+    <>
+      <AccountSetupPanel
+        accounts={accounts}
+        onEdit={setEditing}
+        balances={calculateAccountBalances(accounts, records)}
+        accountName={accountName}
+        accountCurrency={accountCurrency}
+        accountType={accountType}
+        allowNegativeBalance={allowNegativeBalance}
+        balanceMode={balanceMode}
+        balance={balance}
+        balanceDate={balanceDate}
+        accountError={accountError}
+        onAccountNameChange={setAccountName}
+        onAccountCurrencyChange={setAccountCurrency}
+        onAccountTypeChange={setAccountType}
+        onAllowNegativeBalanceChange={setAllowNegativeBalance}
+        onBalanceModeChange={setBalanceMode}
+        onBalanceChange={setBalance}
+        onBalanceDateChange={setBalanceDate}
+        onReopenOnboarding={onReopenOnboarding}
+        onSubmit={handleAccountSubmit}
+      />
+      {editing ? (
+        <EditorDialog title={t("settings.editAccountTitle", { name: editing.name })} onClose={() => setEditing(null)}>
+          <AccountEditor
+            account={editing}
+            entryCount={recordsOfAccount(records, editing.id).length}
+            unused={isAccountUnused(editing, records, drafts)}
+            onSave={(patch) => {
+              const problem = onEditAccount(editing, patch);
+              if (problem === null) setEditing(null);
+              return problem;
+            }}
+            onRemove={() => {
+              onRemoveAccount(editing);
+              setEditing(null);
+            }}
+            onCancel={() => setEditing(null)}
+          />
+        </EditorDialog>
+      ) : null}
+    </>
   );
 }
 
 
-type SettingsPageProps = AccountPageProps & {
+type SettingsPageProps = AccountPageProps & AccountEditProps & {
   accounts: LocalAccount[];
   records: LocalLedgerRecord[];
   entityPolicy: AiEntityPolicy;
@@ -5168,7 +5217,7 @@ type SettingsPageProps = AccountPageProps & {
   onOpenLedger: () => void;
 };
 
-type SettingsSection = "account" | "data" | "categories" | "preferences";
+type SettingsSection = "account" | "accounts" | "data" | "categories" | "preferences";
 
 const THEME_OPTIONS: Array<{ value: ThemeMode; labelKey: string }> = [
   { value: "dark", labelKey: "settings.themeDark" },
@@ -5200,6 +5249,9 @@ function SettingsPage({
   customCategories,
   setCustomCategories,
   onRenameCategory,
+  drafts,
+  onEditAccount,
+  onRemoveAccount,
   onAddAccount,
   onSaveInitialFunding,
   onReopenOnboarding,
@@ -5216,13 +5268,6 @@ function SettingsPage({
     <section className="settings-section" aria-labelledby="settings-preferences-heading">
       <h2 id="settings-preferences-heading">{t("settings.preferencesTab")}</h2>
       <div className="route-stack">
-        <LedgerAccountsPanel
-          accounts={accounts}
-          records={records}
-          onAddAccount={onAddAccount}
-          onSaveInitialFunding={onSaveInitialFunding}
-          onReopenOnboarding={onReopenOnboarding}
-        />
         <section className="settings-preferences-block" aria-labelledby="preferences-theme-title">
           <p className="eyebrow">{t("settings.appearanceEyebrow")}</p>
           <h2 id="preferences-theme-title">{t("settings.themeTitle")}</h2>
@@ -5266,27 +5311,39 @@ function SettingsPage({
     </section>
   );
 
-  const content = section === "account"
-    ? <AccountPage {...accountProps} />
-    : section === "data"
-      ? (
-        <ImportExportPanel
-          accounts={accounts}
-          records={records}
-          categories={[...new Set([...expenseCategories, ...incomeCategories, ...customCategories])]}
-          onAddAccount={onAddAccount}
-          onImport={onImport}
-          onUndoImport={onUndoImport}
-          onDraft={onDraft}
-          onOpenLedger={onOpenLedger}
-        />
-      )
-      : section === "categories"
-        ? <CategoriesPanel records={records} customCategories={customCategories} setCustomCategories={setCustomCategories} onRename={onRenameCategory} />
-        : renderPreferences();
+  const contents: Record<SettingsSection, () => ReactNode> = {
+    account: () => <AccountPage {...accountProps} />,
+    accounts: () => (
+      <LedgerAccountsPanel
+        accounts={accounts}
+        records={records}
+        drafts={drafts}
+        onAddAccount={onAddAccount}
+        onEditAccount={onEditAccount}
+        onRemoveAccount={onRemoveAccount}
+        onSaveInitialFunding={onSaveInitialFunding}
+        onReopenOnboarding={onReopenOnboarding}
+      />
+    ),
+    data: () => (
+      <ImportExportPanel
+        accounts={accounts}
+        records={records}
+        categories={[...new Set([...expenseCategories, ...incomeCategories, ...customCategories])]}
+        onAddAccount={onAddAccount}
+        onImport={onImport}
+        onUndoImport={onUndoImport}
+        onDraft={onDraft}
+        onOpenLedger={onOpenLedger}
+      />
+    ),
+    categories: () => <CategoriesPanel records={records} customCategories={customCategories} setCustomCategories={setCustomCategories} onRename={onRenameCategory} />,
+    preferences: renderPreferences,
+  };
 
   const tabs: Array<{ id: SettingsSection; label: string }> = [
     { id: "account", label: t("settings.accountTab") },
+    { id: "accounts", label: t("settings.accountsTab") },
     { id: "data", label: t("settings.dataTab") },
     { id: "categories", label: t("settings.categoriesTab") },
     { id: "preferences", label: t("settings.preferencesTab") },
@@ -5309,7 +5366,7 @@ function SettingsPage({
         ))}
       </div>
       <div className="settings-content" role="tabpanel">
-        {content}
+        {contents[section]()}
       </div>
     </section>
   );
@@ -5377,12 +5434,14 @@ function CategoriesPanel({ records: allRecords, customCategories, setCustomCateg
   const { t } = useI18n();
   const records = allRecords.filter((record) => record.recordState !== "voided");
   const used = new Set(records.map((record) => record.category).filter((value): value is string => Boolean(value)));
-  const all = [...new Set([...expenseCategories, ...incomeCategories, ...customCategories, ...used])].sort((a, b) => a.localeCompare(b));
-  const counts = new Map<string, number>();
+    const counts = new Map<string, number>();
   for (const record of records) {
     if (!record.category) continue;
     counts.set(record.category, (counts.get(record.category) ?? 0) + 1);
   }
+  // Used ones first, then the user's own, then the rest in their usual order.
+  const all = [...new Set([...customCategories, ...expenseCategories, ...incomeCategories, ...used])]
+    .sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0));
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -5457,6 +5516,7 @@ function CategoriesPanel({ records: allRecords, customCategories, setCustomCateg
                   </span>
                 ) : (
                   <>
+                    <CategoryTile category={category} size={32} />
                     <span className="category-list-name">{category}</span>
                     {count ? <span className="category-list-count">{t("settings.categoryCount", { count })}</span> : null}
                     {isCustom(category) ? (
@@ -5662,6 +5722,7 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
 
   const renderAuthForm = () => (
     <form className="auth-form account-page-form" onSubmit={authView === "sign-up" ? handleSignUp : handleSignIn}>
+      <p className="field-help">{t("auth.whySignIn")}</p>
       {renderAuthModeSwitch()}
       <label htmlFor="account-email">{t("auth.email")}</label>
       <input id="account-email" type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />

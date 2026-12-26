@@ -36,3 +36,18 @@ export function writePendingCapture(text: string, suggestions: readonly AiDraftS
     // Best effort: without storage the entries still work until the page closes.
   }
 }
+
+/** Waiting entries know their account by name, so a renamed one is renamed here too. */
+export function renamePendingAccount(previous: string, name: string): void {
+  const { text, entries } = readPendingCapture();
+  if (entries.length === 0) return;
+  const renamed = (value: unknown) => value === previous ? name : value;
+  try {
+    window.localStorage.setItem(PENDING_KEY, JSON.stringify({
+      text,
+      entries: entries.map((entry) => ({ ...entry, account: renamed(entry.account), transferAccount: renamed(entry.transferAccount) })),
+    }));
+  } catch {
+    // Best effort, like the rest of this store: the entry then asks for an account.
+  }
+}

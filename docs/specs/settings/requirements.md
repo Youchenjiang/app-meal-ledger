@@ -17,7 +17,7 @@ for [ADR 0007](../../decisions/0007-ledger-record-delete-void-or-hard-delete.md)
 
 WHEN the user opens Settings
 THE SYSTEM SHALL present the settings as in-page sections rather than a single
-flat list: 登入, 匯入匯出, 類別, 相關設定.
+flat list: 登入, 帳戶, 資料, 類別, 相關設定.
 
 WHEN the user opens Settings
 THE SYSTEM SHALL show the account/cloud section (sign-in, sign-up, OAuth,
@@ -36,13 +36,20 @@ category creation that previously lived scattered in the Capture page.
 WHEN the user renames a category
 THE SYSTEM SHALL move the records filed under it to the new name.
 
+## Accounts (帳戶)
+
+WHEN the user opens the 帳戶 section
+THE SYSTEM SHALL list the accounts with their balances and offer adding one and
+editing its name and type. The Overview page checks the balance.
+
+WHEN the user renames an account
+THE SYSTEM SHALL apply the name to its records, drafts, and waiting capture
+entries, and refuse a name another account has.
+
+WHEN no record, voided ones included, and no draft uses an account
+THE SYSTEM SHALL offer to delete it; otherwise it says how many entries use it.
+
 ## Related Settings (相關設定)
-
-### Account Management
-
-WHEN the user opens the 相關設定 section
-THE SYSTEM SHALL offer account management (rename, type, balance adjustment)
-there; the Overview page keeps quick-add and review only.
 
 ### Theme
 
@@ -109,7 +116,7 @@ apply it to subsequent behavior without a server round trip.
 WHEN the app is offline
 THE SYSTEM SHALL keep all related settings usable and persisted locally.
 
-- Settings changes never rewrite existing ledger records; delete behavior and
+- Apart from renaming a category or an account, settings changes never rewrite existing ledger records; delete behavior and
   negative balance policy apply to writes and deletes made after the change.
 - The negative balance policy does not change the accounting model for
   existing records; it only gates new expenses and balance adjustments when

@@ -74,7 +74,7 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     const { authMock } = await renderRemoteApp();
 
     await openAccountPage(user);
-    expect(screen.getByRole("heading", { name: "選用雲端同步" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "雲端備份" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/settings");
     expect(screen.getByLabelText("電子郵件")).toBeInTheDocument();
     expect(screen.getByLabelText("密碼")).toBeInTheDocument();
@@ -241,13 +241,13 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     authMock.signUp = vi.fn().mockResolvedValue({ data: { session: { user: { id: "new-user" } } }, error: null });
 
     await openAccountPage(user);
-    await user.click(screen.getByRole("radio", { name: "建立帳戶" }));
+    await user.click(screen.getByRole("radio", { name: "註冊" }));
 
     expect(screen.getByLabelText("確認密碼")).toBeInTheDocument();
     await user.type(screen.getByLabelText("電子郵件"), "new@example.com");
     await user.type(screen.getByLabelText("密碼"), "secret");
     await user.type(screen.getByLabelText("確認密碼"), "secret");
-    await user.click(screen.getByRole("button", { name: "建立帳戶" }));
+    await user.click(screen.getByRole("button", { name: "註冊" }));
 
     expect(authMock.signUp).toHaveBeenCalledWith({ email: "new@example.com", password: "secret" });
   });
@@ -258,11 +258,11 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     authMock.signUp = vi.fn().mockResolvedValue({ data: null, error: new Error("User already registered") });
 
     await openAccountPage(user);
-    await user.click(screen.getByRole("radio", { name: "建立帳戶" }));
+    await user.click(screen.getByRole("radio", { name: "註冊" }));
     await user.type(screen.getByLabelText("電子郵件"), "dup@example.com");
     await user.type(screen.getByLabelText("密碼"), "secret");
     await user.type(screen.getByLabelText("確認密碼"), "secret");
-    await user.click(screen.getByRole("button", { name: "建立帳戶" }));
+    await user.click(screen.getByRole("button", { name: "註冊" }));
 
     expect(authMock.signUp).toHaveBeenCalledWith({ email: "dup@example.com", password: "secret" });
     expect(await screen.findByText(alreadyRegisteredMessage())).toBeInTheDocument();
@@ -275,11 +275,11 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     const { authMock } = await renderRemoteApp();
 
     await openAccountPage(user);
-    await user.click(screen.getByRole("radio", { name: "建立帳戶" }));
+    await user.click(screen.getByRole("radio", { name: "註冊" }));
     await user.type(screen.getByLabelText("電子郵件"), "new@example.com");
     await user.type(screen.getByLabelText("密碼"), "secret");
     await user.type(screen.getByLabelText("確認密碼"), "different");
-    await user.click(screen.getByRole("button", { name: "建立帳戶" }));
+    await user.click(screen.getByRole("button", { name: "註冊" }));
 
     expect(screen.getByRole("alert")).toHaveTextContent("兩次輸入的密碼不一致。");
     expect(authMock.signUp).not.toHaveBeenCalled();
