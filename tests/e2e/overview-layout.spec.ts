@@ -205,6 +205,22 @@ test.describe("overview account summary", () => {
     expect(measurement.overflow, "no horizontal scroll on a narrow screen").toBe(0);
   });
 
+  test("a phone puts the balance beside the name and the rest on one line", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedTwoAccounts(page);
+
+    const measurement = await measureOverview(page);
+    expect(measurement.rows).toHaveLength(2);
+    for (const row of measurement.rows) {
+      expect(row.metrics.map((metric) => metric.label)).toEqual(["餘額", "期初餘額", "淨支出", "現金流"]);
+      expect(row.metricLefts, `${row.name}: three small figures side by side`).toHaveLength(3);
+    }
+    const heights = await page.locator(".account-overview-row").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+    for (const height of heights) expect(height).toBeLessThan(150);
+    expect(measurement.namePrints, "each account name is printed once").toEqual([1, 1]);
+    expect(measurement.overflow, "no horizontal scroll on a phone").toBe(0);
+  });
+
   test("an account with no records still shows all four figures as zero", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openWorkspace(page);

@@ -4428,6 +4428,76 @@ button.action-card.unavailable {
 }
 
 @media (max-width: 560px) {
+  /* On a phone the balance stands beside the name, and the other three
+     figures share one small line, so several accounts fit a screen. */
+  .account-overview-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px 12px;
+    padding: 12px 0;
+  }
+
+  .account-overview-identity,
+  .account-overview-metrics {
+    display: contents;
+  }
+
+  .account-overview-identity .account-link {
+    grid-column: 1 / 3;
+    grid-row: 1;
+    align-self: center;
+  }
+
+  .account-overview-identity span {
+    grid-column: 1 / 3;
+    grid-row: 2;
+    align-self: center;
+  }
+
+  .account-overview-identity .quiet-action {
+    grid-column: 3;
+    grid-row: 2;
+    justify-self: end;
+    margin: 0 -10px 0 0;
+    white-space: nowrap;
+  }
+
+  .account-overview-metrics div {
+    grid-row: 3;
+    gap: 0;
+  }
+
+  .account-overview-metrics dt,
+  .account-overview-metrics dd {
+    font-size: 13px;
+  }
+
+  .account-overview-metrics dd {
+    color: var(--text-secondary);
+    font-weight: 500;
+  }
+
+  .account-overview-metrics div:first-child {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: center;
+    justify-items: end;
+    text-align: right;
+  }
+
+  .account-overview-metrics div:first-child dt {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .account-overview-metrics div:first-child dd {
+    color: inherit;
+    font-size: 18px;
+    font-weight: 700;
+  }
+
   .settings-content .settings-preferences-block { grid-template-columns: 1fr; }
   .settings-content .settings-preferences-block > fieldset { grid-column: 1; }
   .settings-tabs {
