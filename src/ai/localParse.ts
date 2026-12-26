@@ -39,7 +39,7 @@ const PROTECTED_NAMES = [
   "7-ELEVEN", "7-11", "7 11", "711", "85度C", "85度c", "85°C", "1+1", "101大樓", "台北101", "3C",
 ];
 
-const PROTECTED_PATTERNS = [/iphone\s*\d{1,2}(?:\s*(?:pro|plus|max|air))*/giu, /\bps\s*[345]\b/giu, /switch\s*2/giu];
+const PROTECTED_PATTERNS = [/iphone\s*\d{1,2}(?:\s*(?:pro|plus|max|air))*/giu, /\bps\s*[345]\b/giu, /switch\s*2/giu, /9[258](?=無鉛|汽油|加滿)/gu, /(?:\d{1,2}|[一二三四五六七八九十]{1,2})號(?=電池|餐(?!廳|費)|套餐|出口|線)/gu];
 const FIRST_PLACEHOLDER = 0xe000;
 
 function escapeRegExp(value: string): string {
@@ -127,7 +127,7 @@ function chineseBelowTenThousand(value: string): number | null {
   return total;
 }
 
-const CURRENCY_WORD = "元|塊錢|塊|圓|台幣|臺幣|ntd?|twd";
+const CURRENCY_WORD = "元整|元|塊錢|塊|圓|台幣|臺幣|ntd?|twd";
 // Counters that make a number a quantity, a size, or a time. The lookaheads
 // keep words such as 點心, 日用品 or 杯子 from being read as counters when
 // speech runs into the next item without a pause ("早餐80點心50").
@@ -159,7 +159,11 @@ function arabicValue(digits: string, unit: string | undefined, tail: string | un
 const DIMES = /^\s*([一二兩三四五六七八九\d])毛/u;
 const TIMES = /^\s*(?:[*x×]|乘以?)\s*(\d{1,2})(?![\d.a-z])\s*(?:個|份|杯|包|瓶|盒|張|件)?/iu;
 
+const PLUS = /^\s*(?:\+|加)\s*(\d+(?:\.\d+)?)/u;
+
 function withTail(text: string, amount: Amount): Amount {
+  const more = PLUS.exec(text.slice(amount.end));
+  if (more) return withTail(text, { ...amount, end: amount.end + more[0].length, value: decimalText(Number(amount.value) + Number(more[1])) });
   const dimes = DIMES.exec(text.slice(amount.end));
   if (dimes) return { ...amount, end: amount.end + dimes[0].length, value: decimalText(Number(amount.value) + (CHINESE_DIGITS[dimes[1]] ?? Number(dimes[1])) / 10) };
   const times = TIMES.exec(text.slice(amount.end));
@@ -312,7 +316,7 @@ const MEAL_TIME_WORDS: ReadonlyArray<[RegExp, MealSlot]> = [
   [/中午/u, "午餐"],
   [/傍晚|晚上|今晚|昨晚|昨夜|半夜|凌晨/u, "晚餐"],
 ];
-const TIME_WORDS = /早上|上午|今早|早晨|中午|下午|傍晚|晚上|今晚|昨晚|半夜|凌晨|剛剛|剛才/gu;
+const TIME_WORDS = /(?:[一二兩三四五六七八九十]{1,3}|\d{1,2})點(?:半|多|(?:[一二三四五十]{1,3}|\d{1,2})分?)?(?!心|數|餐)|早上|上午|今早|早晨|中午|下午|傍晚|晚上|今晚|昨晚|半夜|凌晨|剛剛|剛才/gu;
 
 export const KNOWN_SHOPS = [
   "全聯福利中心", "全聯", "7-ELEVEN", "7-11", "711", "小七", "全家", "萊爾富", "OK超商", "家樂福", "好市多", "Costco", "大潤發", "美廉社",
@@ -367,8 +371,12 @@ const INCOME_RULES: readonly CategoryRule[] = [
 ];
 
 // Money that came back or was lent to the user, and money still to come back.
-const MONEY_BACK = /還(?:給)?我|退款(?!手續費)|退費|退貨(?!運費|手續費|的?運費)|退還|退回|(?:跟|向|找)[^借]{1,6}借(?:了|錢)?\s*$|^\s*[^借]{1,6}借(?:給)?我/u;
+const MONEY_BACK = /還(?:給)?我|退款(?!手續費|給(?!我))|退(?:給)?我|^\s*(?:收到)?[^\s我還]{1,6}還(?:了|的)(?:錢)?\s*$|退費|退貨(?!運費|手續費|的?運費)|退還|退回|(?:跟|向|找)[^借]{1,6}借(?:了|錢)?\s*$|^\s*[^借]{1,6}借(?:給)?我/u;
 const NOT_YET = /(?:要|會|再|得|應該|記得|沒|欠).{0,4}還(?:給)?我/u;
+const GIVEN = /^\s*[^\s我]{1,6}(?:給|包給|轉給|匯給)我(?:的)?(?:$|\s|.{0,4}(?:紅包|錢|零用|獎|薪|費|禮金))/u;
+const SOLD = /賣掉|賣了|賣出|^\s*賣(?!場)/u;
+// 給小孩零用錢 and 付員工薪水 use income words for money going out.
+const PAID_TO = /(?:給|付)(?!我|款).{1,6}(?:零用錢|薪水|薪資|獎金|紅包)|(?:零用錢|薪水|薪資|獎金|紅包)\s*給(?!我)/u;
 const INCOME_WORDS = /薪水|薪資|發薪|月薪|獎金|年終|中獎|利息|股利|配息|零用錢|獎學金|報銷|收入|收到|進帳|入帳|賺了?|salary|income/iu;
 export const FALLBACK_EXPENSE_CATEGORY = "其他";
 export const FALLBACK_INCOME_CATEGORY = "其他收入";
@@ -425,6 +433,7 @@ export function categorize(text: string, isIncome: boolean, itemName: string, co
 
 type AccountMention = { name: string; index: number; length: number; destination: boolean };
 
+const CREDIT_CARD = /信用卡|visa|master|jcb|(?<!悠遊|金融)卡$/iu;
 const PAYMENT_NAME = /卡|現金|錢包|pay|銀行|帳戶|街口/iu;
 
 export function accountMentions(text: string, accounts: LocalParseContext["accounts"], transfer: boolean): AccountMention[] {
@@ -436,6 +445,8 @@ export function accountMentions(text: string, accounts: LocalParseContext["accou
     if (index === -1 || mentions.some((other) => index < other.index + other.length && other.index < index + name.length)) continue;
     const before = text.slice(0, index);
     const after = text.slice(index + name.length);
+    // 買悠遊卡 buys the card itself.
+    if (!transfer && /(?:買|辦|補辦)\s*$/u.test(before)) continue;
     const marked = /(?:用|刷|從|以|拿)\s*$/u.test(before) || /^\s*(?:付|支付|刷|結帳|領|(?:信用|金融|簽帳)?卡(?!片|套|通))/u.test(after);
     if (!transfer && !marked && !PAYMENT_NAME.test(name)) continue;
     mentions.push({ name, index, length: name.length, destination: /(?:到|給|入|進|至)\s*$/u.test(before) });
@@ -446,7 +457,7 @@ export function accountMentions(text: string, accounts: LocalParseContext["accou
 // "刷卡" and "付現" name a kind of account rather than an account.
 function impliedAccount(text: string, accounts: LocalParseContext["accounts"]): { name: string; phrase: RegExp } | null {
   const kinds: ReadonlyArray<[RegExp, RegExp]> = [
-    [/刷(?:信用)?卡|用?信用卡(?:付)?/u, /信用卡|卡/u],
+    [/刷(?:信用)?卡|用?信用卡(?:付)?/u, CREDIT_CARD],
     [/付現金?|用現金(?:付)?|現金付/u, /現金|錢包|cash|wallet/iu],
   ];
   for (const [phrase, accountPattern] of kinds) {
@@ -465,7 +476,7 @@ function removeAccount(text: string, mention: AccountMention): string {
 
 // --- Description ------------------------------------------------------------
 
-const LEADING_FILLER = /^(?:我|然後|還有|另外|再來|接著|又|剛剛|剛才|去(?=吃|喝|買|看|逛|搭|繳)|花了|付了|繳了?|買(?!一送一)了?|吃(?!到飽)了?|喝了?|點了|叫了|搭了?|坐了|總共|一共|大概|大約|了|的|是|\s|[,、。．.:：;；-])+/u;
+const LEADING_FILLER = /^(?:我|然後|加上|外加|加(?=飲料|咖啡|湯|甜點)|還有|另外|再來|接著|又|剛剛|剛才|去(?=吃|喝|買|看|逛|搭|繳)|花了|付了|繳了?|買(?!.送.)了?|吃(?!到飽)了?|喝了?|點了|叫了|搭了?|坐了|總共|一共|大概|大約|了|的|是|\s|[,、。．.:：;；-])+/u;
 // 花 is spending after a meal, and part of the name in 爆米花 and 豆花.
 const TRAILING_FILLER = /(?:我?先?(?:花了|付了|付的|出的)|(?<![米豆棉雪鮮蔥椒蓮買送櫻菊桂蘭插])花|(?<=\S)我|總共|一共|共|大概|大約|用了|要|是|的|了|價格|\s|[,、。．.:：;；$-])+$/u;
 
@@ -493,6 +504,8 @@ function splitPartyAndItem(description: string, shops: readonly string[]): { cou
 const BETWEEN_PEOPLE: ReadonlyArray<[RegExp, string]> = [
   [/^(.{1,6}?)還(?:給)?我(?:錢|的錢)?$/u, "還錢"],
   [/^(.{1,6}?)還(?:給)?我(.{2,})$/u, ""],
+  [/^(?:收到)?([^還]{1,6})還(?:了|的)(?:錢)?$/u, "還錢"],
+  [/^(.{1,6}?)(?:給|包給|轉給|匯給)我(?:的)?(紅包|零用錢|獎金|生活費|禮金|)$/u, ""],
   [/^還(?:給)?(?!款|債|卡|信用|錢$|書|要|是|需|.?貸)(.{1,4}?)(?:錢|的錢)?$/u, "還錢"],
   [/^借(?:給|了)?(?!款|書|錢|車|用|閱|給我|我)(.{1,4}?)(?:錢)?$/u, "借出"],
   [/^(?:跟|向|找)(.{1,6}?)借(?:了|錢|了錢)?$/u, "借入"],
@@ -504,7 +517,7 @@ function betweenPeople(text: string): { counterparty: string; itemName: string }
   const said = text.replace(/\s+/gu, "").replace(/^我/u, "");
   for (const [pattern, name] of BETWEEN_PEOPLE) {
     const match = pattern.exec(said);
-    if (match) return { counterparty: match[1], itemName: name || cleanDescription(match[2]) };
+    if (match) return { counterparty: match[1], itemName: name || cleanDescription(match[2] ?? "") };
   }
   return null;
 }
@@ -518,7 +531,7 @@ function dropMealPrefix(itemName: string): string {
 // --- Entries ----------------------------------------------------------------
 
 // `meal` is the one named earlier in the same breath: 早餐蛋餅 30 豆漿 25.
-type Entry = { text: string; amount: string; meal?: MealSlot };
+type Entry = { text: string; amount: string; meal?: MealSlot; note?: string };
 
 const MEAL_HOURS: Record<MealSlot, number> = { 早餐: 8, 午餐: 12, 晚餐: 19 };
 
@@ -541,8 +554,11 @@ function hasWords(text: string): boolean {
 // 三個便當各 80 and 兩杯咖啡一杯 60 give the price of one of them.
 const EACH = /^(.*?)([兩二三四五六七八九十]|\d{1,2})\s*(杯|個|份|盒|包|瓶|罐|顆|片|支|件|雙|碗|盤|串|張|本|條)(.+?)\s*(?:各|每\3|一\3|單價)$/u;
 
+// 電影票兩張各 320.
+const EACH_AFTER = /^(.+?)([兩二三四五六七八九十]|\d{1,2})\s*(杯|個|份|盒|包|瓶|罐|顆|片|支|件|雙|碗|盤|串|張|本|條)()\s*(?:各|每\3|一\3|單價)$/u;
+
 function withQuantity(entry: Entry): Entry {
-  const each = EACH.exec(entry.text.trim());
+  const each = EACH.exec(entry.text.trim()) ?? EACH_AFTER.exec(entry.text.trim());
   if (!each || !entry.amount) return entry;
   const count = chineseNumber(each[2]) ?? Number(each[2]);
   return { ...entry, text: each.slice(1, 5).join(""), amount: decimalText(Number(entry.amount) * count) };
@@ -550,7 +566,12 @@ function withQuantity(entry: Entry): Entry {
 
 const MISSPOKEN = /^(?:啊|喔|欸|呃|不對|說錯了?|講錯了?|打錯了?|錯了|更正|應該|改成|是)+$/u;
 
-/** 飲料 50 不是 60 is one drink, and so is 飲料 60 不對是 50. */
+const CHANGE = /^(?:找零?|找回|找我|找錢)$/u;
+const FULL_PRICE = /(?:原價|定價|標價)$/u;
+const REAL_PRICE = /^(?:特價|特價後|折扣後?|打折後?|打完折|折後|實付|只要|優惠價)$/u;
+const MY_SHARE = /(?:分|攤).{0,4}(?:我|一人|每人|一個人)(?:出|付|要付|攤)?$/u;
+
+/** 飲料 50 不是 60 is one drink, and so are 飲料 60 不對是 50 and 停車付 100 找 20. */
 function dropCorrections(entries: Entry[]): Entry[] {
   const kept: Entry[] = [];
   for (const entry of entries) {
@@ -558,7 +579,14 @@ function dropCorrections(entries: Entry[]): Entry[] {
     const last = kept[kept.length - 1];
     if (last && /^而?不是$/u.test(said)) continue;
     if (last && MISSPOKEN.test(said) && /不對|錯|更正|改成/u.test(said)) last.amount = entry.amount || last.amount;
-    else kept.push({ ...entry });
+    else if (last && CHANGE.test(said) && Number(entry.amount) < Number(last.amount)) last.amount = decimalText(Number(last.amount) - Number(entry.amount));
+    else if (last && FULL_PRICE.test(last.text.trim()) && REAL_PRICE.test(said)) {
+      last.text = last.text.trim().replace(FULL_PRICE, "");
+      last.amount = entry.amount;
+    } else if (last && entry.amount && MY_SHARE.test(said) && Number(entry.amount) < Number(last.amount)) {
+      last.note = `${said} ${entry.amount}／${last.amount}`;
+      last.amount = entry.amount;
+    } else kept.push({ ...entry });
   }
   return kept;
 }
@@ -575,13 +603,17 @@ function clauseEntries(clause: string): Entry[] {
   }
   const amountFirst = !hasWords(clause.slice(0, amounts[0].start));
   let meal: MealSlot | undefined;
+  let previous = "";
   return amounts.map((amount, index) => {
     const previousEnd = index === 0 ? 0 : amounts[index - 1].end;
     const nextStart = amounts[index + 1]?.start ?? clause.length;
     const tail = index === amounts.length - 1 ? ` ${clause.slice(amount.end)}` : "";
-    const text = amountFirst
+    const said = amountFirst
       ? clause.slice(amount.end, nextStart)
       : `${clause.slice(previousEnd, amount.start)}${tail}`;
+    // 飲料 30 45 is two drinks.
+    const text = /^[\s,]*$/u.test(said) ? previous : said;
+    previous = text;
     meal = mealIn(text) ?? meal;
     return { text, amount: amount.value, meal };
   });
@@ -613,7 +645,6 @@ function joinDangling(entries: Entry[]): Entry[] {
   return joined;
 }
 
-const CREDIT_CARD = /信用卡|visa|master|jcb|(?<!悠遊|金融)卡$/iu;
 const CARD_BILL = /(.*?)(?:信用)?(?:卡費|卡款|卡帳單)/u;
 
 /** The card a bill is paid for: the one named, or the only one there is. */
@@ -633,7 +664,7 @@ const STORED_VALUE = /儲值|加值/u;
 const WITHDRAWAL = /提款|領錢|提領|(?:^|[^認])領(?:了|出)?(?:現金)?\s*$/u;
 const PAID_OUT = /發票|獎|薪|津貼|補助|紅包|年金|退休/u;
 
-const TRANSFER_WORDS = /轉帳|轉到|轉給|轉入|轉出|轉去|轉存|存到|存入|存進|提款|領錢|提領|儲值到|加值到|(?:從|由).+轉/u;
+const TRANSFER_WORDS = /存\s+(?:到|進|入)|轉(?!角|運|賣|蛋)|轉帳|轉到|轉給|轉入|轉出|轉去|轉存|存到|存入|存進|提款|領錢|提領|儲值到|加值到|(?:從|由).+轉/u;
 
 function transferInput(text: string, amount: string, base: AiSuggestionInput, explicit: string[], context: LocalParseContext): AiSuggestionInput | null {
   const card = billedCard(text, context.accounts);
@@ -678,16 +709,20 @@ function entryInput(entry: Entry, inheritedDate: string | null, dates: readonly 
   const base: AiSuggestionInput = { date: date ?? context.today, amount: entry.amount };
   const heard = restore(entry.text.replace(/[\uF000-\uF8FF]/gu, " "));
   const spoken = heard.replace(MONTHLY_WORDS, " ");
+  if (entry.note) base.note = entry.note;
   if (spoken !== heard) base.repeats = "prompt-next-cycle";
 
   const transfer = transferInput(spoken, entry.amount, base, explicit, context);
   if (transfer) return { input: transfer, date };
 
-  const isIncome = INCOME_WORDS.test(spoken) || MONEY_BACK.test(spoken);
+  const back = MONEY_BACK.test(spoken) || GIVEN.test(spoken) || SOLD.test(spoken);
+  const isIncome = (INCOME_WORDS.test(spoken) && !PAID_TO.test(spoken)) || back;
   let remaining = spoken;
   let account = "";
-  const [mention] = accountMentions(remaining, context.accounts, false);
-  const implied = mention ? null : impliedAccount(remaining, context.accounts);
+  const [found] = accountMentions(remaining, context.accounts, false);
+  // 繳台新信用卡費 names whose bill it is, not what paid it.
+  const mention = found && CARD_BILL.test(spoken) && !/(?:用|從|以)\s*$/u.test(spoken.slice(0, found.index)) ? undefined : found;
+  const implied = mention || CARD_BILL.test(spoken) ? null : impliedAccount(remaining, context.accounts);
   if (mention) {
     account = mention.name;
     remaining = removeAccount(remaining, mention);
@@ -707,7 +742,7 @@ function entryInput(entry: Entry, inheritedDate: string | null, dates: readonly 
   // name are gone from the trimmed description.
   const itemName = dropMealPrefix(party.itemName);
   // 小美還我午餐錢 is money back, not income from lunch.
-  const { category, stated } = INCOME_WORDS.test(spoken) || !isIncome
+  const { category, stated } = INCOME_WORDS.test(spoken) || GIVEN.test(spoken) || !isIncome
     ? categorize(spoken, isIncome, itemName, party.counterparty, entry.meal ? { ...context, hour: MEAL_HOURS[entry.meal] } : context)
     : { category: pickCategory([/退/u.test(spoken) ? "退款收入" : "", FALLBACK_INCOME_CATEGORY], context.categories), stated: false };
   if (stated) explicit.push("category");

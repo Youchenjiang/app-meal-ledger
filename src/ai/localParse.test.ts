@@ -185,6 +185,15 @@ describe("everyday sentences that used to be read wrong", () => {
     ["蝦皮退款320", "income 蝦皮 退款 320"],
     ["退貨運費60", "expense 退貨運費 60"],
     ["還房貸20000", "expense 還房貸 20000"],
+    ["收到小明還的300", "income 小明 還錢 300"],
+    ["小明還了300", "income 小明 還錢 300"],
+    ["老闆退我50", "income 老闆退 50"],
+    ["退款給客人500", "expense 客人 退款 500"],
+    ["奶奶給我紅包2000", "income 奶奶 紅包 2000"],
+    ["紅包3600給姪子", "expense 姪子 紅包 3600"],
+    ["給小孩零用錢500", "expense 小孩 零用錢 500"],
+    ["賣掉舊手機4500", "income 賣掉舊手機 4500"],
+    ["大賣場買菜1250", "expense 大賣場買菜 1250"],
   ])("knows which way the money went: %s", (sentence, expected) => {
     expect(kinds(sentence)).toEqual([expected]);
   });
@@ -198,6 +207,11 @@ describe("everyday sentences that used to be read wrong", () => {
     ["用台新繳玉山信用卡費8000", "transfer 台新 玉山信用卡 8000"],
     ["台新領薪水45000", "income 台新 領薪水 45000"],
     ["刷台新卡買鞋子2480", "expense 台新 鞋子 2480"],
+    ["存500到郵局", "transfer 郵局 500"],
+    ["台新轉郵局5000", "transfer 台新 郵局 5000"],
+    ["轉帳給房東15000", "expense 房東 15000"],
+    ["買悠遊卡100", "expense 悠遊卡 100"],
+    ["刷卡買外套2000", "expense 玉山信用卡 外套 2000"],
   ])("moves money between the user's own accounts without spending it: %s", (sentence, expected) => {
     expect(kinds(sentence)).toEqual([expected]);
   });
@@ -211,12 +225,26 @@ describe("everyday sentences that used to be read wrong", () => {
     ["買菜花了三百二十五塊五毛", ["買菜 325.5 日用"]],
     ["爆米花150", ["爆米花 150 其他"]],
     ["午餐花100", ["午餐 100 午餐"]],
+    ["電影票兩張各320", ["電影票兩張 640 娛樂"]],
+    ["停車100元找零20", ["停車 80 交通"]],
+    ["衣服原價1000特價790", ["衣服 790 服飾"]],
+    ["午餐100+20", ["午餐 120 午餐"]],
+    ["飲料 30 45", ["飲料 30 飲料", "飲料 45 飲料"]],
+    ["加油95無鉛1200", ["加油95無鉛 1200 交通"]],
+    ["火鍋1500三個人分我出500", ["火鍋 500 午餐"]],
+    ["早上七點半買早餐65", ["早餐 65 早餐"]],
+    ["買三送一衛生紙299", ["買三送一衛生紙 299 日用"]],
   ])("reads the price: %s", (sentence, expected) => {
     expect(read(sentence)).toEqual(expected);
   });
 
   test.each(["飲料50不是60", "飲料60不對是50", "飲料60，不對，是50"])("takes a slip of the tongue back: %s", (sentence) => {
     expect(read(sentence)).toEqual(["飲料 50 飲料"]);
+  });
+
+  test("does not take the number of a battery for a day", () => {
+    expect(first("買2號電池99")).toMatchObject({ date: "2026-12-26", itemName: "2號電池", amount: "99" });
+    expect(first("5號房租12000")).toMatchObject({ date: "2026-12-05", itemName: "房租" });
   });
 
   test("keeps money still to come back as a note on what was paid", () => {
