@@ -137,6 +137,11 @@ function repeatDraft(source: LocalLedgerRecord, date: string, amount: string, re
   };
 }
 
+/** The same entry on another day, ready to save: a coffee bought again. */
+export function draftAgain(source: LocalLedgerRecord, id: string, date: string, records: readonly LocalLedgerRecord[], accounts: readonly LocalAccount[]): TransactionDraft {
+  return { ...repeatDraft(source, date, source.amount, records, accounts), id };
+}
+
 /** Records one occurrence and lets it carry the repeat, or returns null when the entry is no longer valid. */
 export function recordRepeat(
   records: LocalLedgerRecord[],

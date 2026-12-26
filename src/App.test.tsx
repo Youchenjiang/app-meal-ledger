@@ -2142,6 +2142,24 @@ describe("ledger days and filters", () => {
     expect(screen.getByLabelText("帳戶")).toHaveValue("現金");
   });
 
+  test("records the same entry again today from the ledger, and takes it back", async () => {
+    vi.mocked(requestAiJson).mockResolvedValue({ ok: false, message: "offline" });
+    const user = userEvent.setup();
+    renderWorkspace("/capture");
+    await user.type(screen.getByLabelText("記帳內容"), "昨天全聯買牛奶 89{Enter}");
+    await user.click(await screen.findByRole("button", { name: "存入" }));
+    await user.click(await screen.findByRole("button", { name: "看明細" }));
+    await user.click(screen.getByRole("button", { name: /^編輯/u }));
+    await user.click(screen.getByRole("button", { name: "今天再記一筆一樣的" }));
+
+    const read = () => (JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<Record<string, string>>).filter((record) => record.recordState === "active");
+    expect(screen.getByText("今天又記了一筆「牛奶」。")).toBeInTheDocument();
+    expect(read().map(({ itemName, counterparty, amount }) => [itemName, counterparty, amount])).toEqual([["牛奶", "全聯", "89"], ["牛奶", "全聯", "89"]]);
+    expect(new Set(read().map(({ localDate }) => localDate)).size).toBe(2);
+    await user.click(screen.getByRole("button", { name: "復原" }));
+    expect(read()).toHaveLength(1);
+  });
+
   test("says after saving what is left of the monthly budget", async () => {
     const user = userEvent.setup();
     window.localStorage.setItem("mealledger.settings.monthly-budget", JSON.stringify({ amount: "300", currency: "TWD" }));

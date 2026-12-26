@@ -285,6 +285,8 @@ export const enUS: Record<string, string> = {
   // --- ledger page ---
   "ledger.startRecord": "Start a record",
   "ledger.voidedCount": "{count} voided",
+  "ledger.recordAgain": "Record the same again today",
+  "ledger.recordedAgain": "Recorded “{name}” again today.",
   "ledger.voidedMessage": "“{name}” is voided.",
   "ledger.localOnly": "This device only",
   "ledger.completeDetails": "Complete details",

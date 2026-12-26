@@ -286,6 +286,8 @@ export const zhTW: Record<string, string> = {
   // --- ledger page ---
   "ledger.startRecord": "開始一筆記錄",
   "ledger.voidedCount": "已作廢的 {count} 筆",
+  "ledger.recordAgain": "今天再記一筆一樣的",
+  "ledger.recordedAgain": "今天又記了一筆「{name}」。",
   "ledger.voidedMessage": "「{name}」已作廢。",
   "ledger.localOnly": "只在這台裝置",
   "ledger.completeDetails": "補齊細節",

@@ -60,7 +60,7 @@ import { isAccountUnused, recordsOfAccount, renameAccountInDrafts, renameAccount
 import { readPendingSteps, renamePendingAccount } from "./ai/pendingCapture";
 import { CategoryTile } from "./taxonomy/CategoryTile";
 import { BalanceCheck, type BalanceFix } from "./overview/BalanceCheck";
-import { firstRepeatDate, isRepeating, nextRepeatDate, returnRepeat, withRepeatDate } from "./manualLedger/repeats";
+import { canRepeat, draftAgain, firstRepeatDate, isRepeating, nextRepeatDate, returnRepeat, withRepeatDate } from "./manualLedger/repeats";
 import { useRepeats, type Repeats } from "./manualLedger/useRepeats";
 import { suggestFromHistory, type HistorySuggestion } from "./manualLedger/historySuggestions";
 import { RepeatList, RepeatsDue } from "./overview/MonthlyRepeats";
@@ -1953,6 +1953,8 @@ function renderRoute({
             navigate(navItemFor("zone"));
             setDraftToEdit(refundDraftFor(record, records));
           }}
+          onRecordAgain={(record, id) => saveOfficialRecord(draftAgain(record, id, localToday(), records, accounts), accounts, `manual:${id}`)}
+          onUndoAgain={(id) => deleteRecord(`record-${id}`)}
           onConfirmDraft={(draft) => {
             if (saveOfficialRecord(draft, accounts, `draft:${draft.id}`) !== null) {
               return false;
@@ -2593,6 +2595,8 @@ function LedgerPage({
   onDeleteRecord,
   onRestoreRecord,
   onRefund,
+  onRecordAgain,
+  onUndoAgain,
   onSetCategories,
   deleteAction,
   preset,
@@ -2612,6 +2616,9 @@ function LedgerPage({
   onDeleteRecord: (id: string) => void;
   onRestoreRecord: (id: string) => string | null;
   onRefund: (record: LocalLedgerRecord) => void;
+  // Returns why the entry cannot be recorded again, or null once it is.
+  onRecordAgain: (record: LocalLedgerRecord, id: string) => string | null;
+  onUndoAgain: (id: string) => void;
   // The new category of each record named by its id.
   onSetCategories: (categories: ReadonlyMap<string, string>) => void;
   deleteAction: DeleteAction;
@@ -2638,6 +2645,7 @@ function LedgerPage({
     setRecategorized({ category, count: ids.length, before: new Map(changing.map((record) => [record.id, record.category])) });
     setLastVoidedId(null);
     setRestoreProblem(null);
+    setAgain(null);
   };
   const undoCategories = ({ category, before }: NonNullable<typeof recategorized>) => {
     // An entry changed again since then keeps the later choice.
@@ -2647,12 +2655,25 @@ function LedgerPage({
     })));
     setRecategorized(null);
   };
+  const [again, setAgain] = useState<{ id: string; name: string } | null>(null);
+  const recordAgain = (record: LocalLedgerRecord): string | null => {
+    const id = `again-${crypto.randomUUID()}`;
+    const reason = onRecordAgain(record, id);
+    if (reason !== null) return reason;
+    setEditingRecordId(null);
+    setAgain({ id, name: recordTitle(record) });
+    setLastVoidedId(null);
+    setRestoreProblem(null);
+    setRecategorized(null);
+    return null;
+  };
   const lastVoided = records.find((item) => item.id === lastVoidedId && item.recordState === "voided");
   const deleteNow = (id: string) => {
     onDeleteRecord(id);
     setLastVoidedId(id);
     setRestoreProblem(null);
     setRecategorized(null);
+    setAgain(null);
   };
   const restore = (id: string) => {
     setRestoreProblem(onRestoreRecord(id));
@@ -2681,6 +2702,13 @@ function LedgerPage({
           <span>{t("ledger.categoryApplied", { count: recategorized.count, category: recategorized.category })}</span>
           {recategorized.before.size > 0 ? <button className="quiet-action" type="button" onClick={() => undoCategories(recategorized)}>{t("ai.undo")}</button> : null}
           <button className="icon-button" type="button" aria-label={t("common.close")} onClick={() => setRecategorized(null)}><X size={18} aria-hidden="true" /></button>
+        </output>
+      ) : null}
+      {again ? (
+        <output className="undo-toast">
+          <span>{t("ledger.recordedAgain", { name: again.name })}<BudgetNote records={records} /></span>
+          <button className="quiet-action" type="button" onClick={() => { onUndoAgain(again.id); setAgain(null); }}>{t("ai.undo")}</button>
+          <button className="icon-button" type="button" aria-label={t("common.close")} onClick={() => setAgain(null)}><X size={18} aria-hidden="true" /></button>
         </output>
       ) : null}
       {lastVoided || restoreProblem ? (
@@ -2719,6 +2747,7 @@ function LedgerPage({
             }}
             onUpdate={(patch) => onUpdateRecord(editingRecord.id, patch)}
             onRefund={editingRecord.kind === "expense" ? () => onRefund(editingRecord) : undefined}
+            onAgain={canRepeat(editingRecord) && !accounts.find((account) => account.id === editingRecord.accountId)?.closedAt ? () => recordAgain(editingRecord) : undefined}
           />
         </EditorDialog>
       ) : null}
@@ -3107,6 +3136,7 @@ function RecordEditor({
   onCompleteDetails,
   onUpdate,
   onRefund,
+  onAgain,
 }: Readonly<{
   record: LocalLedgerRecord;
   accounts: LocalAccount[];
@@ -3118,6 +3148,8 @@ function RecordEditor({
   onCompleteDetails?: () => void;
   onUpdate?: (patch: Partial<EditableRecordFields>) => void;
   onRefund?: () => void;
+  // Returns why it cannot be recorded again, or null once it is.
+  onAgain?: () => string | null;
 }>) {
   const [amount, setAmount] = useState(record.amount);
   const [category, setCategory] = useState(record.category);
@@ -3336,6 +3368,11 @@ function RecordEditor({
       {record.kind === "unresolved-expense" && onCompleteDetails ? (
         <button className="set-recurrence-toggle" type="button" onClick={onCompleteDetails}>
           {t("ledger.completeDetails")}
+        </button>
+      ) : null}
+      {onAgain ? (
+        <button className="set-recurrence-toggle" type="button" onClick={() => setProblem(onAgain())}>
+          {t("ledger.recordAgain")}
         </button>
       ) : null}
       {onRefund ? (
