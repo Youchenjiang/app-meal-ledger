@@ -76,6 +76,19 @@ describe("StatementImport", () => {
     expect(props.onUndoImport).toHaveBeenCalledWith([entries[0].importId]);
   });
 
+  test("records a transfer between the user's own accounts as one, when they say so", async () => {
+    vi.mocked(openStatement).mockResolvedValue({ kind: "lines", lines });
+    const user = userEvent.setup();
+    const props = show();
+    choose();
+    await user.click(await screen.findByRole("checkbox", { name: /房東/u, hidden: true }));
+    await user.selectOptions(screen.getByLabelText("「房東」的類別"), "轉到「錢包」");
+    expect(screen.getByText("會記成轉到「錢包」，不算支出。")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /存入 2 筆 · 支出 \$350/u }));
+    const rows = vi.mocked(props.onImport).mock.calls[0][0].map(({ row }) => row);
+    expect(rows).toContainEqual(expect.objectContaining({ kind: "transfer", account: "郵局", target_account: "錢包" }));
+  });
+
   test("gives the other rows of a shop the category chosen for one of them", async () => {
     const more = [...lines.slice(0, 3), line(90, ["115/11/05", 40], ["金融卡消費", 120], ["40", 260], ["610", 412], ["阿明的店", 500]),
       line(110, ["115/11/06", 40], ["金融卡消費", 120], ["50", 260], ["560", 412], ["阿明的店", 500]), line(130, ["115/11/07", 40], ["金融卡消費", 120], ["60", 260], ["500", 412], ["別家", 500])];

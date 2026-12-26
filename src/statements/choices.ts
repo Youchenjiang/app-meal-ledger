@@ -1,5 +1,5 @@
 import { knownShop } from "../ai/bankText";
-import { categorize, FALLBACK_EXPENSE_CATEGORY, KNOWN_SHOPS, type LocalParseContext } from "../ai/localParse";
+import { billedCard, categorize, FALLBACK_EXPENSE_CATEGORY, KNOWN_SHOPS, type LocalParseContext } from "../ai/localParse";
 import type { NormalizedImportRow } from "../importExport/rowValidation";
 import type { LocalAccount } from "../manualLedger/accounts";
 import { calculateAccountBalances } from "../manualLedger/balances";
@@ -18,6 +18,8 @@ export type StatementChoice = {
   category: string;
   /** The wallet that paid, when the statement names that and no shop. */
   wallet: string;
+  /** The user's own account the money went to or came from, or empty. */
+  other: string;
   /** Whether it can be written at all, and how. */
   kind: "expense" | "income" | "transfer" | null;
 };
@@ -80,14 +82,32 @@ export function findRecorded(entries: readonly StatementEntry[], records: readon
   return found;
 }
 
-export function cashAccount(accounts: readonly LocalAccount[], except: string): LocalAccount | undefined {
-  return accounts.find((account) => account.name !== except && !account.closedAt && /現金|錢包|cash|wallet/iu.test(account.name));
+/** The accounts money of this one can have moved to or from. */
+export function otherAccounts(accounts: readonly LocalAccount[], account: { name: string; currency: string }): LocalAccount[] {
+  return accounts.filter(({ name, currency, closedAt }) => name !== account.name && currency === account.currency && !closedAt);
 }
 
-function kindFor(entry: StatementEntry, hasCash: boolean): StatementChoice["kind"] {
-  // Money taken out of a machine is still the user's, so it is never spending.
-  if (entry.purpose === "withdrawal") return hasCash ? "transfer" : null;
-  return entry.direction === "out" ? "expense" : "income";
+/**
+ * Money taken out of a machine, put on a card, or paid for a card bill is still
+ * the user's. A bank named in a transfer can be anybody's, so that is asked.
+ */
+function movedTo(entry: StatementEntry, others: readonly LocalAccount[]): string {
+  if (entry.direction === "in") return "";
+  if (entry.purpose === "withdrawal") return others.find(({ name }) => /現金|錢包|cash|wallet/iu.test(name))?.name ?? "";
+  const text = [entry.summary, entry.party, entry.detail].join(" ").toLocaleLowerCase();
+  if (entry.purpose === "transfer") return billedCard(text, others)?.name ?? "";
+  if (!/加值|儲值/u.test(text)) return "";
+  return others.find(({ name }) => {
+    const card = name.replace(/卡$/u, "").toLocaleLowerCase();
+    return card.length >= 2 && text.includes(card);
+  })?.name ?? "";
+}
+
+/** The same row with the money moved to or from this account, or to none of the user's. */
+export function withOther(choice: Omit<StatementChoice, "kind">, other: string): StatementChoice {
+  if (other) return { ...choice, other, kind: "transfer" };
+  if (choice.entry.purpose === "withdrawal") return { ...choice, other, kind: null };
+  return { ...choice, other, kind: choice.entry.direction === "out" ? "expense" : "income" };
 }
 
 export function choicesFor({ entries, records, accounts, account, categories, history, today }: {
@@ -102,7 +122,7 @@ export function choicesFor({ entries, records, accounts, account, categories, hi
   // What one wallet payment was for says nothing about the next.
   const learned = (history ?? []).filter(({ counterparty }) => !walletIn(counterparty));
   const used = learned.map(({ counterparty }) => counterparty).filter((name) => name.length >= 2);
-  const hasCash = cashAccount(accounts, account.name)?.currency === account.currency;
+  const others = otherAccounts(accounts, account);
   const named = entries.map((read) => ({ ...read, party: walletIn(read.party) || (knownShop(read.party, used) ?? knownShop(read.party, KNOWN_SHOPS) ?? read.party) }));
   const recorded = findRecorded(named, records, account.currency, account.name);
   return named.map((entry) => {
@@ -110,7 +130,7 @@ export function choicesFor({ entries, records, accounts, account, categories, hi
     const text = [entry.party, entry.summary].filter(Boolean).join(" ");
     const income = entry.direction === "in";
     const guess = categorize(entry.purpose === "refund" ? "退款" : text, income, itemOf(entry), entry.party, { accounts: [], categories, today, history: learned });
-    return { entry, wallet, recorded: recorded.get(entry.id) ?? null, category: guess.category, kind: kindFor(entry, hasCash) };
+    return withOther({ entry, wallet, recorded: recorded.get(entry.id) ?? null, category: guess.category, other: "" }, movedTo(entry, others));
   });
 }
 
@@ -135,8 +155,8 @@ export function namedAs(text: string, { categories, history, today }: Pick<Local
   return { merchant, item, category: category === FALLBACK_EXPENSE_CATEGORY ? "" : category };
 }
 
-export function importRowFor(choice: StatementChoice, category: string, account: { name: string; currency: string }, cash: LocalAccount | undefined, named?: { merchant: string; item: string }): NormalizedImportRow | null {
-  const { entry, kind } = choice;
+export function importRowFor(choice: StatementChoice, category: string, account: { name: string; currency: string }, named?: { merchant: string; item: string }): NormalizedImportRow | null {
+  const { entry, kind, other } = choice;
   if (!kind) return null;
   const row: NormalizedImportRow = {
     kind,
@@ -147,8 +167,8 @@ export function importRowFor(choice: StatementChoice, category: string, account:
     source_label: "statement",
   };
   if (kind === "transfer") {
-    if (!cash) return null;
-    return { ...row, target_account: cash.name, target_amount: entry.amount, target_currency: cash.currency };
+    const [from, to] = entry.direction === "out" ? [account.name, other] : [other, account.name];
+    return { ...row, account: from, target_account: to, target_amount: entry.amount, target_currency: account.currency };
   }
   const item = itemOf(entry);
   if (kind === "income") return { ...row, category, source: titleOf(entry), item_name: "" };

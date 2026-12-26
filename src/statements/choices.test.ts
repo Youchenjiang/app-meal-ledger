@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LocalLedgerRecord } from "../manualLedger/records";
-import { choicesFor, findRecorded, importRowFor, openingFor } from "./choices";
+import { choicesFor, findRecorded, importRowFor, openingFor, withOther } from "./choices";
 import type { StatementEntry } from "./readStatement";
 
 const entry = (id: number, patch: Partial<StatementEntry> = {}): StatementEntry => ({ id, date: "2026-11-10", amount: "95", direction: "out", purpose: "purchase", party: "街角咖啡", summary: "金融卡消費", detail: "", ...patch });
@@ -40,7 +40,7 @@ describe("findRecorded", () => {
 describe("what goes into the ledger", () => {
   const rowOf = (patch: Partial<StatementEntry>, more = {}) => {
     const [choice] = choicesFor({ ...base, ...more, entries: [entry(0, patch)] });
-    return importRowFor(choice, choice.category, base.account, (accounts as { name: string }[])[1] as never);
+    return importRowFor(choice, choice.category, base.account);
   };
 
   it("keeps the shop, and leaves the item empty when the bank only says how it was paid", () => {
@@ -56,6 +56,23 @@ describe("what goes into the ledger", () => {
     expect(rowOf({ purpose: "withdrawal", party: "ATM", amount: "3000" })).toMatchObject({ kind: "transfer", account: "郵局", target_account: "錢包", target_amount: "3000" });
     const [choice] = choicesFor({ ...base, accounts: [accounts[0]] as never, entries: [entry(0, { purpose: "withdrawal" })] });
     expect(choice.kind).toBeNull();
+  });
+
+  it("moves a card bill and a top-up to the user's own card, and leaves the rest as spending", () => {
+    const own = [...accounts as never[], { id: "c", name: "玉山信用卡", currency: "TWD" }, { id: "d", name: "悠遊卡", currency: "TWD" }] as never;
+    const to = (patch: Partial<StatementEntry>, more = own) => { const row = rowOf(patch, { accounts: more }); return [row?.kind, row?.target_account]; };
+    expect(to({ purpose: "transfer", party: "", summary: "信用卡款" })).toEqual(["transfer", "玉山信用卡"]);
+    expect(to({ party: "悠遊卡自動加值", summary: "" })).toEqual(["transfer", "悠遊卡"]);
+    expect(to({ party: "悠遊卡自動加值", summary: "" }, accounts)).toEqual(["expense", undefined]);
+    expect(to({ purpose: "transfer", party: "", summary: "信用卡款" }, accounts)).toEqual(["expense", undefined]);
+    expect(to({ party: "台北捷運", summary: "悠遊卡扣款" })).toEqual(["expense", undefined]);
+  });
+
+  it("lets the user say which of their accounts the money came from or went to", () => {
+    const [choice] = choicesFor({ ...base, entries: [entry(0, { direction: "in", purpose: "transfer", party: "", summary: "轉帳存入", amount: "5000" })] });
+    expect(choice).toMatchObject({ kind: "income", other: "" });
+    expect(importRowFor(withOther(choice, "錢包"), "", base.account)).toMatchObject({ kind: "transfer", account: "錢包", target_account: "郵局", amount: "5000", target_amount: "5000" });
+    expect(withOther(withOther(choice, "錢包"), "")).toMatchObject({ kind: "income" });
   });
 
   it("writes money that came in as income", () => {

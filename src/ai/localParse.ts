@@ -648,7 +648,7 @@ function joinDangling(entries: Entry[]): Entry[] {
 const CARD_BILL = /(.*?)(?:信用)?(?:卡費|卡款|卡帳單)/u;
 
 /** The card a bill is paid for: the one named, or the only one there is. */
-function billedCard(text: string, accounts: LocalParseContext["accounts"]): { name: string; named: boolean } | null {
+export function billedCard(text: string, accounts: LocalParseContext["accounts"]): { name: string; named: boolean } | null {
   const before = CARD_BILL.exec(text)?.[1].trimEnd().toLocaleLowerCase();
   if (before === undefined) return null;
   const cards = accounts.filter(({ name }) => CREDIT_CARD.test(name));

@@ -14,7 +14,7 @@ import { formatAmountString } from "../manualLedger/money";
 import { recordTitle } from "../manualLedger/recordDisplay";
 import type { LocalLedgerRecord } from "../manualLedger/records";
 import { bankTitle } from "./bankNames";
-import { cashAccount, choicesFor, importRowFor, namedAs, openingFor, titleOf, type StatementChoice } from "./choices";
+import { choicesFor, importRowFor, namedAs, openingFor, otherAccounts, titleOf, withOther, type StatementChoice } from "./choices";
 import type { StatementLine } from "./lines";
 import { maskLayout } from "./maskLayout";
 import { openStatement } from "./readPdf";
@@ -229,9 +229,15 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
   const [error, setError] = useState("");
   const account = accounts.find(({ name }) => name === (chosenAccount || likely.account));
   const history = useMemo(() => captureHistory(records), [records]);
-  const choices = useMemo(() => choicesFor({
+  const read = useMemo(() => choicesFor({
     entries: reading.entries, records, accounts, account: account ?? { name: "", currency: "TWD" }, categories, history, today: localToday(),
   }), [reading.entries, records, accounts, account, categories, history]);
+  // Which of the user's own accounts a row moved money to or from, where they said so.
+  const [others, setOthers] = useState<ReadonlyMap<number, string>>(new Map());
+  const choices = useMemo(() => read.map((choice) => {
+    const said = others.get(choice.entry.id);
+    return said === undefined || said === account?.name ? choice : withOther(choice, said);
+  }), [read, others, account]);
 
   const isPicked = (choice: StatementChoice) => choice.kind !== null
     && (picked.get(choice.entry.id) ?? (choice.entry.purpose === "purchase" && !choice.recorded));
@@ -253,7 +259,7 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
   const shops = purchases.filter(({ wallet }) => !wallet);
   const wallets = [...new Set(purchases.map(({ wallet }) => wallet).filter(Boolean))];
   const recorded = choices.filter((choice) => choice.recorded);
-  const others = choices.filter(({ entry, recorded: record }) => entry.purpose !== "purchase" && !record);
+  const rest = choices.filter(({ entry, recorded: record }) => entry.purpose !== "purchase" && !record);
   const spent = chosen.filter(({ kind }) => kind === "expense").reduce((sum, { entry }) => sum + Number(entry.amount), 0);
   const total = formatAmountString(Number(spent.toFixed(2)).toString(), currency);
 
@@ -261,7 +267,7 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
     if (!account) return;
     const batch = crypto.randomUUID();
     const rows = chosen.flatMap((choice): ImportEntry[] => {
-      const row = importRowFor(choice, categoryOf(choice), account, cashAccount(accounts, account.name), choice.wallet ? namedFor(choice) : undefined);
+      const row = importRowFor(choice, categoryOf(choice), account, choice.wallet ? namedFor(choice) : undefined);
       return row ? [{ importId: `statement-${batch}-${choice.entry.id}`, sourceId: "", row }] : [];
     });
     const { imported, reason } = onImport(rows);
@@ -304,11 +310,13 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
       currency={currency}
       picked={isPicked(choice)}
       category={categoryOf(choice)}
-      categories={categories}
+      categories={choice.entry.purpose === "withdrawal" ? [] : categories}
+      accounts={account ? otherAccounts(accounts, account).map(({ name }) => name) : []}
       name={choice.wallet && !choice.recorded && choice.kind === "expense" ? names.get(choice.entry.id) ?? "" : null}
       onName={(value) => setNames((current) => new Map(current).set(choice.entry.id, value))}
       onPick={(value) => setPicked((current) => new Map(current).set(choice.entry.id, value))}
       onCategory={(value) => correct(choice, value)}
+      onMove={(value) => setOthers((current) => new Map(current).set(choice.entry.id, value))}
     />
   );
 
@@ -356,11 +364,11 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
           <ul className="statement-rows">{recorded.map(row)}</ul>
         </details>
       ) : null}
-      {others.length > 0 ? (
+      {rest.length > 0 ? (
         <details className="import-rows" open={purchases.length === 0 || undefined}>
-          <summary>{t("statement.others", { count: others.length })}</summary>
+          <summary>{t("statement.others", { count: rest.length })}</summary>
           <p className="field-help">{t("statement.othersHint")}</p>
-          <ul className="statement-rows">{others.map(row)}</ul>
+          <ul className="statement-rows">{rest.map(row)}</ul>
         </details>
       ) : null}
       {error ? <p className="quick-account-error" role="alert">{error}</p> : null}
@@ -395,25 +403,32 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
   );
 }
 
-function StatementRow({ choice, currency, picked, category, categories, name, onName, onPick, onCategory }: Readonly<{
+// Marks an account in the list of categories.
+const MOVE = "\u2192";
+
+function StatementRow({ choice, currency, picked, category, categories, accounts, name, onName, onPick, onCategory, onMove }: Readonly<{
   choice: StatementChoice;
   currency: string;
   picked: boolean;
   category: string;
   categories: string[];
+  accounts: string[];
   /** What the user says it was for. Null on a row whose shop or party is known. */
   name: string | null;
   onName: (name: string) => void;
   onPick: (picked: boolean) => void;
   onCategory: (category: string) => void;
+  /** The user's own account the money went to or came from, or empty for somebody else's. */
+  onMove: (account: string) => void;
 }>) {
   const { t } = useI18n();
-  const { entry, recorded, kind } = choice;
+  const { entry, recorded, kind, other } = choice;
   const today = localToday();
   const day = friendlyDate(entry.date, today);
   const title = name === null ? titleOf(entry) || t("ai.untitledEntry") : day;
   const facts = [name === null ? day : "", name === null && entry.party ? entry.summary : "", entry.detail].filter(Boolean).join(" · ");
   const amount = formatAmountString(entry.amount, currency);
+  const movable = entry.purpose !== "purchase" || Boolean(other);
   return (
     <li className={[picked ? "picked" : "", name === null ? "" : "unnamed"].filter(Boolean).join(" ")}>
       <label>
@@ -422,16 +437,28 @@ function StatementRow({ choice, currency, picked, category, categories, name, on
           <strong>{title}</strong>
           {facts ? <small>{facts}</small> : null}
           {recorded ? <small className="statement-same">{t("statement.sameAs", { name: recordTitle(recorded), day: friendlyDate(recorded.localDate, today), account: recorded.accountName })}</small> : null}
-          {kind === "transfer" ? <small>{t("statement.toCash")}</small> : null}
+          {kind === "transfer" ? <small>{t(entry.direction === "out" ? "statement.toOwn" : "statement.fromOwn", { name: other })}</small> : null}
           {kind === null ? <small>{t("statement.cashMissing")}</small> : null}
         </span>
       </label>
       <span className="statement-row-amount" id={`statement-amount-${entry.id}`}>{entry.direction === "in" ? `+${amount}` : amount}</span>
       {name !== null ? <input type="text" autoComplete="off" disabled={!picked} aria-label={t("statement.whatForRow", { day, amount })} placeholder={t("statement.whatFor")} value={name} onChange={(event) => onName(event.target.value)} /> : null}
-      {picked && kind !== "transfer" ? (
-        <select aria-label={t("statement.categoryFor", { name: name === null ? title : `${day} ${amount}` })} value={category} onChange={(event) => onCategory(event.target.value)}>
+      {picked ? (
+        <select
+          aria-label={t("statement.categoryFor", { name: name === null ? title : `${day} ${amount}` })}
+          value={other ? `${MOVE}${other}` : category}
+          onChange={({ target: { value } }) => {
+            onMove(value.startsWith(MOVE) ? value.slice(MOVE.length) : "");
+            if (!value.startsWith(MOVE)) onCategory(value);
+          }}
+        >
           <option value="" disabled>{t("capture.selectCategory")}</option>
           {categories.map((name) => <option key={name}>{name}</option>)}
+          {movable && accounts.length > 0 ? (
+            <optgroup label={t("statement.ownAccounts")}>
+              {accounts.map((name) => <option key={name} value={`${MOVE}${name}`}>{t(entry.direction === "out" ? "statement.moveTo" : "statement.moveFrom", { name })}</option>)}
+            </optgroup>
+          ) : null}
         </select>
       ) : null}
     </li>
