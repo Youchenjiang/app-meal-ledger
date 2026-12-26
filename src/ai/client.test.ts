@@ -5,15 +5,12 @@ const EDGE_FUNCTION_URL = "http://127.0.0.1:54321/functions/v1/ai-parse";
 
 // Controllable stand-in for the Supabase auth client so edge-proxy tests can
 // exercise both the signed-in and signed-out paths without a real session.
-const authMock = vi.hoisted(() => ({ hasSession: true }));
+const authMock = vi.hoisted(() => ({ hasSession: true, hangs: false }));
 
 vi.mock("../lib/supabase", () => ({
   supabase: {
     auth: {
-      getUser: () => (authMock.hasSession
-        ? Promise.resolve({ data: { user: { id: "user-1" } }, error: null })
-        : Promise.resolve({ data: { user: null }, error: new Error("session missing") })),
-      getSession: () => (authMock.hasSession
+      getSession: () => authMock.hangs ? new Promise(() => undefined) : (authMock.hasSession
         ? Promise.resolve({ data: { session: { access_token: "edge-test-token" } }, error: null })
         : Promise.resolve({ data: { session: null }, error: null })),
     },
@@ -22,6 +19,7 @@ vi.mock("../lib/supabase", () => ({
 
 afterEach(() => {
   authMock.hasSession = true;
+  authMock.hangs = false;
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -57,6 +55,18 @@ describe("requestAiJson", () => {
       expect(body.system).toBe("sys");
       expect(body.user).toBe("usr");
       expect(body).not.toHaveProperty("imageDataUrl");
+    });
+
+    test("does not wait longer for a sign-in to be renewed than for the answer itself", async () => {
+      vi.stubEnv("AI_EDGE_FUNCTION_URL", EDGE_FUNCTION_URL);
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+      authMock.hangs = true;
+
+      const result = await requestAiJson({ system: "s", user: "u", timeoutMs: 20 });
+
+      expect(result).toEqual({ ok: false, message: "現在連不上 AI，請稍後再試。" });
+      expect(fetchMock).not.toHaveBeenCalled();
     });
 
     test("forwards image data so the server can route to the vision model", async () => {

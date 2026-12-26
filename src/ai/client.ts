@@ -14,15 +14,21 @@ export type AiRequest = {
 export type AiResult = { ok: true; data: unknown } | { ok: false; message: string };
 
 // Returns a fresh access token for the edge-function proxy, or an empty
-// string when the user has no usable session. getUser validates the stored
-// session against the auth server and refreshes the access token when it has
-// expired, so the proxy never receives a stale bearer token.
-async function currentAccessToken(): Promise<string> {
+// string when the user has no usable session. getSession renews a token that
+// has expired; when the server is gone it keeps trying for half a minute, so
+// the wait for it ends with the wait for the answer.
+async function currentAccessToken(patienceMs: number): Promise<string> {
   if (!supabase) return "";
-  const { data: userData } = await supabase.auth.getUser();
-  if (!userData.user) return "";
-  const { data } = await supabase.auth.getSession();
-  return data.session?.access_token ?? "";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLate = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(t("ai.unavailable"))), patienceMs);
+  });
+  try {
+    const { data } = await Promise.race([supabase.auth.getSession(), tooLate]);
+    return data.session?.access_token ?? "";
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // The Supabase API gateway requires the publishable (anon) key on
@@ -34,6 +40,7 @@ function publicApiKey(): string {
 }
 
 const REQUEST_TIMEOUT_MS = 90_000;
+const TOKEN_TIMEOUT_MS = 8_000;
 
 async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
   const controller = new AbortController();
@@ -46,7 +53,7 @@ async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, tim
 }
 
 async function requestAiViaEdgeFunction(edgeFunctionUrl: string, request: AiRequest): Promise<unknown> {
-  const token = await currentAccessToken();
+  const token = await currentAccessToken(Math.min(request.timeoutMs ?? REQUEST_TIMEOUT_MS, TOKEN_TIMEOUT_MS));
   let response: Response;
   try {
     response = await fetchWithTimeout(edgeFunctionUrl, {

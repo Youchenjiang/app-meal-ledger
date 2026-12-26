@@ -63,7 +63,7 @@ describe("media upload boundary", () => {
 
     await expect(uploadMediaFile({ functions: { invoke } }, file, item)).resolves.toMatchObject({
       status: "failed",
-      error: "Edge Function unavailable",
+      error: "連不上上傳的地方，請稍後再試。",
     });
   });
 
