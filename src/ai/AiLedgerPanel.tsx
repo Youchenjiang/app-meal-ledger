@@ -18,7 +18,7 @@ import { isOneTimeCode, readBankText } from "./bankText";
 import { requestAiJson } from "./client";
 import { EntryCard, hasInferredField, kindOf } from "./EntryCard";
 import { DEFAULT_AI_ENTITY_POLICY, type AiEntityPolicy } from "./entityPolicy";
-import { FALLBACK_INCOME_CATEGORY, parseLedgerSentence, withSpokenRepeats, type LocalParseHistoryEntry } from "./localParse";
+import { FALLBACK_INCOME_CATEGORY, paidBySomeoneElse, parseLedgerSentence, withSpokenRepeats, type LocalParseHistoryEntry } from "./localParse";
 import { expensePaidBack } from "./paidBack";
 import { ModeBPanel } from "./ModeBPanel";
 import { buildLedgerSystemPrompt, buildUserPrompt } from "./prompt";
@@ -374,6 +374,11 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
 
     const readOnDevice = () => text ? parseLedgerSentence(text, context) : [];
     const parseOnDevice = () => toSuggestions(readOnDevice(), today);
+    const payer = imageDataUrl ? "" : paidBySomeoneElse(text);
+    if (payer && readOnDevice().length === 0) {
+      setNotice({ tone: "info", text: t("ai.paidBySomeoneElse", { name: payer }) });
+      return;
+    }
 
     if (!isAiConfigured()) {
       const parsed = parseOnDevice();

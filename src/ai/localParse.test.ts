@@ -287,4 +287,39 @@ describe("everyday sentences that used to be read wrong", () => {
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ amount: "360", counterparty: "阿明", itemName: "牛肉麵", note: "他之後要還我 180" });
   });
+
+  test("reads names, terms and discounts as what they are", () => {
+    expect(read("我買了一杯50嵐珍奶65")).toHaveLength(1);
+    expect(first("50嵐65")).toMatchObject({ counterparty: "50嵐", amount: "65" });
+    expect(first("手機30000分12期")).toMatchObject({ itemName: "手機", amount: "30000", note: "分12期" });
+    expect(first("外套600折100")).toMatchObject({ itemName: "外套", amount: "500" });
+    expect(first("外套8折480")).toMatchObject({ amount: "480" });
+    expect(first("外套便宜了50花了200")).toMatchObject({ itemName: "外套", amount: "200" });
+    expect(first("原價600特價480的外套")).toMatchObject({ itemName: "外套", amount: "480" });
+    expect(read("停車費60一小時共120")).toHaveLength(1);
+    expect(first("停車費60一小時共120")).toMatchObject({ amount: "120" });
+  });
+
+  test("writes one lunch on each of two days", () => {
+    const entries = parseLedgerSentence("昨天跟今天午餐各100", context);
+    expect(entries.map(({ date, itemName, amount }) => [date, itemName, amount])).toEqual([["2026-12-25", "午餐", "100"], ["2026-12-26", "午餐", "100"]]);
+  });
+
+  test("counts only what the user paid", () => {
+    expect(first("三個人吃燒肉2400平分")).toMatchObject({ amount: "800", note: "三個人平分，全部 2400" });
+    expect(first("房租我跟室友平分12000")).toMatchObject({ itemName: "房租", amount: "6000" });
+    expect(first("晚餐1000朋友付300")).toMatchObject({ amount: "700", note: "朋友付 300／1000" });
+    expect(read("家庭聚餐3200爸爸付的")).toEqual([]);
+    expect(read("家庭聚餐3200爸爸付的，飲料50")).toHaveLength(1);
+    expect(first("晚餐3200我付的")).toMatchObject({ amount: "3200" });
+    expect(first("幫媽媽付的藥費500")).toMatchObject({ kind: "expense", amount: "500" });
+  });
+
+  test("knows money that came in", () => {
+    for (const sentence of ["退稅3200", "退押金5000", "中彩券1000", "撿到100", "公司付的薪水52000", "老闆付我加班費2000"]) {
+      expect(first(sentence)).toMatchObject({ kind: "income" });
+    }
+    expect(first("付押金10000")).toMatchObject({ kind: "expense" });
+    expect(first("中午買彩券100")).toMatchObject({ kind: "expense" });
+  });
 });

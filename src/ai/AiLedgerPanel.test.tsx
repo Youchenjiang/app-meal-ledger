@@ -97,6 +97,18 @@ describe("AiLedgerPanel", () => {
     expect(requestAiJson).not.toHaveBeenCalled();
   });
 
+  test("records nothing when somebody else paid, and says who", async () => {
+    const user = userEvent.setup();
+    renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} defaultAccount="Daily wallet" onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("記帳內容"), "家庭聚餐3200爸爸付的");
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
+
+    expect(await screen.findByText(/爸爸付的，不算你的花費/)).toBeVisible();
+    expect(screen.getByLabelText("記帳內容")).toHaveValue("家庭聚餐3200爸爸付的");
+    expect(requestAiJson).not.toHaveBeenCalled();
+  });
+
   test("turns typed text into a confirmable draft and saves it", async () => {
     vi.mocked(requestAiJson).mockResolvedValue({
       ok: true,

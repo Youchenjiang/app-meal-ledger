@@ -953,6 +953,7 @@ export const zhTW: Record<string, string> = {
   "ai.alreadyRecorded": "明細裡{day}已經有「{name}」，金額一樣。同一筆的話按 × 就好。",
   "ai.paidBackFor": "當成「{name}」（{day}，{amount}）還回來的錢，花費會少算，不算收入。",
   "ai.pastedTwice": "上面已經有一筆一樣的。貼了兩次的話，按 × 拿掉這筆。",
+  "ai.paidBySomeoneElse": "{name}付的，不算你的花費，所以沒有記。其實是你付的話，最後加一句「我付的」。",
   "ai.messageRead": "這是從簡訊讀出來的，存入前看一下。簡訊只在這支裝置上讀，沒有傳出去。",
   "ai.messageForeign": "這筆是 {price}，請填實際扣了多少。簡訊只在這支裝置上讀，沒有傳出去。",
   "ai.messageCode": "這則簡訊有驗證碼，沒有記帳，也已經清掉。真的有買的話，說「全聯 350」就行。",
