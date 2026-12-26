@@ -121,6 +121,24 @@ describe("MailStatements", () => {
     expect(hints).toEqual(["one@example.com", undefined]);
   });
 
+  test("tells apart the kinds of statement one sender mails, by their subject", async () => {
+    const user = userEvent.setup();
+    // How 臺灣銀行 and 中華郵政 name themselves and their mails, with made-up numbers.
+    boxes["three@example.com"] = [
+      mail("t1", "臺灣銀行 <a@example.com>", "臺灣銀行存款電子對帳單2026年11月", "06", "x.pdf"),
+      mail("t2", "中華郵政股份有限公司 <b@example.com>", "郵政VISA金融卡對帳單(No.100000001)", "02", "x.pdf"),
+      mail("t3", "中華郵政股份有限公司 <b@example.com>", "網路/語音對帳單(No.100000002)", "01", "x.pdf"),
+    ];
+    chosen = "three@example.com";
+    render(<Host start={none} />);
+    await user.click(screen.getByRole("button", { name: "連結 Gmail 信箱" }));
+    expect(await screen.findByRole("button", { name: "打開「臺灣銀行存款電子對帳單2026年11月」" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "打開「郵政VISA金融卡對帳單」" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "打開「網路/語音對帳單」" })).toBeInTheDocument();
+    expect(screen.getAllByText("郵局")).toHaveLength(2);
+    delete boxes["three@example.com"];
+  });
+
   test("asks for the same mailbox again next time, and hides what was dealt with", async () => {
     const user = userEvent.setup();
     render(<Host start={{ mailboxes: [{ email: "one@example.com", done: ["a"] }] }} />);

@@ -19,6 +19,16 @@ type MailStatementsProps = Readonly<{
   onDone: (mail: MailOrigin) => void;
 }>;
 
+/**
+ * What a statement is called in the list. A bank can send several kinds, and
+ * their subjects tell them apart better than file names do; the running number
+ * behind some of them says nothing. Files of one mail share its subject.
+ */
+function nameOf(statement: MailStatement, all: readonly MailStatement[]): string {
+  const title = statement.subject.replace(/\s*[(（]\s*no\b[^)）]*[)）]\s*$/iu, "").trim();
+  return title && all.filter(({ mailId }) => mailId === statement.mailId).length === 1 ? title : statement.file;
+}
+
 /** Lists the bank statements that wait in the user's own mailboxes. */
 export function MailStatements({ clientId, signInEmail = "", settings, onChange, onOpen, onDone }: MailStatementsProps) {
   const { t } = useI18n();
@@ -86,6 +96,7 @@ export function MailStatements({ clientId, signInEmail = "", settings, onChange,
     <section className="mail-statements" aria-labelledby="gmail-heading">
       <h4 id="gmail-heading">{t("gmail.heading")}</h4>
       {settings.mailboxes.map(({ email, done }) => {
+        const all = found.get(email) ?? [];
         const waiting = found.get(email)?.filter(({ key }) => !done.includes(key));
         return (
           <div className="mail-box" key={email}>
@@ -100,10 +111,10 @@ export function MailStatements({ clientId, signInEmail = "", settings, onChange,
                   <li key={statement.key}>
                     <span>
                       <strong>{bankTitle(statement.bank)}</strong>
-                      <small>{[friendlyDate(statement.date, localToday()), statement.file].join(" · ")}</small>
+                      <small>{[friendlyDate(statement.date, localToday()), nameOf(statement, all)].join(" · ")}</small>
                     </span>
-                    <button className="secondary-action" type="button" disabled={Boolean(busy)} aria-label={t("gmail.openOne", { file: statement.file })} onClick={() => { void open(email, statement); }}>{t(busy === statement.key ? "statement.reading" : "statement.open")}</button>
-                    <button className="quiet-action" type="button" aria-label={t("gmail.skipOne", { file: statement.file })} onClick={() => onDone({ email, key: statement.key })}>{t("gmail.skip")}</button>
+                    <button className="secondary-action" type="button" disabled={Boolean(busy)} aria-label={t("gmail.openOne", { file: nameOf(statement, all) })} onClick={() => { void open(email, statement); }}>{t(busy === statement.key ? "statement.reading" : "statement.open")}</button>
+                    <button className="quiet-action" type="button" aria-label={t("gmail.skipOne", { file: nameOf(statement, all) })} onClick={() => onDone({ email, key: statement.key })}>{t("gmail.skip")}</button>
                   </li>
                 ))}
               </ul>

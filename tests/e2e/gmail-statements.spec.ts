@@ -33,7 +33,7 @@ test("opens a statement from a made-up mailbox, and asks Google for nothing befo
   expect(outside).toEqual([]);
 
   await page.getByRole("button", { name: "連結 Gmail 信箱" }).click();
-  await page.getByRole("button", { name: "打開「bill.pdf」" }).click();
+  await page.getByRole("button", { name: "打開「綜合對帳單」" }).click();
   await page.getByLabel("「bill.pdf」有密碼").fill("TEST1234");
   await page.getByRole("button", { name: "打開", exact: true }).click();
   await page.getByRole("button", { name: "新增「台新銀行」帳戶" }).click();
