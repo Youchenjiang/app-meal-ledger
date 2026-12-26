@@ -349,6 +349,7 @@ export const KNOWN_SHOPS = [
   "迷客夏", "麻古茶坊", "大苑子", "茶湯會", "龜記", "得正", "萬波", "春水堂", "石二鍋", "築間",
   "八方雲集", "四海遊龍", "三商巧福", "鼎泰豐", "一蘭", "一風堂", "壽司郎", "藏壽司", "爭鮮", "薩莉亞",
   "蝦皮", "momo", "PChome", "博客來", "誠品", "寶雅", "屈臣氏", "康是美", "IKEA", "無印良品", "Uniqlo", "大創",
+  "早餐店", "早午餐店", "便當店", "飲料店", "麵包店", "水果店", "五金行", "文具店",
   "Uber Eats", "foodpanda", "中油", "台塑", "台灣高鐵",
 ];
 
@@ -521,7 +522,7 @@ function removeAccount(text: string, mention: AccountMention): string {
 
 const LEADING_FILLER = /^(?:我|然後|加上|外加|加(?=飲料|咖啡|湯|甜點)|還有|另外|再來|接著|又|剛剛|剛才|這個月|本月|忘(?:記|了)記(?:的|了)?|漏記的?|補記|去(?=吃|喝|買|看|逛|搭|繳)|花了|付了|繳了?|買(?!.送.)了?|[+/=]|吃(?!到飽)了?|喝了?|點了|叫了|搭了?|坐了|總共|一共|大概|大約|差不多|了|的|是|\s|[,、。．.:：;；-])+/u;
 // 花 is spending after a meal, and part of the name in 爆米花 and 豆花.
-const TRAILING_FILLER = /(?:(?<=\S\s*)每期|(?<=貨)退|我?先?(?:花了|付了|付的|出的)|(?<![米豆棉雪鮮蔥椒蓮買送櫻菊桂蘭插])花|(?<=\S)我|總共|一共|共|大概|大約|差不多|不到|將近|(?<!支)付|出了|每個?人|(?<=\S)一人|自動(?:扣款|扣繳|轉帳)|(?<=餐|飯)吃|[+/=]|(?<=\s)都|用了|要|是|的|了|價格|\s|[,、。．.:：;；$-])+$/u;
+const TRAILING_FILLER = /(?:(?<=\S\s*)每期|(?<=貨)退|我?先?(?:花了|付了|付的|出的)|(?<![米豆棉雪鮮蔥椒蓮買送櫻菊桂蘭插])花|(?<=\S)我|總共|一共|共|大概|大約|差不多|不到|將近|(?<!支)付|出了|每個?人|(?<=\S)一人|自動(?:扣款|扣繳|轉帳)|(?<=餐|飯)吃|(?<=\S)AA制?|(?<=房租|管理費|學費)\s*轉帳|[+/=]|(?<=\s)都|用了|要|是|的|了|價格|\s|[,、。．.:：;；$-])+$/u;
 
 function cleanDescription(text: string): string {
   const collapsed = text.replace(/\s+/gu, " ").trim();
@@ -759,6 +760,8 @@ function clauseEntries(clause: string): Entry[] {
 
 function dropSpokenTotal(entries: Entry[]): Entry[] {
   const last = entries[entries.length - 1];
+  // 台北到台中 700 來回 1400 is one ride there and back.
+  if (entries.length === 2 && /^(?:來回|總共|一共|共)+$/u.test(last.text.replace(/[\s,是]/gu, "")) && Number(last.amount) > 0 && Number(last.amount) % Number(entries[0].amount) === 0) return [{ ...entries[0], amount: last.amount }];
   if (entries.length < 3 || !last || !TOTAL_ONLY.test(last.text.replace(/[\s,是]/gu, ""))) return entries;
   const sum = entries.slice(0, -1).reduce((total, entry) => total + Number(entry.amount), 0);
   return Math.abs(sum - Number(last.amount)) < 0.005 ? entries.slice(0, -1) : entries;
@@ -947,7 +950,7 @@ export function withSpokenRepeats(inputs: AiSuggestionInput[], spoken: readonly 
 }
 
 // foodpanda289 and Uber235 run a name and a price together; B12 and v2 are names.
-const GLUED = /([a-z]{3,})(\d{2,5})(?![\d.a-z])/giu;
+const GLUED = /([a-z]{3,}|\bAA)(\d{2,5})(?![\d.a-z])/giu;
 
 const NOT_EATEN = /(?:早餐|早上|中午|午餐|晚餐|晚上)沒有?吃/gu;
 

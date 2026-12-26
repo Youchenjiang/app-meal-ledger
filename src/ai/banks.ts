@@ -65,7 +65,9 @@ function inClause(clause: string, accounts: readonly Named[]): string {
     // 台新卡費 is the bill of the card.
     if (/^\s*卡(?:費|款|帳單|繳)/u.test(after)) return sole(cards) ? plainName(cards[0].name).replace(/(?:信用)?卡$/u, "") : whole;
     const byCard = suffix === "信用卡" || suffix === "卡" || /(?:刷|繳|還)\s*$/u.test(before) || /^\s*刷/u.test(after);
-    const meant = (byCard ? sole(cards) : undefined) ?? (suffix === "信用卡" ? undefined : sole(others));
+    // 晚餐 287 台新 is paid with the card when nothing else is kept at that bank.
+    const pays = !suffix && others.length === 0 && (/(?:用|以|拿)\s*$/u.test(before) || (after.trim() === "" && /(?:[\d元塊]|[十百千萬][一二三四五六七八九]?)\s*$/u.test(before)));
+    const meant = (byCard || pays ? sole(cards) : undefined) ?? (suffix === "信用卡" ? undefined : sole(others));
     return meant ? plainName(meant.name) : whole;
   });
 }

@@ -406,4 +406,14 @@ describe("everyday sentences that used to be read wrong", () => {
     expect(first("跟同事去吃火鍋每個人付了450")).toMatchObject({ counterparty: "同事", itemName: "火鍋" });
     expect(parseLedgerSentence("早餐50+午餐100", context).map(({ itemName }) => itemName)).toEqual(["早餐", "午餐"]);
   });
+
+  test("reads the short ways people end a sentence", () => {
+    const card = { ...context, accounts: [{ name: "現金" }, { name: "台新信用卡" }] };
+    for (const said of ["晚餐 287 台新", "晚餐六百四台新", "晚餐287用台新"]) expect(first(said, card), said).toMatchObject({ account: "台新信用卡", category: "晚餐" });
+    expect(first("台新大樓停車80", card)).toMatchObject({ account: "", amount: "80" });
+    expect(parseLedgerSentence("高鐵台北到台中700來回1400", context).map(({ itemName, amount }) => [itemName, amount])).toEqual([["高鐵台北到台中", "1400"]]);
+    expect(first("早餐店蛋餅加奶茶70")).toMatchObject({ counterparty: "早餐店", itemName: "蛋餅加奶茶", category: "早餐" });
+    expect(first("晚餐AA350")).toMatchObject({ amount: "350", category: "晚餐" });
+    expect(first("房租一萬二轉帳從台銀", { ...context, accounts: [{ name: "臺灣銀行" }] })).toMatchObject({ itemName: "房租", amount: "12000", account: "臺灣銀行" });
+  });
 });
