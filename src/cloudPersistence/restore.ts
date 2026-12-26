@@ -19,7 +19,7 @@ export type CloudBackup = {
 type BackupTable = { part: keyof CloudBackup; table: string; columns: string; orderBy: string[] };
 
 const backupTables: BackupTable[] = [
-  { part: "accounts", table: "accounts", columns: "id,name,currency,account_type,allow_negative_balance,deleted_at", orderBy: ["created_at", "id"] },
+  { part: "accounts", table: "accounts", columns: "id,name,currency,account_type,allow_negative_balance,disabled_at,deleted_at", orderBy: ["created_at", "id"] },
   {
     part: "records",
     table: "ledger_records",
@@ -78,6 +78,7 @@ function matchAccounts(backup: CloudBackup, local: Workspace, userId: string) {
         currency: text(row.currency),
         accountType: text(row.account_type) || "cash",
         allowNegativeBalance: row.allow_negative_balance !== false,
+        ...(row.disabled_at ? { closedAt: moment(row.disabled_at) } : {}),
       };
       if (!row.deleted_at) added.push(account);
     }

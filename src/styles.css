@@ -3674,6 +3674,38 @@ button.spending-category-name:focus-visible::after {
   display: none;
 }
 
+.closed-accounts > summary {
+  padding: 8px 0;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.closed-accounts ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0 0 8px;
+  list-style: none;
+}
+
+.closed-accounts li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.account-editor .checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.account-editor .checkbox-row input {
+  width: auto;
+  min-height: 0;
+  margin-top: 3px;
+}
+
 .account-editor {
   display: grid;
   gap: 14px;

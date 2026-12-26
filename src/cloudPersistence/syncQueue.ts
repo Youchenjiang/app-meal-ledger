@@ -64,7 +64,7 @@ export function enqueueAccountSync(
   now: string,
 ): CloudSyncQueueItem[] {
   const idempotencyKey = `account:${account.id}`;
-  const requestHash = `account:${account.id}:${account.name}:${account.currency}:${account.accountType ?? ""}:${String(account.allowNegativeBalance ?? true)}`;
+  const requestHash = `account:${account.id}:${account.name}:${account.currency}:${account.accountType ?? ""}:${String(account.allowNegativeBalance ?? true)}${account.closedAt ? ":closed" : ""}`;
   const refreshed = refreshExisting(current, "account", account.id, requestHash, idempotencyKey, now);
   if (refreshed) return refreshed;
   return [...current, {

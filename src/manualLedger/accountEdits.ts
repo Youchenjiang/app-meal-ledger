@@ -2,7 +2,7 @@ import type { TransactionDraft } from "../appShell/drafts";
 import type { LocalAccount } from "./accounts";
 import { updateOfficialRecord, type LocalAuditEvent, type LocalLedgerRecord } from "./records";
 
-export type AccountPatch = Pick<LocalAccount, "name" | "accountType">;
+export type AccountPatch = Pick<LocalAccount, "name" | "accountType" | "closedAt">;
 
 /** Every entry the account appears in: as its own, or as the other end or the fee of a transfer. */
 export function recordsOfAccount(records: readonly LocalLedgerRecord[], accountId: string): LocalLedgerRecord[] {

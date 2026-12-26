@@ -25,7 +25,7 @@ import { useSentenceSpeech, type SentenceSpeech } from "./useSentenceSpeech";
 const TEXT_TIMEOUT_MS = 10_000;
 
 export type AiLedgerPanelProps = Readonly<{
-  accounts: Array<{ name: string; currency: string }>;
+  accounts: Array<{ name: string; currency: string; closedAt?: string }>;
   categories: string[];
   // Per-entity-type policy for whether capture may mention accounts or
   // categories that do not exist yet (see ADR 0012). Defaults to existing-only

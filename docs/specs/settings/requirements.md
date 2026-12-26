@@ -49,6 +49,11 @@ entries, and refuse a name another account has.
 WHEN no record, voided ones included, and no draft uses an account
 THE SYSTEM SHALL offer to delete it; otherwise it says how many entries use it.
 
+WHEN the user marks an account with entries as 不再使用
+THE SYSTEM SHALL leave it out of the choices for new entries and of the default
+account, fold it away on the overview, and keep its entries and balance. An
+entry that already names it can keep it, and the mark can be taken off.
+
 ## Related Settings (相關設定)
 
 ### Theme

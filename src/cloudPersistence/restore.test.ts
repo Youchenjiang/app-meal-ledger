@@ -60,6 +60,11 @@ describe("bringing the ledger back from the cloud", () => {
     expect(cloudAccountId(missing.accounts[1].id, user)).toBe(ids.bank);
   });
 
+  test("an account no longer in use comes back as such", () => {
+    const accounts = backup.accounts.map((account) => account.id === ids.bank ? { ...account, disabled_at: "2026-12-26T01:00:00+00:00" } : account);
+    expect(missingFromDevice({ ...backup, accounts }, { accounts: [], records: [] }, user).accounts.map((account) => account.closedAt)).toEqual([undefined, "2026-12-26T01:00:00.000Z"]);
+  });
+
   test("what is already here is neither added again nor changed, and new entries link to it", () => {
     const dinner = { id: "record-dinner", version: 1 } as LocalLedgerRecord;
     const missing = missingFromDevice(backup, { accounts: [cash, { id: "usd", name: "美金", currency: "USD" }], records: [dinner] }, user);

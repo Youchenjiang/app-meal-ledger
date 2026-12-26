@@ -180,6 +180,31 @@ describe("App shell draft flow", () => {
     expect(screen.getByLabelText("可用帳戶")).not.toHaveTextContent("Savings");
   });
 
+  test("puts away an account no longer in use, and keeps its entries and balance", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await openWorkspace(user);
+    await createExpenseRecord(user);
+    await addAccount(user, "Savings");
+
+    await user.click(screen.getByRole("button", { name: "編輯「Daily wallet」" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("checkbox", { name: /不再使用/u }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "儲存" }));
+    expect(within(screen.getByLabelText("可用帳戶")).getAllByRole("listitem").map((item) => item.querySelector("strong")?.textContent)).toEqual(["Savings", "Daily wallet"]);
+
+    await user.click(screen.getByRole("button", { name: "概覽" }));
+    const accounts = within(screen.getByRole("region", { name: "帳戶報表" }));
+    expect(accounts.getByText("不再使用的 1 個帳戶")).toBeInTheDocument();
+    expect(accounts.queryByRole("button", { name: "核對「Daily wallet」的餘額" })).not.toBeInTheDocument();
+    expect(accounts.getByRole("button", { name: "核對「Savings」的餘額" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "專區" }));
+    const names = within(screen.getByLabelText("帳戶")).getAllByRole("option").map((option) => option.textContent);
+    expect(names).toContain("Savings (TWD)");
+    expect(names).not.toContain("Daily wallet (TWD)");
+    expect(storedRecords()[0]).toMatchObject({ accountName: "Daily wallet" });
+  });
+
   test("records an entered starting balance as fund addition", async () => {
     const user = userEvent.setup();
     renderWorkspace();

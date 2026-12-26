@@ -40,7 +40,7 @@ import { canAutoRecordNextCycle, createTransactionDraft, draftKinds, missingCoun
 import { applyResolvedTheme, readStoredTheme, resolveTheme, writeStoredTheme, type ThemeMode } from "./appShell/theme";
 import { t } from "./i18n";
 import { useI18n } from "./i18n/react";
-import { createLocalAccount, type LocalAccount } from "./manualLedger/accounts";
+import { accountsToOffer, createLocalAccount, type LocalAccount } from "./manualLedger/accounts";
 import { readDeleteAction, writeDeleteAction, type DeleteAction } from "./manualLedger/deletePolicy";
 import { belowZeroReason, negativeBalanceRejectionReason, readNegativeBalancePolicy, writeNegativeBalancePolicy, type NegativeBalancePolicy } from "./manualLedger/negativeBalance";
 import { calculateAccountBalances, formatAccountBalance } from "./manualLedger/balances";
@@ -1857,7 +1857,7 @@ function renderRoute({
 
   switch (route) {
     case "overview":
-      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} onSignIn={isSupabaseConfigured && authState !== "signed-in" ? () => navigate(navItemFor("settings")) : undefined} accountReports={calculateAccountReports(accounts, records)} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} readCloudVersion={readCloudVersion} onKeepVersion={onKeepVersion} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} />;
+      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} onSignIn={isSupabaseConfigured && authState !== "signed-in" ? () => navigate(navItemFor("settings")) : undefined} accountReports={calculateAccountReports(accounts, records)} closedAccountIds={new Set(accounts.filter((account) => account.closedAt).map((account) => account.id))} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} readCloudVersion={readCloudVersion} onKeepVersion={onKeepVersion} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} />;
     case "ledger":
       return (
         <LedgerPage
@@ -2064,7 +2064,7 @@ function renderRoute({
   }
 }
 
-function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, onSignIn, accountReports, syncIssues, onRetrySyncItem, readCloudVersion, onKeepVersion, onFixBalance, onUndoFix }: Readonly<{
+function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, onSignIn, accountReports, closedAccountIds, syncIssues, onRetrySyncItem, readCloudVersion, onKeepVersion, onFixBalance, onUndoFix }: Readonly<{
   records: LocalLedgerRecord[];
   onOpenLedger: (filter?: LedgerPreset) => void;
   onCreateAccount: () => void;
@@ -2072,6 +2072,7 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
   /** Absent when there is no cloud to sign in to, or the user already is. */
   onSignIn?: () => void;
   accountReports: AccountReport[];
+  closedAccountIds: ReadonlySet<string>;
   syncIssues: CloudSyncQueueItem[];
   onRetrySyncItem: (id: string) => void;
   readCloudVersion: (record: LocalLedgerRecord) => Promise<CloudVersion | null>;
@@ -2134,7 +2135,7 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
             <span>{t("overview.cashFlow")}</span>
           </div>
           <div className="account-overview-list">
-            {accountReports.map((report) => (
+            {accountReports.filter((report) => !closedAccountIds.has(report.id)).map((report) => (
               <div className="account-overview-row" key={report.id}>
                 <div className="account-overview-identity">
                   <button className="account-link" type="button" onClick={() => onOpenLedger({ accountName: report.name })}><strong>{report.name}</strong></button>
@@ -2150,6 +2151,19 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
               </div>
             ))}
           </div>
+          {closedAccountIds.size > 0 ? (
+            <details className="closed-accounts">
+              <summary>{t("overview.closedAccounts", { count: closedAccountIds.size })}</summary>
+              <ul>
+                {accountReports.filter((report) => closedAccountIds.has(report.id)).map((report) => (
+                  <li key={report.id}>
+                    <button className="account-link" type="button" onClick={() => onOpenLedger({ accountName: report.name })}>{report.name}</button>
+                    <span>{formatAccountBalance(report.closingBalance, report.currency)}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
           {lastFix ? (
             <output className="import-result">
               <span>{t("balance.fixed", { name: lastFix.account })}</span>
@@ -3000,7 +3014,7 @@ function RecordEditor({
   const { t } = useI18n();
   // The amount stays in the record's own currency, so an entry can only move
   // to an account that holds the same one. A transfer cannot end where it began.
-  const accountChoices = accounts.filter((account) => account.currency === record.currency && account.id !== record.transferAccountId);
+  const accountChoices = accountsToOffer(accounts, record.accountName).filter((account) => account.currency === record.currency && account.id !== record.transferAccountId);
   // An entry that covers a period has no single day to change.
   const hasDay = Boolean(record.localDate);
   const usesCategory = record.kind === "expense" || record.kind === "income" || Boolean(record.category);
@@ -4001,7 +4015,7 @@ function ManualLedgerAccountField({
       <div className="field-control-row">
         <select id="entry-account" required disabled={accounts.length === 0} value={form.account} onChange={(event) => selectSourceAccount(event.target.value)}>
           <option value="">{accounts.length === 0 ? t("capture.addAccount") : t("capture.selectAccount")}</option>
-          {accounts.map((account) => <option key={account.id} value={account.name}>{account.name} ({account.currency})</option>)}
+          {accountsToOffer(accounts, form.account).map((account) => <option key={account.id} value={account.name}>{account.name} ({account.currency})</option>)}
         </select>
         <button className="icon-button" type="button" aria-label={t("capture.addAccount")} title={t("capture.addAccount")} onClick={() => beginQuickAccountSetup("account")}><Plus size={18} aria-hidden="true" /></button>
       </div>
@@ -4311,7 +4325,7 @@ function VoiceCapturePage({
     [customCategories],
   );
   const history = useMemo(() => captureHistory(records), [records]);
-  const usual = useMemo(() => usualEntries(records, accounts, localToday()), [records, accounts]);
+  const usual = useMemo(() => usualEntries(records, accountsToOffer(accounts), localToday()), [records, accounts]);
 
   const resolveNewEntities = (suggestion: NewEntityCarrier): LocalAccount[] | false =>
     resolveNewEntitiesFor(suggestion, accounts, customCategories, setCustomCategories, onAddAccount);
@@ -4325,7 +4339,7 @@ function VoiceCapturePage({
       <AiLedgerPanel
         accounts={accounts}
         categories={categories}
-        defaultAccount={starting ? t("capture.starterAccount") : defaultCaptureAccount(accounts, records)}
+        defaultAccount={starting ? t("capture.starterAccount") : defaultCaptureAccount(accountsToOffer(accounts), records)}
         history={history}
         usual={usual}
         onOpenLedger={onOpenLedger}
@@ -4394,7 +4408,7 @@ function CapturePage({
 }>) {
   // Most entries come from the account used last, so the form starts there.
   const emptyForm = (): DraftForm => {
-    const account = accounts.find((item) => item.name === defaultCaptureAccount(accounts, records));
+    const account = accounts.find((item) => item.name === defaultCaptureAccount(accountsToOffer(accounts), records));
     const empty = createEmptyDraftForm();
     return account ? { ...empty, account: account.name, currency: account.currency } : empty;
   };
@@ -4986,7 +5000,7 @@ function CapturePage({
         aiProps={{
           accounts,
           categories: aiCategories,
-          defaultAccount: defaultCaptureAccount(accounts, records),
+          defaultAccount: defaultCaptureAccount(accountsToOffer(accounts), records),
           history: aiHistory,
           entityPolicy: aiEntityPolicy,
           onResolveNewEntities: resolveNewEntities,
@@ -5064,7 +5078,7 @@ function TransferModeField({ transferMode, onSetTransferMode }: Readonly<{ trans
 
 function TransferDestinationField({ form, accounts, quickAccountField, quickAccountProps, onBeginQuickAccountSetup, onSelectDestinationAccount }: Readonly<{ form: DraftForm; accounts: LocalAccount[]; quickAccountField: QuickAccountField | null; quickAccountProps: React.ComponentProps<typeof QuickAccountSetup>; onBeginQuickAccountSetup: (field: QuickAccountField) => void; onSelectDestinationAccount: (name: string) => void }>) {
   const { t } = useI18n();
-  return <div className="form-field"><label htmlFor="entry-destination-account"><span>{t("capture.destinationAccount")}</span></label><div className="field-control-row"><select id="entry-destination-account" required disabled={accounts.length < 2} value={form.transferAccount} onChange={(event) => onSelectDestinationAccount(event.target.value)}><option value="">{accounts.length < 2 ? t("capture.addAnotherAccount") : t("capture.selectDestinationAccount")}</option>{accounts.filter((account) => account.name !== form.account && (form.transferMode !== "same-currency" || account.currency === form.currency)).map((account) => <option key={account.id} value={account.name}>{account.name} ({account.currency})</option>)}</select><button className="icon-button" type="button" aria-label={t("capture.addDestinationAccount")} title={t("capture.addDestinationAccount")} onClick={() => onBeginQuickAccountSetup("transferAccount")}><Plus size={18} aria-hidden="true" /></button></div>{accounts.length < 2 ? <p className="field-help">{t("capture.transferNeedsTwo")}</p> : null}{quickAccountField === "transferAccount" ? <QuickAccountSetup {...quickAccountProps} /> : null}</div>;
+  return <div className="form-field"><label htmlFor="entry-destination-account"><span>{t("capture.destinationAccount")}</span></label><div className="field-control-row"><select id="entry-destination-account" required disabled={accounts.length < 2} value={form.transferAccount} onChange={(event) => onSelectDestinationAccount(event.target.value)}><option value="">{accounts.length < 2 ? t("capture.addAnotherAccount") : t("capture.selectDestinationAccount")}</option>{accountsToOffer(accounts, form.transferAccount).filter((account) => account.name !== form.account && (form.transferMode !== "same-currency" || account.currency === form.currency)).map((account) => <option key={account.id} value={account.name}>{account.name} ({account.currency})</option>)}</select><button className="icon-button" type="button" aria-label={t("capture.addDestinationAccount")} title={t("capture.addDestinationAccount")} onClick={() => onBeginQuickAccountSetup("transferAccount")}><Plus size={18} aria-hidden="true" /></button></div>{accounts.length < 2 ? <p className="field-help">{t("capture.transferNeedsTwo")}</p> : null}{quickAccountField === "transferAccount" ? <QuickAccountSetup {...quickAccountProps} /> : null}</div>;
 }
 
 function FeeFields({
@@ -5096,7 +5110,7 @@ function FeeFields({
 
 function FeeAccountField({ form, accounts, quickAccountField, quickAccountProps, onBeginQuickAccountSetup, onSelectFeeAccount }: Readonly<{ form: DraftForm; accounts: LocalAccount[]; quickAccountField: QuickAccountField | null; quickAccountProps: React.ComponentProps<typeof QuickAccountSetup>; onBeginQuickAccountSetup: (field: QuickAccountField) => void; onSelectFeeAccount: (name: string) => void }>) {
   const { t } = useI18n();
-  return <div className="form-field"><label htmlFor="entry-fee-account"><span>{t("field.feeAccount")}</span></label><div className="field-control-row"><select id="entry-fee-account" value={form.feeAccount} onChange={(event) => onSelectFeeAccount(event.target.value)}><option value="">{t("capture.selectFeeAccount")}</option>{accounts.map((account) => <option key={account.id} value={account.name}>{account.name} ({account.currency})</option>)}</select><button className="icon-button" type="button" aria-label={t("capture.addFeeAccount")} title={t("capture.addFeeAccount")} onClick={() => onBeginQuickAccountSetup("feeAccount")}><Plus size={18} aria-hidden="true" /></button></div>{quickAccountField === "feeAccount" ? <QuickAccountSetup {...quickAccountProps} /> : null}</div>;
+  return <div className="form-field"><label htmlFor="entry-fee-account"><span>{t("field.feeAccount")}</span></label><div className="field-control-row"><select id="entry-fee-account" value={form.feeAccount} onChange={(event) => onSelectFeeAccount(event.target.value)}><option value="">{t("capture.selectFeeAccount")}</option>{accountsToOffer(accounts, form.feeAccount).map((account) => <option key={account.id} value={account.name}>{account.name} ({account.currency})</option>)}</select><button className="icon-button" type="button" aria-label={t("capture.addFeeAccount")} title={t("capture.addFeeAccount")} onClick={() => onBeginQuickAccountSetup("feeAccount")}><Plus size={18} aria-hidden="true" /></button></div>{quickAccountField === "feeAccount" ? <QuickAccountSetup {...quickAccountProps} /> : null}</div>;
 }
 
 type AccountSetupPanelProps = {
@@ -5158,7 +5172,7 @@ function AccountSetupPanel({
   useEffect(() => setAdding(false), [accounts.length]);
   return (
     <Panel title={t("settings.accountPanelTitle")} eyebrow={t("settings.accountPanelEyebrow")}>
-      {accounts.length > 0 ? <ul className="account-list" aria-label={t("settings.availableAccountsAria")}>{accounts.map((account) => <li key={account.id}><div><strong>{account.name}</strong><span>{t(`field.accountType${(account.accountType || "cash").replace(/^./, (letter) => letter.toUpperCase())}`)} · {account.currency}</span></div><strong>{formatAccountBalance(balances.find((item) => item.id === account.id)?.balance ?? 0, account.currency)}</strong><button className="quiet-action" type="button" aria-label={t("settings.editAccountTitle", { name: account.name })} onClick={() => onEdit(account)}>{t("ledger.edit")}</button></li>)}</ul> : null}
+      {accounts.length > 0 ? <ul className="account-list" aria-label={t("settings.availableAccountsAria")}>{[...accountsToOffer(accounts), ...accounts.filter((account) => account.closedAt)].map((account) => <li key={account.id}><div><strong>{account.name}</strong><span>{t(`field.accountType${(account.accountType || "cash").replace(/^./, (letter) => letter.toUpperCase())}`)} · {account.currency}{account.closedAt ? ` · ${t("settings.accountClosedMark")}` : ""}</span></div><strong>{formatAccountBalance(balances.find((item) => item.id === account.id)?.balance ?? 0, account.currency)}</strong><button className="quiet-action" type="button" aria-label={t("settings.editAccountTitle", { name: account.name })} onClick={() => onEdit(account)}>{t("ledger.edit")}</button></li>)}</ul> : null}
       {accounts.length > 0 && !adding ? <button className="secondary-action align-start" type="button" onClick={() => setAdding(true)}><Plus size={18} aria-hidden="true" />{t("settings.addAccount")}</button> : null}
       {accounts.length === 0 || adding ? <AccountSetupForm
         accountName={accountName}

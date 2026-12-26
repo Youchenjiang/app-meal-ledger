@@ -80,6 +80,7 @@ describe("cloud row mappers", () => {
       currency: "TWD",
       account_type: "cash",
       allow_negative_balance: true,
+      disabled_at: null,
     });
   });
 

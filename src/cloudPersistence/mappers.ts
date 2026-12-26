@@ -110,6 +110,7 @@ export function mapLocalAccount(account: LocalAccount, userId: string): CloudRow
     currency: account.currency?.trim().toUpperCase() || "TWD",
     account_type: account.accountType ?? "cash",
     allow_negative_balance: account.allowNegativeBalance ?? true,
+    disabled_at: account.closedAt ?? null,
   };
 }
 

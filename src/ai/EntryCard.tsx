@@ -3,6 +3,7 @@ import { ChevronDown, X } from "lucide-react";
 import { useI18n } from "../i18n/react";
 import { friendlyDate } from "../appShell/dates";
 import { missingCounterpartyLabel, missingItemNameLabel } from "../appShell/drafts";
+import { accountsToOffer } from "../manualLedger/accounts";
 import { formatAmountString } from "../manualLedger/money";
 import { CategoryTile } from "../taxonomy/CategoryTile";
 import { InferredSpan, NewEntityTag } from "./fieldBlocks";
@@ -70,7 +71,7 @@ export type EntryCardProps = Readonly<{
   suggestion: AiDraftSuggestion;
   today: string;
   open: boolean;
-  accounts: ReadonlyArray<{ name: string }>;
+  accounts: ReadonlyArray<{ name: string; closedAt?: string }>;
   categories: readonly string[];
   onToggle: () => void;
   onEdit: (patch: Partial<AiSuggestionInput>) => void;
@@ -165,13 +166,13 @@ function EntryEditor({ id, kind, values, accounts, categories, onEdit, onApplyTo
   id: string;
   kind: Kind | null;
   values: EntryValues;
-  accounts: ReadonlyArray<{ name: string }>;
+  accounts: ReadonlyArray<{ name: string; closedAt?: string }>;
   categories: readonly string[];
   onEdit: (patch: Partial<AiSuggestionInput>) => void;
   onApplyToForm?: () => void;
 }>) {
   const { t } = useI18n();
-  const accountNames = accounts.map((account) => account.name);
+  const accountNames = accountsToOffer(accounts, values.account, values.transferAccount).map((account) => account.name);
   return (
     <div className="entry-editor" id={id}>
       <fieldset className="entry-kind">
