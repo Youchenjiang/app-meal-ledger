@@ -100,7 +100,8 @@ export function EntryCard({ suggestion, today, open, accounts, categories, warni
   const { input } = suggestion;
   const kind = kindOf(suggestion);
   const values = valuesOf(suggestion);
-  const kindName = kind ? t(`kind.${kind}`) : t("ai.unknownKind");
+  const saidKind = kind ? t(`kind.${kind}`) : t("ai.unknownKind");
+  const kindName = suggestion.draft?.kind === "refund" ? t("kind.refund") : saidKind;
   const title = values.itemName || values.counterparty || (kind === "transfer" ? kindName : values.category) || t("ai.untitledEntry");
   const currency = suggestion.draft?.currency ?? (text(input.currency) || "TWD");
   const expanded = open || !suggestion.ok;

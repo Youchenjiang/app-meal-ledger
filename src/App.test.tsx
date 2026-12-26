@@ -2099,6 +2099,7 @@ describe("ledger days and filters", () => {
     const last = () => (JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<Record<string, unknown>>).slice(2);
 
     expect(await say()).toBeChecked();
+    expect(screen.getByText("退款")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "存入" }));
     expect(last()).toEqual([expect.objectContaining({ kind: "refund", amount: "180", refundLinkedRecordIds: ["lunch"], refundSubtype: "payback" })]);
     await user.click(screen.getByRole("button", { name: "復原" }));

@@ -5283,6 +5283,7 @@ button.action-card.unavailable {
 
 .entry-card-refund input {
   flex: none;
+  accent-color: var(--brand);
   width: 20px;
   height: 20px;
   margin: 1px 0 0;
