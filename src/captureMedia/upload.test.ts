@@ -78,7 +78,7 @@ describe("media upload boundary", () => {
 
     await expect(uploadMediaFile({ functions: { invoke } }, file, item)).resolves.toEqual(expect.objectContaining({
       status: "failed",
-      error: "Media upload failed with HTTP 503.",
+      error: "照片沒有上傳成功（503）。",
     }));
     expect(fetchMock).toHaveBeenCalledOnce();
     fetchMock.mockRestore();

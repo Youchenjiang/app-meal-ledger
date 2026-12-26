@@ -3375,7 +3375,6 @@ function CaptureStartPanel({
     <section className="capture-start" aria-labelledby="capture-start-title">
       <div className="capture-start-heading">
         <div>
-          <p className="eyebrow">{t("capture.quickEyebrow")}</p>
           <h2 id="capture-start-title">{t("capture.whatToRecord")}</h2>
         </div>
       </div>
@@ -3931,7 +3930,7 @@ function ManualLedgerPanel(props: Readonly<ManualLedgerFormProps>) {
   const { accounts, beginQuickAccountSetup, quickAccountField, quickAccountProps } = props;
   const { t } = useI18n();
   return (
-    <Panel key="manual-ledger" title={t("capture.manualPanelTitle")} eyebrow={t("capture.manualPanelEyebrow")}>
+    <Panel key="manual-ledger" title={t("capture.manualPanelTitle")}>
       {accounts.length === 0 ? (
         <section className="manual-empty-state" aria-label={t("capture.needAccountAria")} aria-live="polite">
           <span className="eyebrow">{t("capture.needAccountEyebrow")}</span>

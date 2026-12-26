@@ -168,7 +168,7 @@ describe("App shell draft flow", () => {
     // The opening balance is an account anchor, not a transaction: it stays
     // out of the ledger history and is surfaced on the account report card.
     await user.click(screen.getByRole("button", { name: "明細" }));
-    expect(screen.getByText("尚無已確認的明細記錄。")).toBeInTheDocument();
+    expect(screen.getByText("還沒有明細。")).toBeInTheDocument();
     expect(screen.queryByText("Initial funds")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "概覽" }));
@@ -186,7 +186,7 @@ describe("App shell draft flow", () => {
     await goToCapture(user);
     await createExpenseRecord(user);
 
-    expect(screen.getByText("記錄已存入本機明細。")).toBeInTheDocument();
+    expect(screen.getByText("已存入明細。")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "開啟明細" }));
 
     expect(screen.getByRole("heading", { name: "明細" })).toBeInTheDocument();
@@ -228,8 +228,8 @@ describe("App shell draft flow", () => {
     try {
       renderWorkspace();
       await openWorkspace(user);
-      expect(await screen.findByLabelText(/本機儲存空間不可用/)).toBeInTheDocument();
-      expect(screen.getByLabelText(/變更可能會遺失/)).toBeInTheDocument();
+      expect(await screen.findByLabelText(/這台裝置存不了資料/)).toBeInTheDocument();
+      expect(screen.getByLabelText(/變更可能會不見/)).toBeInTheDocument();
     } finally {
       setItem.mockRestore();
     }
@@ -258,8 +258,8 @@ describe("App shell draft flow", () => {
     expect(JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]")).toEqual([]);
 
     await user.click(screen.getByRole("button", { name: "概覽" }));
-    expect(within(screen.getByRole("region", { name: "應用程式狀態" })).getByText("2 張本機圖片")).toBeInTheDocument();
-    expect(screen.getByText("2 張本機圖片")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "應用程式狀態" })).getByText("2 張照片只在這台裝置")).toBeInTheDocument();
+    expect(screen.getByText("2 張照片只在這台裝置")).toBeInTheDocument();
   });
 
   test("opens a real camera capture dialog for meal photos", async () => {
@@ -339,7 +339,7 @@ describe("App shell draft flow", () => {
     await user.type(screen.getByLabelText("金額"), "80");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
 
-    expect(screen.getByText("記錄已存入本機明細。")).toBeInTheDocument();
+    expect(screen.getByText("已存入明細。")).toBeInTheDocument();
     expect(screen.queryByText("記好之後,這張照片會自動刪掉。")).not.toBeInTheDocument();
     expect(photoStore.size).toBe(0);
     expect(screen.getByRole("button", { name: "專區" }).querySelector(".nav-badge")).toBeNull();
@@ -407,7 +407,7 @@ describe("App shell draft flow", () => {
     await user.type(screen.getByLabelText("金額"), "80");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
 
-    expect(screen.getByText("記錄已存入本機明細。")).toBeInTheDocument();
+    expect(screen.getByText("已存入明細。")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "開啟明細" }));
 
     // The labels are stored, but the ledger names the entry by its category.
@@ -551,9 +551,9 @@ describe("App shell draft flow", () => {
     expect(screen.queryByText(/可能重複的/u)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "開啟明細" }));
-    expect(screen.getByText("1 筆本機草稿")).toBeInTheDocument();
+    expect(screen.getByText("1 筆草稿")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^明細/u }).querySelector(".nav-badge")).toHaveTextContent("1");
-    await user.click(screen.getByRole("button", { name: "確認寫入明細" }));
+    await user.click(screen.getByRole("button", { name: "存入明細" }));
     expect(storedRecords()).toHaveLength(3);
   });
 
@@ -617,8 +617,8 @@ describe("App shell draft flow", () => {
     expect(JSON.parse(window.localStorage.getItem("mealledger.app-shell.drafts") ?? "[]")).toHaveLength(1);
 
     await user.click(screen.getByRole("button", { name: /^明細/u }));
-    expect(screen.getByText("1 筆本機草稿")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "在新增頁繼續" }));
+    expect(screen.getByText("1 筆草稿")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "繼續填" }));
     expect(screen.getByRole("heading", { name: "專區" })).toBeInTheDocument();
     expect(screen.getByLabelText("商家")).toHaveValue("全聯");
     await user.selectOptions(screen.getByLabelText("類別"), "日用");
@@ -626,7 +626,7 @@ describe("App shell draft flow", () => {
     await user.clear(screen.getByLabelText("金額"));
     await user.type(screen.getByLabelText("金額"), "80");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
-    expect(screen.getByText("記錄已存入本機明細。")).toBeInTheDocument();
+    expect(screen.getByText("已存入明細。")).toBeInTheDocument();
     expect(JSON.parse(window.localStorage.getItem("mealledger.app-shell.drafts") ?? "[]")).toHaveLength(0);
   });
 
@@ -851,7 +851,7 @@ describe("App shell draft flow", () => {
     renderWorkspace();
 
     await openWorkspace(user);
-    expect(screen.queryByText("沒有待審草稿")).not.toBeInTheDocument();
+    expect(screen.queryByText("沒有草稿")).not.toBeInTheDocument();
 
     await goToCapture(user);
     await createExpenseRecord(user);
@@ -874,14 +874,14 @@ describe("App shell draft flow", () => {
     await user.type(screen.getByLabelText("金額"), "1000");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
 
-    expect(screen.queryByText("記錄已存入本機明細。")).not.toBeInTheDocument();
+    expect(screen.queryByText("已存入明細。")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("商家")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("來源")).not.toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("目的地帳戶"), "Savings");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
 
-    expect(screen.getByText("記錄已存入本機明細。")).toBeInTheDocument();
+    expect(screen.getByText("已存入明細。")).toBeInTheDocument();
   });
 
   test("shows cross-currency and fee fields only for transfers", async () => {
@@ -1116,7 +1116,7 @@ describe("App shell draft flow", () => {
     await user.type(screen.getByLabelText("金額"), "20");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
 
-    expect(screen.getByText("記錄已存入本機明細。")).toBeInTheDocument();
+    expect(screen.getByText("已存入明細。")).toBeInTheDocument();
   });
 
   test("supports inline transfer accounts and balance adjustments", async () => {
@@ -1147,7 +1147,7 @@ describe("App shell draft flow", () => {
     await user.type(screen.getByLabelText("調整原因"), "Cash count");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
 
-    expect(screen.getByText("記錄已存入本機明細。")).toBeInTheDocument();
+    expect(screen.getByText("已存入明細。")).toBeInTheDocument();
   });
 
   test("keeps duplicate Settings accounts out of the local account list", async () => {
@@ -1201,7 +1201,7 @@ describe("App shell draft flow", () => {
     expect(amount).toBeInvalid();
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
 
-    expect(screen.queryByText("記錄已存入本機明細。")).not.toBeInTheDocument();
+    expect(screen.queryByText("已存入明細。")).not.toBeInTheDocument();
   });
 
   test("shows a fallback error when draft validation rejects submission", async () => {
@@ -1220,7 +1220,7 @@ describe("App shell draft flow", () => {
     fireEvent.submit(form);
 
     expect(screen.getByRole("alert")).toHaveTextContent("儲存前請填寫所有必填欄位");
-    expect(screen.queryByText("記錄已存入本機明細。")).not.toBeInTheDocument();
+    expect(screen.queryByText("已存入明細。")).not.toBeInTheDocument();
   });
 
   test("keeps official local records after a reload", async () => {
@@ -1418,7 +1418,7 @@ describe("App shell draft flow", () => {
     await user.type(screen.getByLabelText("金額"), "3000");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
 
-    expect(screen.getByText("記錄已存入本機明細。")).toBeInTheDocument();
+    expect(screen.getByText("已存入明細。")).toBeInTheDocument();
   });
 
   test("links a friend payback to an existing expense", async () => {
@@ -1438,7 +1438,7 @@ describe("App shell draft flow", () => {
     await user.type(screen.getByLabelText("退款原因"), "朋友還款");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
 
-    expect(screen.getByText("記錄已存入本機明細。")).toBeInTheDocument();
+    expect(screen.getByText("已存入明細。")).toBeInTheDocument();
     const storedRecords = JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<{ kind: string; refundSubtype: string; refundLinkedRecordId: string }>;
     expect(storedRecords).toHaveLength(2);
     expect(storedRecords[1]).toMatchObject({ kind: "refund", refundSubtype: "payback", refundLinkedRecordId: "record-local-2" });
@@ -1464,7 +1464,7 @@ describe("App shell draft flow", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("請先分類超出");
     await user.selectOptions(screen.getByRole("combobox", { name: "超額處理" }), "income");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
-    expect(screen.getByText("記錄已存入本機明細。")).toBeInTheDocument();
+    expect(screen.getByText("已存入明細。")).toBeInTheDocument();
   });
 
   test("requires an exchange-difference classification for a cross-currency payback", async () => {
@@ -1503,7 +1503,7 @@ describe("App shell draft flow", () => {
     await user.selectOptions(differenceHandling, "exchange_difference");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
 
-    expect(screen.getByText("記錄已存入本機明細。")).toBeInTheDocument();
+    expect(screen.getByText("已存入明細。")).toBeInTheDocument();
     const storedRecords = JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<{ refundExcessHandling?: string }>;
     expect(storedRecords[1]).toMatchObject({ refundExcessHandling: "exchange_difference" });
   });
@@ -1541,9 +1541,9 @@ describe("App shell draft flow", () => {
     await createExpenseRecord(user);
     await user.click(screen.getByRole("button", { name: "開啟明細" }));
 
-    expect(screen.queryByLabelText("待審核的草稿記錄")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("草稿")).not.toBeInTheDocument();
     expect(screen.getByLabelText("已確認的明細記錄")).toHaveTextContent("全聯");
-    expect(screen.queryByText("沒有待審草稿")).not.toBeInTheDocument();
+    expect(screen.queryByText("沒有草稿")).not.toBeInTheDocument();
   });
 
   test("offers separate capture intents and keeps manual entry selected by default", async () => {
@@ -1553,7 +1553,7 @@ describe("App shell draft flow", () => {
     await openWorkspace(user);
     await goToCapture(user);
 
-    expect(screen.getByRole("button", { name: /手動明細/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /自己填/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: /掃描發票/ })).toBeEnabled();
     expect(screen.getByRole("button", { name: /掃描收據/ })).toBeEnabled();
     expect(screen.getByRole("button", { name: /記錄餐點/ })).toBeEnabled();
@@ -1841,7 +1841,7 @@ describe("ledger days and filters", () => {
     const user = userEvent.setup();
     await seedLedger(user, [seedRecord({ id: "r1" }), seedRecord({ id: "r2", status: "synced", itemName: "蘋果" })]);
 
-    expect(screen.getAllByText("僅本機")).toHaveLength(1);
+    expect(screen.getAllByText("只在這台裝置")).toHaveLength(1);
     expect(screen.queryByText(/這些記錄只存在這台裝置/)).not.toBeInTheDocument();
   });
 

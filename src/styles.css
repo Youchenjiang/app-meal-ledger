@@ -613,8 +613,13 @@ a {
   background: var(--bg-surface);
 }
 
+/* A field that gets focus must not land under the pinned photo. */
+.reference-photo ~ .panel :is(input, select, textarea) {
+  scroll-margin-block: calc(26vh + 90px) 90px;
+}
+
 .reference-photo-view {
-  max-height: 34vh;
+  max-height: 26vh;
   overflow: auto;
   overscroll-behavior: contain;
   border-radius: 8px;

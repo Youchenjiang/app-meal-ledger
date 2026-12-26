@@ -271,7 +271,7 @@ describe("AiLedgerPanel", () => {
     expect(dialog).toHaveTextContent(/帳戶「新錢包」/u);
     expect(onSaveRecord).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "新增並寫入" }));
+    await user.click(screen.getByRole("button", { name: "新增並存入" }));
 
     expect(onResolveNewEntities).toHaveBeenCalledTimes(1);
     expect(onSaveRecord).toHaveBeenCalledTimes(1);
@@ -330,7 +330,7 @@ describe("AiLedgerPanel", () => {
     expect(dialog).toHaveTextContent(/帳戶「新儲蓄戶」/u);
     expect(onSaveRecord).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "新增並寫入" }));
+    await user.click(screen.getByRole("button", { name: "新增並存入" }));
 
     expect(onResolveNewEntities).toHaveBeenCalledTimes(1);
     expect(onResolveNewEntities).toHaveBeenCalledWith(expect.objectContaining({ newTransferAccount: "新儲蓄戶" }));

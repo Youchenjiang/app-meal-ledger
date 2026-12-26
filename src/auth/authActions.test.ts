@@ -49,7 +49,7 @@ describe("password auth action", () => {
 
     await expect(signInWithPassword(passwordClient(signInWithPasswordMock), "user@example.com", "secret")).resolves.toEqual({
       ok: false,
-      message: "驗證未回傳工作區工作階段。",
+      message: "登入沒有完成，請再試一次。",
     });
   });
 
@@ -233,7 +233,7 @@ describe("password auth action", () => {
     await expect(restoreOAuthCallbackSession({ auth: { setSession } }, "https://app.test/account#access_token=access&refresh_token=refresh&type=recovery")).resolves.toEqual({
       handled: true,
       recovery: true,
-      result: { ok: false, message: "驗證未回傳工作區工作階段。" },
+      result: { ok: false, message: "登入沒有完成，請再試一次。" },
     });
   });
 

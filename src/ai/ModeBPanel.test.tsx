@@ -108,7 +108,7 @@ describe("ModeBPanel", () => {
     await fill("金額", "480");
 
     expect(screen.getByText("確認這筆記錄")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /確認寫入/u }));
+    await user.click(screen.getByRole("button", { name: /存入明細/u }));
 
     expect(onSaveRecord).toHaveBeenCalledTimes(1);
     const draft = onSaveRecord.mock.calls[0][0] as { amount: string; account: string; category: string };
@@ -288,7 +288,7 @@ describe("ModeBPanel", () => {
     await fill("品項", "牛肉麵");
     await fill("金額", "480");
 
-    await user.click(screen.getByRole("button", { name: /確認寫入/u }));
+    await user.click(screen.getByRole("button", { name: /存入明細/u }));
 
     expect(onResolveNewEntities).toHaveBeenCalledTimes(1);
     expect(onResolveNewEntities).toHaveBeenCalledWith(expect.objectContaining({ newAccount: "新錢包" }));

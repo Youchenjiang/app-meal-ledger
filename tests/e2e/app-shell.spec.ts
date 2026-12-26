@@ -64,12 +64,12 @@ test("creates a local official record and shows it in Ledger", async ({ page }) 
   await page.getByLabel("金額", { exact: true }).fill("417");
   await page.getByRole("button", { name: "儲存記錄" }).click();
 
-  await expect(page.getByText("記錄已存入本機明細。")).toBeVisible();
+  await expect(page.getByText("已存入明細。")).toBeVisible();
   await page.getByRole("button", { name: "開啟明細" }).click();
 
   await expect(page.getByRole("heading", { name: "明細", exact: true })).toBeVisible();
   await expect(page.getByLabel("已確認的明細記錄")).toContainText("全聯");
-  await expect(page.getByText("尚無已確認的明細記錄。")).not.toBeVisible();
+  await expect(page.getByText("還沒有明細。")).not.toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -142,7 +142,7 @@ test("opens the account page with provider sign-in actions", async ({ page }) =>
     await expect(page.getByRole("button", { name: "使用 Google 繼續", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "使用 Facebook 繼續", exact: true })).toBeVisible();
   } else {
-    await expect(page.getByText("此本機預覽中無法使用雲端驗證。", { exact: false })).toBeVisible();
+    await expect(page.getByText("這個版本不能登入，資料只存在這台裝置。", { exact: false })).toBeVisible();
   }
   await expectNoHorizontalOverflow(page);
 
@@ -173,7 +173,7 @@ test("captures a meal with multiple photos without a ledger write", async ({ pag
 
   await expect(page.getByText("餐點記好了。")).toBeVisible();
   await page.getByRole("button", { name: "明細", exact: true }).click();
-  await expect(page.getByText("尚無已確認的明細記錄。")).toBeVisible();
+  await expect(page.getByText("還沒有明細。")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -195,7 +195,7 @@ test("keeps invoice scans in review without creating a ledger record", async ({ 
   await expect(page.getByRole("img", { name: "invoice.jpg 的預覽" })).toBeVisible();
   await page.getByRole("button", { name: /^明細/u }).click();
   await expect(page.getByRole("button", { name: /^專區/u }).locator(".nav-badge")).toHaveText("1");
-  await expect(page.getByText("尚無已確認的明細記錄。")).toBeVisible();
+  await expect(page.getByText("還沒有明細。")).toBeVisible();
   expect(errors).toEqual([]);
 });
 

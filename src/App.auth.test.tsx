@@ -88,8 +88,8 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     await user.click(screen.getByRole("button", { name: "繼續" }));
 
     expect(authMock.signInWithPassword).toHaveBeenCalledWith({ email: "user@example.com", password: "secret" });
-    expect(await screen.findByRole("button", { name: "確認雲端交接" })).toBeInTheDocument();
-    expect(screen.getByLabelText("本機資料交接摘要")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "放進這個帳號" })).toBeInTheDocument();
+    expect(screen.getByLabelText("這台裝置上的資料")).toBeInTheDocument();
   });
 
   test("confirms local data handoff from the dedicated account route", async () => {
@@ -100,11 +100,11 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     await user.type(screen.getByLabelText("電子郵件"), "user@example.com");
     await user.type(screen.getByLabelText("密碼"), "secret");
     await user.click(screen.getByRole("button", { name: "繼續" }));
-    expect(await screen.findByRole("button", { name: "確認雲端交接" })).toBeInTheDocument();
-    expect(screen.getByLabelText("本機資料交接摘要")).toHaveTextContent("帳戶0記錄0草稿0餐點0媒體0");
+    expect(await screen.findByRole("button", { name: "放進這個帳號" })).toBeInTheDocument();
+    expect(screen.getByLabelText("這台裝置上的資料")).toHaveTextContent("帳戶0記錄0草稿0餐點0照片0");
 
-    await user.click(screen.getByRole("button", { name: "確認雲端交接" }));
-    expect(await screen.findByText("雲端同步就緒")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "放進這個帳號" }));
+    expect(await screen.findByText("已同步")).toBeInTheDocument();
   });
 
   test("links and unlinks provider identities from the signed-in account", async () => {
@@ -130,8 +130,8 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     await user.type(screen.getByLabelText("電子郵件"), "user@example.com");
     await user.type(screen.getByLabelText("密碼"), "secret");
     await user.click(screen.getByRole("button", { name: "繼續" }));
-    await user.click(await screen.findByRole("button", { name: "確認雲端交接" }));
-    await screen.findByText("雲端同步就緒");
+    await user.click(await screen.findByRole("button", { name: "放進這個帳號" }));
+    await screen.findByText("已同步");
 
     const methods = screen.getByRole("group", { name: "登入方式" });
     expect(within(methods).getByText("電子郵件與密碼")).toBeInTheDocument();
@@ -165,7 +165,7 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     await user.click(screen.getByRole("button", { name: "設定新密碼" }));
 
     expect(authMock.updateUser).toHaveBeenCalledWith({ password: "new-secret" });
-    expect(await screen.findByRole("button", { name: "確認雲端交接" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "放進這個帳號" })).toBeInTheDocument();
   });
 
   test("lands a password-recovery link on the new-password form instead of signing in", async () => {
@@ -179,13 +179,13 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     expect(authMock.setSession).toHaveBeenCalledWith({ access_token: "access", refresh_token: "refresh" });
     expect(await screen.findByLabelText("新密碼")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "設定新密碼" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "確認雲端交接" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "放進這個帳號" })).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText("新密碼"), "new-secret");
     await user.click(screen.getByRole("button", { name: "設定新密碼" }));
 
     expect(authMock.updateUser).toHaveBeenCalledWith({ password: "new-secret" });
-    expect(await screen.findByRole("button", { name: "確認雲端交接" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "放進這個帳號" })).toBeInTheDocument();
   });
 
   test("reveals and masks the sign-in password with the visibility toggle", async () => {
@@ -325,7 +325,7 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     await user.click(screen.getByRole("button", { name: "設定新密碼" }));
 
     expect(authMock.updateUser).toHaveBeenCalledWith({ password: "new-secret" });
-    expect(await screen.findByRole("button", { name: "確認雲端交接" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "放進這個帳號" })).toBeInTheDocument();
   });
 
   test("finishes password recovery from a pasted PKCE token_hash reset link", async () => {

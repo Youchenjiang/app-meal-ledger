@@ -37,11 +37,11 @@ describe("media privacy and cleanup boundaries", () => {
 
     await expect(requestSignedUpload({ functions: { invoke: malformed } }, { contentType: "image/jpeg", kind: "receipt-scan" })).resolves.toEqual({
       ok: false,
-      error: "上傳端點回傳無效回應。",
+      error: "上傳沒有完成，請再試一次。",
     });
     await expect(requestSignedUpload({ functions: { invoke: publicUrlOnly } }, { contentType: "image/jpeg", kind: "receipt-scan" })).resolves.toEqual({
       ok: false,
-      error: "上傳端點回傳無效回應。",
+      error: "上傳沒有完成，請再試一次。",
     });
   });
 });

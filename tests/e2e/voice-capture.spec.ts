@@ -88,15 +88,15 @@ test("completes a mode B capture from typed fields and saves an official record"
   await expect(page.getByRole("heading", { name: "確認這筆記錄", exact: true })).toBeVisible();
   await expect(page.locator(".mode-b-summary")).toContainText("全聯");
   await expect(page.locator(".mode-b-summary")).toContainText("417");
-  await page.getByRole("button", { name: "✓ 確認寫入", exact: true }).click();
+  await page.getByRole("button", { name: "✓ 存入明細", exact: true }).click();
 
-  await expect(page.getByText("已確認並寫入正式記錄。")).toBeVisible();
+  await expect(page.getByText("已存入明細。")).toBeVisible();
 
   // The confirmed record lands in the local ledger.
   await page.getByRole("button", { name: "明細", exact: true }).click();
   await expect(page.getByRole("heading", { name: "明細", exact: true })).toBeVisible();
   await expect(page.getByLabel("已確認的明細記錄")).toContainText("全聯");
-  await expect(page.getByText("尚無已確認的明細記錄。")).not.toBeVisible();
+  await expect(page.getByText("還沒有明細。")).not.toBeVisible();
 
   expect(errors).toEqual([]);
 });
