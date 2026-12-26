@@ -605,7 +605,7 @@ export const enUS: Record<string, string> = {
   "auth.signInOrSignUp": "Sign in or create an account",
   "auth.signIn": "Sign in",
   "auth.signUp": "Create account",
-  "auth.orUse": "or use",
+  "auth.orUse": "or use email",
   "auth.continueWithGoogle": "Continue with Google",
   "auth.continueWithFacebook": "Continue with Facebook",
   "auth.creatingAccount": "Creating account…",

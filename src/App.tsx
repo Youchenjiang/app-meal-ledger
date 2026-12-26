@@ -5812,6 +5812,8 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
   const { t } = useI18n();
   const [authView, setAuthView] = useState<"sign-in" | "sign-up" | "forgot-password">("sign-in");
   const [signUpError, setSignUpError] = useState("");
+  // A message that is there on arrival comes from the way back from Google.
+  const [usedProvider, setUsedProvider] = useState(true);
 
   const switchAuthView = (view: "sign-in" | "sign-up" | "forgot-password") => {
     setAuthView(view);
@@ -5833,6 +5835,7 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
 
   const handleSignIn = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setUsedProvider(false);
     onSignIn(email, password).catch(() => undefined);
   };
 
@@ -5842,6 +5845,7 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
       setSignUpError(t("auth.passwordMismatch"));
       return;
     }
+    setUsedProvider(false);
     onSignUp(email, password).catch(() => undefined);
   };
 
@@ -5874,17 +5878,25 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
     </fieldset>
   );
 
+  const signInWith = (provider: "google" | "facebook") => {
+    setUsedProvider(true);
+    onSignInWithOAuth(provider).catch(() => undefined);
+  };
+
+  // One tap comes before a form with a password, and what went wrong is said
+  // next to the button that was pressed.
   const renderProviderActions = () => (
     <>
-      <p className="auth-divider">{t("auth.orUse")}</p>
       <div className="auth-provider-actions">
-        <button className="auth-provider-action" type="button" onClick={() => onSignInWithOAuth("google").catch(() => undefined)}>
+        <button className="auth-provider-action" type="button" onClick={() => signInWith("google")}>
           <img className="auth-provider-mark" src={googleG} alt="" /> {t("auth.continueWithGoogle")}
         </button>
-        <button className="auth-provider-action" type="button" onClick={() => onSignInWithOAuth("facebook").catch(() => undefined)}>
+        <button className="auth-provider-action" type="button" onClick={() => signInWith("facebook")}>
           <img className="auth-provider-mark" src={facebookF} alt="" /> {t("auth.continueWithFacebook")}
         </button>
       </div>
+      {authMessage && usedProvider ? <p className="auth-message" role="alert">{authMessage}</p> : null}
+      <p className="auth-divider">{t("auth.orUse")}</p>
     </>
   );
 
@@ -5942,6 +5954,7 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
   const renderAuthForm = () => (
     <form className="auth-form account-page-form" onSubmit={authView === "sign-up" ? handleSignUp : handleSignIn}>
       <p className="field-help">{t("auth.whySignIn")}</p>
+      {renderProviderActions()}
       {renderAuthModeSwitch()}
       <label htmlFor="account-email">{t("auth.email")}</label>
       <input id="account-email" type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
@@ -5961,8 +5974,7 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
         {authView === "sign-up" ? <UserPlus size={18} aria-hidden="true" /> : <LogIn size={18} aria-hidden="true" />}
         {accountSubmitLabel()}
       </button>
-      {authMessage ? <p className="auth-message" role="alert">{authMessage}</p> : null}
-      {renderProviderActions()}
+      {authMessage && !usedProvider ? <p className="auth-message" role="alert">{authMessage}</p> : null}
     </form>
   );
 

@@ -606,7 +606,7 @@ export const zhTW: Record<string, string> = {
   "auth.signInOrSignUp": "登入或註冊",
   "auth.signIn": "登入",
   "auth.signUp": "註冊",
-  "auth.orUse": "或使用",
+  "auth.orUse": "或用電子郵件",
   "auth.continueWithGoogle": "使用 Google 繼續",
   "auth.continueWithFacebook": "使用 Facebook 繼續",
   "auth.creatingAccount": "正在註冊…",

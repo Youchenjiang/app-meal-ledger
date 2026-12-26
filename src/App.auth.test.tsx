@@ -97,6 +97,8 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     expect(screen.getByRole("button", { name: "使用 Google 繼續" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "使用 Facebook 繼續" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "忘記密碼？" })).toBeInTheDocument();
+    // One tap comes before the form.
+    expect(screen.getByRole("button", { name: "使用 Google 繼續" }).compareDocumentPosition(screen.getByLabelText("電子郵件")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     await user.type(screen.getByLabelText("電子郵件"), "user@example.com");
     await user.type(screen.getByLabelText("密碼"), "secret");
