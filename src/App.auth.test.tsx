@@ -139,7 +139,7 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     await user.type(screen.getByLabelText("密碼"), "secret");
     await user.click(screen.getByRole("button", { name: "繼續" }));
 
-    expect(await screen.findByText("拿回 1 筆記錄了。")).toBeInTheDocument();
+    expect(await screen.findByText(/拿回 1 筆記錄了。/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "拿回記錄" }));
     expect(await screen.findByText("雲端的記錄，這台都有了。")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "明細" }));
@@ -159,7 +159,7 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     await user.type(screen.getByLabelText("電子郵件"), "user@example.com");
     await user.type(screen.getByLabelText("密碼"), "secret");
     await user.click(screen.getByRole("button", { name: "繼續" }));
-    await screen.findByText("拿回 1 筆記錄了。");
+    await screen.findByText(/拿回 1 筆記錄了。/);
     first.view.unmount();
 
     // The same entry, as another device left it, with this one refused.
