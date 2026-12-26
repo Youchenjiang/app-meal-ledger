@@ -106,6 +106,16 @@ When marking an expense as paid for others, the UI should suggest `代墊` or `�
 
 When recording friend payback, the UI should use refund flow with `refund_subtype=payback` and optional link to original expense.
 
+## Local storage
+
+Records, their audit events, and the cloud sync queue are localStorage lists
+written by `src/appShell/listStorage.ts`. From 500 entries on, a list is written
+as a table (field names once, one row per entry) under `<key>.compact`, which
+takes about a third of the room: an entry with its audit event goes from about
+1,370 characters to 450 of the roughly 5 million a site gets. Each list is written
+only when it changes. The table has its own key so that an older build, which
+reads only the plain key, cannot overwrite it with an empty list.
+
 ## Boundaries
 
 This spec does not define physical database tables. Schema details belong in the schema-core spec.

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./App";
+import { readList, writeList } from "./appShell/listStorage";
 import { LanguageProvider } from "./i18n/react";
 import type { LocalLedgerRecord } from "./manualLedger/records";
 
@@ -233,6 +234,32 @@ describe("App shell draft flow", () => {
     } finally {
       setItem.mockRestore();
     }
+  });
+
+  test("opens and adds to a ledger with hundreds of entries, even after a failed save", async () => {
+    const user = userEvent.setup();
+    const first = renderWorkspace();
+    await openWorkspace(user);
+    await createExpenseRecord(user);
+    const [entry] = storedRecords();
+    first.unmount();
+    writeList("mealledger.manual-ledger.records", Array.from({ length: 700 }, (_, index) => ({ ...entry, id: `old-${index}`, idempotencyKey: `old-${index}` })));
+
+    const setItem = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
+      throw new Error("storage full");
+    });
+    try {
+      renderWorkspace("/ledger");
+      expect(await screen.findByLabelText(/這台裝置存不了資料/)).toBeInTheDocument();
+    } finally {
+      setItem.mockRestore();
+    }
+    // What could not be written stays in the store as it was.
+    expect(readList("mealledger.manual-ledger.records")).toHaveLength(700);
+
+    await user.click(screen.getAllByRole("button", { name: "編輯" })[0]);
+    await user.click(screen.getByRole("button", { name: "作廢" }));
+    expect(readList<{ id: string; recordState: string }>("mealledger.manual-ledger.records").filter((record) => record.recordState === "voided")).toHaveLength(1);
   });
 
   test("saves a meal with multiple photos without creating a ledger record", async () => {

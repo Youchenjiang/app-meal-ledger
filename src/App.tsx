@@ -56,6 +56,7 @@ import { isOpeningBalance, kindLabel, recordDisplayName, recordMerchant, recordT
 import { BalanceCheck, type BalanceFix } from "./overview/BalanceCheck";
 import { SpendingOverview } from "./overview/SpendingOverview";
 import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
+import { readList, writeList } from "./appShell/listStorage";
 import { ConfirmActionButton } from "./appShell/ConfirmActionButton";
 import { ImportExportPanel, type ImportEntry } from "./importExport/ImportExportPanel";
 import { toImportedTransactionDraft } from "./importExport/recordDraft";
@@ -182,18 +183,29 @@ function draftId(): string {
   return `draft-${Date.now()}-${draftSequence}`;
 }
 
-function readStoredRecords(): LocalLedgerRecord[] {
-  try {
-    const stored = window.localStorage.getItem(recordsStorageKey);
-    if (!stored) {
-      return [];
-    }
+function writeJson(key: string, value: unknown): void {
+  window.localStorage.setItem(key, JSON.stringify(value));
+}
 
-    const parsed: unknown = JSON.parse(stored);
-    return Array.isArray(parsed) ? (parsed as LocalLedgerRecord[]) : [];
-  } catch {
-    return [];
-  }
+// Each part is written when it changes, not on every change of another one, and
+// the warning goes once the device takes it again.
+function usePersisted<T>(key: string, value: T, write: (key: string, value: T) => void, setUnsaved: Dispatch<SetStateAction<readonly string[]>>): void {
+  useEffect(() => {
+    let saved = true;
+    try {
+      write(key, value);
+    } catch {
+      saved = false;
+    }
+    setUnsaved((current) => {
+      if (current.includes(key) !== saved) return current;
+      return saved ? current.filter((name) => name !== key) : [...current, key];
+    });
+  }, [key, setUnsaved, value, write]);
+}
+
+function readStoredRecords(): LocalLedgerRecord[] {
+  return readList(recordsStorageKey);
 }
 
 function readStoredAccounts(): LocalAccount[] {
@@ -302,15 +314,7 @@ function readStoredUploadQueue(): UploadQueueItem[] {
 }
 
 function readStoredCloudSyncQueue(): CloudSyncQueueItem[] {
-  try {
-    const stored = window.localStorage.getItem(cloudSyncQueueStorageKey);
-    if (!stored) return [];
-
-    const parsed: unknown = JSON.parse(stored);
-    return Array.isArray(parsed) ? parsed as CloudSyncQueueItem[] : [];
-  } catch {
-    return [];
-  }
+  return readList(cloudSyncQueueStorageKey);
 }
 
 function readLocalDataOwner(): string {
@@ -350,17 +354,7 @@ function readStoredSources(): string[] {
 }
 
 function readStoredAuditEvents(): LocalAuditEvent[] {
-  try {
-    const stored = window.localStorage.getItem(auditEventsStorageKey);
-    if (!stored) {
-      return [];
-    }
-
-    const parsed: unknown = JSON.parse(stored);
-    return Array.isArray(parsed) ? (parsed as LocalAuditEvent[]) : [];
-  } catch {
-    return [];
-  }
+  return readList(auditEventsStorageKey);
 }
 
 const expenseCategories = [
@@ -900,7 +894,10 @@ function AuthenticatedApp() {
   const mediaUploadsInFlightRef = useRef(new Set<string>());
   const uploadQueueRef = useRef(uploadQueue);
   uploadQueueRef.current = uploadQueue;
-  const [persistenceWarning, setPersistenceWarning] = useState(false);
+  // What the device would not take the last time it was written.
+  const [unsaved, setUnsaved] = useState<readonly string[]>([]);
+  const [ownerUnsaved, setOwnerUnsaved] = useState(false);
+  const persistenceWarning = ownerUnsaved || unsaved.length > 0;
   const [aiEntityPolicy, setAiEntityPolicy] = useState<AiEntityPolicy>(readAiEntityPolicy);
   const [deleteAction, setDeleteAction] = useState<DeleteAction>(readDeleteAction);
   const [negativeBalancePolicy, setNegativeBalancePolicy] = useState<NegativeBalancePolicy>(readNegativeBalancePolicy);
@@ -921,13 +918,7 @@ function AuthenticatedApp() {
   const waitingScanCount = scans.filter((scan) => scan.state === "temporary" || scan.state === "retained").length;
   const recordCount = records.length;
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(draftsStorageKey, JSON.stringify(drafts));
-    } catch {
-      setPersistenceWarning(true);
-    }
-  }, [drafts]);
+  usePersisted(draftsStorageKey, drafts, writeJson, setUnsaved);
 
   useEffect(() => {
     writeAiEntityPolicy(aiEntityPolicy);
@@ -949,21 +940,14 @@ function AuthenticatedApp() {
     }
   }, [customCategories]);
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(accountsStorageKey, JSON.stringify(accounts));
-      window.localStorage.setItem(recordsStorageKey, JSON.stringify(records));
-      window.localStorage.setItem(auditEventsStorageKey, JSON.stringify(auditEvents));
-      window.localStorage.setItem(onboardingStorageKey, String(onboardingCompleted));
-      window.localStorage.setItem(mealsStorageKey, JSON.stringify(meals));
-      window.localStorage.setItem(scansStorageKey, JSON.stringify(scans));
-      window.localStorage.setItem(uploadQueueStorageKey, JSON.stringify(uploadQueue));
-      window.localStorage.setItem(cloudSyncQueueStorageKey, JSON.stringify(cloudSyncQueue));
-    } catch {
-      setPersistenceWarning(true);
-    }
-  }, [accounts, auditEvents, cloudSyncQueue, meals, onboardingCompleted, records, scans, uploadQueue]);
-
+  usePersisted(recordsStorageKey, records, writeList, setUnsaved);
+  usePersisted(accountsStorageKey, accounts, writeJson, setUnsaved);
+  usePersisted(auditEventsStorageKey, auditEvents, writeList, setUnsaved);
+  usePersisted(onboardingStorageKey, onboardingCompleted, writeJson, setUnsaved);
+  usePersisted(mealsStorageKey, meals, writeJson, setUnsaved);
+  usePersisted(scansStorageKey, scans, writeJson, setUnsaved);
+  usePersisted(uploadQueueStorageKey, uploadQueue, writeJson, setUnsaved);
+  usePersisted(cloudSyncQueueStorageKey, cloudSyncQueue, writeList, setUnsaved);
   useEffect(() => {
     const hasLocalData = accounts.length > 0 || records.length > 0 || drafts.length > 0 || meals.length > 0 || scans.length > 0 || uploadQueue.length > 0;
     const localWorkspace = authState !== "signed-in";
@@ -972,7 +956,7 @@ function AuthenticatedApp() {
       try {
         window.localStorage.setItem(localDataOwnerStorageKey, ownerForEmptyWorkspace);
       } catch {
-        setPersistenceWarning(true);
+        setOwnerUnsaved(true);
       }
       setLocalDataOwner(ownerForEmptyWorkspace);
     }
@@ -1126,7 +1110,7 @@ function AuthenticatedApp() {
     try {
       window.localStorage.setItem(localDataOwnerStorageKey, userId);
     } catch {
-      setPersistenceWarning(true);
+      setOwnerUnsaved(true);
       return;
     }
     setRecords(rebound.records);
