@@ -104,6 +104,23 @@ THE SYSTEM SHALL offer to add the difference as its opening balance, under the s
 WHEN a statement cannot be read
 THE SYSTEM SHALL say so, and offer its layout with every number, name, and shop covered, shown to the user before they copy it.
 
+## Statements From Gmail Requirements
+
+WHEN the user connects a mailbox
+THE SYSTEM SHALL ask Google for read-only access from the browser after a tap, keep the access token in memory only, and never use a client secret or a server.
+
+WHEN a mailbox is searched
+THE SYSTEM SHALL look only for recent mails with a PDF whose sender or subject names a known bank, and fetch their sender, subject, date, and attachment names, not their text.
+
+WHEN a statement is opened from a mailbox
+THE SYSTEM SHALL treat it like a chosen file: password on the device, review, and one undo.
+
+WHEN a statement was saved or skipped
+THE SYSTEM SHALL remember the id of its mail on the device and not list it again, and list it again after an undo.
+
+WHEN the user disconnects a mailbox
+THE SYSTEM SHALL revoke the access at Google and forget the mailbox, and say so when Google could not be told.
+
 ## Deduplication Requirements
 
 WHEN a request is retried with the same idempotency key

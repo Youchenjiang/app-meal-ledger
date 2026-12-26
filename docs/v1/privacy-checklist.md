@@ -15,6 +15,7 @@ V1 should document which data classes are collected:
 - temporary receipt or invoice scans
 - import files and source payloads
 - bank statements chosen for import (opened in the browser; the file, its text, and its password are neither stored nor sent)
+- connected Gmail addresses and the ids of handled statement mails (on the device only; the access token is kept in memory, and mail text is never fetched)
 - AI/OCR extraction payloads
 - audit logs and security events
 

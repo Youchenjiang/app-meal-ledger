@@ -94,6 +94,14 @@ reports/account_summary.csv
 
 Large ZIP exports expose staged progress in the local UI. The current browser-local implementation yields between preparation and ZIP-building stages; worker-backed generation remains a future optimization.
 
+## Statements From Gmail
+
+The browser asks Google Identity Services for an access token (`gmail.readonly`, the least that can open an attachment). The token lasts about an hour and is not stored, so the user taps again to look later. A lasting connection would need a server that keeps a client secret and refresh tokens, which this app does not have.
+
+The client ID belongs to a Google Cloud project of the user. It is public, is pasted into the app, and stays on the device. `mealledger.gmail` in local storage holds the client ID, the connected addresses, and the ids of mails already handled. It is not synced or exported.
+
+A project in Google's personal mode serves one Google account only, so two mailboxes need an external project in testing with both as test users. Google ends the consent of test users after seven days, and then asks again.
+
 ## Boundaries
 
 Clean ledger export is not a full media backup.

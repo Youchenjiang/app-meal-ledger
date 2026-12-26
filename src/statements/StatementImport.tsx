@@ -3,12 +3,15 @@ import { FALLBACK_EXPENSE_CATEGORY } from "../ai/localParse";
 import { banksIn } from "../ai/bankText";
 import { captureHistory } from "../ai/captureDefaults";
 import { friendlyDate, localToday } from "../appShell/dates";
+import { MailStatements, type MailOrigin } from "../gmail/MailStatements";
+import { markMail, readGmailSettings, writeGmailSettings, type GmailSettings } from "../gmail/connections";
 import { useI18n } from "../i18n/react";
 import type { ImportEntry } from "../importExport/ImportExportPanel";
 import { accountsToOffer, createLocalAccount, type LocalAccount } from "../manualLedger/accounts";
 import { formatAmountString } from "../manualLedger/money";
 import { recordTitle } from "../manualLedger/recordDisplay";
 import type { LocalLedgerRecord } from "../manualLedger/records";
+import { bankTitle } from "./bankNames";
 import { cashAccount, choicesFor, importRowFor, namedAs, openingFor, titleOf, type StatementChoice } from "./choices";
 import type { StatementLine } from "./lines";
 import { maskLayout } from "./maskLayout";
@@ -28,9 +31,9 @@ export type StatementImportProps = Readonly<{
 
 const MAX_BYTES = 20 * 1024 * 1024;
 
-type Opened = { name: string; lines: StatementLine[]; reading: StatementReading };
+type Opened = { name: string; mail?: MailOrigin; lines: StatementLine[]; reading: StatementReading };
 type Saved = { ids: string[]; message: string };
-type Locked = { name: string; bytes: Uint8Array };
+type Locked = { name: string; bytes: Uint8Array; mail?: MailOrigin };
 
 /**
  * Chooses a statement, opens it here on the device, and lists what it holds.
@@ -45,6 +48,15 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<Saved | null>(null);
   const turn = useRef(0);
+  const [gmail, setGmail] = useState<GmailSettings>(readGmailSettings);
+  const changeGmail = (change: (settings: GmailSettings) => GmailSettings) => setGmail((current) => {
+    const next = change(current);
+    writeGmailSettings(next);
+    return next;
+  });
+  const markDone = (mail: MailOrigin | undefined, done: boolean) => {
+    if (mail) changeGmail((current) => markMail(current, mail.email, mail.key, done));
+  };
 
   const open = async (file: Locked, password?: string) => {
     const mine = turn.current += 1;
@@ -69,17 +81,21 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
       return;
     }
     setLocked(null);
-    setOpened({ name: file.name, lines: result.lines, reading: readStatement(result.lines, localToday()) });
+    setOpened({ name: file.name, mail: file.mail, lines: result.lines, reading: readStatement(result.lines, localToday()) });
+  };
+
+  const startOver = () => {
+    setLocked(null);
+    setOpened(null);
+    setSaved(null);
+    setError("");
   };
 
   const choose = async (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.target;
     const file = input.files?.[0];
     if (!file) return;
-    setLocked(null);
-    setOpened(null);
-    setSaved(null);
-    setError("");
+    startOver();
     if (file.size > MAX_BYTES) {
       setError(t("statement.error.too-large"));
       return;
@@ -90,7 +106,10 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
   };
 
   const undo = () => {
-    if (saved) onUndoImport(saved.ids);
+    if (saved) {
+      onUndoImport(saved.ids);
+      markDone(opened?.mail, false);
+    }
     setSaved(null);
   };
 
@@ -103,6 +122,17 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
         <label className="secondary-action file-picker-button" htmlFor="statement-file">{busy ? t("statement.reading") : t("statement.choose")}</label>
         {opened ? <span className="file-picker-name">{opened.name}</span> : null}
       </div>
+      {opened || locked ? null : (
+        <MailStatements
+          settings={gmail}
+          onChange={changeGmail}
+          onDone={(mail) => markDone(mail, true)}
+          onOpen={(file) => {
+            startOver();
+            open(file).catch(() => { setBusy(false); setError(t("statement.error.broken")); });
+          }}
+        />
+      )}
       {error && !locked ? <p className="quick-account-error" role="alert">{error}</p> : null}
       {locked ? <PasswordForm name={locked.name} error={error} busy={busy} onOpen={(password) => { open(locked, password).catch(() => { setBusy(false); setError(t("statement.error.broken")); }); }} onCancel={() => { setLocked(null); setError(""); }} /> : null}
       {opened ? (
@@ -114,7 +144,7 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
           categories={categories}
           onAddAccount={onAddAccount}
           onImport={onImport}
-          onSaved={setSaved}
+          onSaved={(next) => { setSaved(next); markDone(opened.mail, true); }}
           saved={saved}
           result={saved ? (
             <output className="import-result">
@@ -155,13 +185,11 @@ function PasswordForm({ name, error, busy, onOpen, onCancel }: Readonly<{ name: 
   );
 }
 
-const BANK_NAMES: Record<string, string> = { 台銀: "臺灣銀行", 中信: "中國信託", 合庫: "合作金庫", 一銀: "第一銀行", 彰銀: "彰化銀行", 土銀: "土地銀行", 遠銀: "遠東銀行", 台新: "台新銀行", 玉山: "玉山銀行", 國泰: "國泰世華", 富邦: "台北富邦", 永豐: "永豐銀行" };
-
 /** The account of the bank that the statement names, when there is exactly one. */
 function likelyAccount(heading: string, accounts: readonly LocalAccount[]): { account: string; bank: string } {
   const banks = [...banksIn(heading.replace(/中華郵政|網路郵局/gu, "郵局"))];
   const same = accounts.filter((account) => [...banksIn(account.name.replace(/臺/gu, "台"))].some((bank) => banks.includes(bank)));
-  return { account: same.length === 1 ? same[0].name : "", bank: banks.length === 1 ? BANK_NAMES[banks[0]] ?? banks[0] : "" };
+  return { account: same.length === 1 ? same[0].name : "", bank: banks.length === 1 ? bankTitle(banks[0]) : "" };
 }
 
 function StatementReview({ opened, accounts, records, categories, onAddAccount, onImport, onSaved, saved, result }: Readonly<{
