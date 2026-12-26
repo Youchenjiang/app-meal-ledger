@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { LocalLedgerRecord } from "../manualLedger/records";
-import { summarizeSpending } from "./spending";
+import { spentMonthBefore, summarizeSpending } from "./spending";
 
 const today = "2026-12-26";
 
@@ -55,5 +55,22 @@ describe("summarizeSpending", () => {
     const [summary] = summarize({ kind: "unresolved-expense", localDate: "", periodStart: "2026-12-01", periodEnd: "2026-12-31", amount: "700" });
     expect(summary.month.spent).toBe(700);
     expect(summary.today.count).toBe(0);
+  });
+});
+
+describe("spentMonthBefore", () => {
+  const before = (month: string, ...records: Array<Partial<LocalLedgerRecord>>) => spentMonthBefore(records.map(record), today, month, "TWD");
+
+  test("compares a running month up to the same day, and a past one as a whole", () => {
+    const november = [{ localDate: "2026-11-03", amount: "100" }, { localDate: "2026-11-26", amount: "50" }, { localDate: "2026-11-27", amount: "7" }, { localDate: "2026-11-05", kind: "refund" as const, amount: "20" }];
+    expect(before("2026-12", ...november)).toBe(130);
+    expect(before("2027-01", ...november, { localDate: "2026-12-31", amount: "9" })).toBe(9);
+    expect(spentMonthBefore([...november, { localDate: "2026-10-01" }].map(record), today, "2026-11", "TWD")).toBe(100);
+  });
+
+  test("says nothing about a month that was not written down from its start", () => {
+    expect(before("2026-12", { localDate: "2026-11-20" })).toBeNull();
+    expect(before("2026-12", { localDate: "2026-10-20" })).toBeNull();
+    expect(before("2026-12", { localDate: "2026-11-02", currency: "USD" }, { localDate: "2026-11-02", recordState: "voided" })).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 import { minorUnitsToMajorNumber, parseMinorUnits } from "../manualLedger/money";
 import type { LocalLedgerRecord } from "../manualLedger/records";
 import { spendingSign } from "../manualLedger/ledgerGroups";
+import { shiftMonth } from "../appShell/dates";
 
 export type CategorySpending = { category: string; amount: number; share: number };
 
@@ -17,6 +18,31 @@ export type SpendingSummary = {
 // day, so they count in the month they start.
 function dateOf(record: LocalLedgerRecord): string {
   return record.localDate || record.periodStart || record.periodEnd;
+}
+
+/** A ledger that starts later in a month than this says too little about it. */
+const STARTED_BY_DAY = "07";
+
+/**
+ * What the month before had cost, to set beside a month: up to the same day
+ * while the month is still running, and all of it once the month is over.
+ * Null when that month was not written down from its start.
+ */
+export function spentMonthBefore(records: readonly LocalLedgerRecord[], today: string, month: string, currency: string): number | null {
+  const before = shiftMonth(month, -1);
+  // The 31st of a short month is its last day, which this covers as well.
+  const until = month === today.slice(0, 7) ? `${before}-${today.slice(8, 10)}` : `${before}-31`;
+  let spent = 0n;
+  let started = false;
+  for (const record of records) {
+    const date = dateOf(record);
+    const sign = spendingSign(record.kind);
+    if (record.recordState === "voided" || record.currency !== currency || sign === 0n || !date) continue;
+    if (date <= `${before}-${STARTED_BY_DAY}`) started = true;
+    if (!date.startsWith(before) || date > until) continue;
+    spent += sign * (parseMinorUnits(record.amount, currency) ?? 0n);
+  }
+  return started && spent > 0n ? minorUnitsToMajorNumber(spent, currency) : null;
 }
 
 /**

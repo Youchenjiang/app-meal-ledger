@@ -8,7 +8,7 @@ import type { LocalLedgerRecord } from "../manualLedger/records";
 import { isMoneyIn, ledgerDateKey } from "../manualLedger/ledgerGroups";
 import { recordTitle } from "../manualLedger/recordDisplay";
 import { categoryHue, CategoryTile } from "../taxonomy/CategoryTile";
-import { summarizeSpending, type SpendingSummary } from "./spending";
+import { spentMonthBefore, summarizeSpending, type SpendingSummary } from "./spending";
 
 const TOP_CATEGORIES = 5;
 const RECENT_ENTRIES = 5;
@@ -26,6 +26,7 @@ export function SpendingOverview({ records, today, currency, onOpenLedger, repea
   const { t } = useI18n();
   const thisMonth = today.slice(0, 7);
   const [month, setMonth] = useState(thisMonth);
+  const [showsAll, setShowsAll] = useState(false);
   const uncategorized = t("overview.uncategorized");
   const nothing: SpendingSummary = { currency, today: { spent: 0, count: 0 }, month: { spent: 0, income: 0, count: 0 }, categories: [] };
   const [now = nothing] = summarizeSpending(records, today, uncategorized);
@@ -42,8 +43,11 @@ export function SpendingOverview({ records, today, currency, onOpenLedger, repea
     .filter((record) => record.recordState !== "voided")
     .sort((a, b) => ledgerDateKey(b).localeCompare(ledgerDateKey(a)) || b.createdAt.localeCompare(a.createdAt))
     .slice(0, RECENT_ENTRIES);
-  const shown = main.categories.slice(0, TOP_CATEGORIES);
-  const rest = main.categories.slice(TOP_CATEGORIES);
+  // Folding one category away would take as much room as showing it.
+  const folds = !showsAll && main.categories.length > TOP_CATEGORIES + 1;
+  const shown = folds ? main.categories.slice(0, TOP_CATEGORIES) : main.categories;
+  const rest = folds ? main.categories.slice(TOP_CATEGORIES) : [];
+  const before = main.month.count > 0 ? spentMonthBefore(records, today, month, main.currency) : null;
 
   return (
     <div className="spending">
@@ -60,6 +64,13 @@ export function SpendingOverview({ records, today, currency, onOpenLedger, repea
           <p><span>{t("overview.monthSpent")}</span><strong>{formatAccountBalance(main.month.spent, main.currency)}</strong></p>
           <p><span>{t("overview.monthIncome")}</span><strong>{formatAccountBalance(main.month.income, main.currency)}</strong></p>
         </div>
+        {before !== null ? (
+          <p className="spending-other">
+            {month === thisMonth
+              ? t("overview.spentByNow", { day: Number(today.slice(8, 10)), total: formatAccountBalance(before, main.currency) })
+              : t("overview.spentMonthBefore", { total: formatAccountBalance(before, main.currency) })}
+          </p>
+        ) : null}
         {others.map((summary) => (
           <p className="spending-other" key={summary.currency}>
             {t("overview.otherCurrency", { currency: summary.currency, month: formatAccountBalance(summary.month.spent, summary.currency) })}
@@ -84,9 +95,9 @@ export function SpendingOverview({ records, today, currency, onOpenLedger, repea
             ))}
           </ul>
           {rest.length > 0 ? (
-            <p className="spending-rest">
+            <button className="quiet-action spending-rest" type="button" onClick={() => setShowsAll(true)}>
               {t("overview.restCategories", { count: rest.length, total: formatAccountBalance(rest.reduce((sum, { amount }) => sum + amount, 0), main.currency) })}
-            </p>
+            </button>
           ) : null}
         </section>
       ) : null}
