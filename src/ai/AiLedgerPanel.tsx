@@ -214,6 +214,11 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
       setNotice({ tone: "info", text: readBudget() ? "" : t("command.noBudget"), withBudget: true });
       return;
     }
+    if (command.kind === "save") {
+      if (ready.length > 0) saving.start(ready.map(({ id }) => id));
+      else setNotice({ tone: "error", text: t(suggestions.length > 0 ? "command.notReady" : "command.nothingToSave") });
+      return;
+    }
     if (command.kind === "ask") {
       const { period, topic } = command;
       const found = askedRecords(records, command, localToday());

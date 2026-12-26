@@ -129,6 +129,20 @@ describe("AiLedgerPanel", () => {
       expect(onRemoveRecord).toHaveBeenCalledWith("record-1");
     });
 
+    test("saves what is waiting when told to", async () => {
+      vi.mocked(requestAiJson).mockResolvedValue({ ok: false, message: "" } as never);
+      const user = userEvent.setup();
+      const onSaveRecord = vi.fn(() => null);
+      renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} defaultAccount="Daily wallet" onSaveRecord={onSaveRecord} onSaveDraft={vi.fn()} />);
+
+      await say(user, "午餐80");
+      await screen.findByRole("button", { name: "存入" });
+      expect(onSaveRecord).not.toHaveBeenCalled();
+      await say(user, "存入");
+      expect(onSaveRecord).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("button", { name: "存入" })).toBeNull();
+    });
+
     test("answers what was spent and makes no entry of it", async () => {
       const user = userEvent.setup();
       renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} records={[coffee]} defaultAccount="Daily wallet" onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} />);

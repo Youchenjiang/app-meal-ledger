@@ -45,6 +45,11 @@ describe("a sentence about the ledger", () => {
     expect(read("這個月還剩多少")).toEqual({ kind: "budget" });
   });
 
+  test("saves what is waiting", () => {
+    for (const sentence of ["存入", "全部存入", "好", "好了", "沒問題", "OK"]) expect(read(sentence)).toEqual({ kind: "save" });
+    for (const sentence of ["好吃的麵80", "存入郵局3000", "對面早餐店60"]) expect(read(sentence)).toBeNull();
+  });
+
   test("leaves what is an entry alone", () => {
     for (const sentence of ["午餐牛肉麵180", "咖啡80", "昨天晚餐200今天早餐60", "取消訂房手續費500", "停車30咖啡80", "一百多", "這個多少錢", "午餐", "改衣服300", "改褲子250", "換成美金3000"]) {
       expect(read(sentence)).toBeNull();

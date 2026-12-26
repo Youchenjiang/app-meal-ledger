@@ -202,6 +202,7 @@ the device, before the model is asked, and none of them becomes an entry.
 - 「這個月花了多少」, 「上禮拜咖啡花了多少」 and 「這個月還剩多少」 are answered from
   the records on the device: spending or income of a day, week, month or year,
   of everything, a category or a word.
+- 「存入」 or 「好」 saves what is waiting on the page, as its button does.
 - What is not understood is read as an entry, as before.
 
 ## Offline And Degraded Environments
