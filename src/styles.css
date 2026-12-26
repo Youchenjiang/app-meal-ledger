@@ -5272,6 +5272,22 @@ button.action-card.unavailable {
   font-size: 14px;
 }
 
+.entry-card-refund {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 16px 12px;
+  min-height: 28px;
+  font-size: 14px;
+}
+
+.entry-card-refund input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0;
+}
+
 .entry-card .ai-issues {
   margin: 0 16px 12px;
   padding-left: 18px;

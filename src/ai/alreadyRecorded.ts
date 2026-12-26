@@ -25,7 +25,7 @@ function sameWords(draft: TransactionDraft, entry: { counterparty: string; count
  * also name the same shop or item: two different things can cost the same.
  */
 export function alreadyRecorded<T extends RecordedEntry>({ draft, input }: AiDraftSuggestion, records: readonly T[]): T | null {
-  if (!draft || (draft.kind !== "expense" && draft.kind !== "income")) return null;
+  if (!draft || !["expense", "income", "refund"].includes(draft.kind)) return null;
   const fromMessage = input.fromMessage === true;
   const matches = records.filter((record) => record.recordState !== "voided"
     && record.kind === draft.kind

@@ -18,6 +18,8 @@ function text(value: unknown): string {
 
 export function kindOf(suggestion: AiDraftSuggestion): Kind | null {
   const kind = suggestion.draft?.kind ?? (text(suggestion.input.kind) || "expense");
+  // An entry tied to an expense is written as a refund; the user still says 收入.
+  if (suggestion.draft?.kind === "refund") return "income";
   return KINDS.find((candidate) => candidate === kind) ?? null;
 }
 
@@ -79,6 +81,8 @@ export type EntryCardProps = Readonly<{
   categories: readonly string[];
   /** Said when the entry seems to be in the ledger already. */
   warning?: string;
+  /** The expense this money seems to be back for, and whether it counts as that. */
+  paidBack?: Readonly<{ label: string; on: boolean; onChange: (on: boolean) => void }>;
   onToggle: () => void;
   onEdit: (patch: Partial<AiSuggestionInput>) => void;
   onRemove: () => void;
@@ -90,7 +94,7 @@ export type EntryCardProps = Readonly<{
  * become; open, every field is a real control, so fixing a wrong guess is one
  * tap on the value and never a trip to another page.
  */
-export function EntryCard({ suggestion, today, open, accounts, categories, warning, onToggle, onEdit, onRemove, onApplyToForm }: EntryCardProps) {
+export function EntryCard({ suggestion, today, open, accounts, categories, warning, paidBack, onToggle, onEdit, onRemove, onApplyToForm }: EntryCardProps) {
   const { t } = useI18n();
   const editorId = useId();
   const { input } = suggestion;
@@ -152,6 +156,12 @@ export function EntryCard({ suggestion, today, open, accounts, categories, warni
         </button>
       </div>
       {warning ? <p className="entry-card-warning">{warning}</p> : null}
+      {paidBack ? (
+        <label className="entry-card-refund">
+          <input type="checkbox" checked={paidBack.on} onChange={(event) => paidBack.onChange(event.target.checked)} />
+          <span>{paidBack.label}</span>
+        </label>
+      ) : null}
       {suggestion.issues.length > 0 ? (
         <ul className="ai-issues">
           {suggestion.issues.map((issue) => <li key={issue}>{issue}</li>)}

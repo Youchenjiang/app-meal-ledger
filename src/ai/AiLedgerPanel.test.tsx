@@ -1,5 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { LocalLedgerRecord } from "../manualLedger/records";
 import { useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { localToday } from "../appShell/dates";
@@ -51,7 +52,7 @@ describe("AiLedgerPanel", () => {
   });
 
   describe("an entry that is in the ledger already", () => {
-    const record = { id: "r", kind: "expense", recordState: "active", localDate: "2026-12-25", amount: "350", currency: "TWD", counterparty: "全聯", counterpartyMissing: false, itemName: "衛生紙", itemNameMissing: false } as const;
+    const record = { id: "r", kind: "expense", recordState: "active", localDate: "2026-12-25", amount: "350", currency: "TWD", counterparty: "全聯", counterpartyMissing: false, itemName: "衛生紙", itemNameMissing: false } as unknown as LocalLedgerRecord;
     const enter = async (text: string) => {
       const user = userEvent.setup();
       renderPanel(<AiLedgerPanel accounts={accounts} categories={["午餐", "日用", "其他"]} defaultAccount="Daily wallet" records={[record]} onSaveRecord={vi.fn(() => null)} onSaveDraft={vi.fn()} />);

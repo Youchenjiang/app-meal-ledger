@@ -18,6 +18,9 @@ export type AiSuggestionInput = {
   note?: unknown;
   // Whether it comes back every month: a RecurrenceChoice, or absent when nobody said so.
   repeats?: unknown;
+  // The id of the expense this money came back for. Empty when the user said it
+  // is not, absent when nobody looked.
+  refunds?: unknown;
   // True when it was read from a bank text, which can repeat what was written down by hand.
   fromMessage?: unknown;
   // Field names the user explicitly mentioned; fields not listed here were
@@ -157,6 +160,12 @@ function buildForm(input: AiSuggestionInput, account: { name: string; currency: 
       form.transferMode = "same-currency";
       form.amount = transferAmount;
     }
+  }
+
+  // Money back lowers what was spent; it is not income.
+  const refunds = kind === "income" ? asText(input.refunds) : "";
+  if (refunds) {
+    Object.assign(form, { kind: "refund", refundReason: itemName || t("kind.refund"), refundSubtype: "payback", refundLinkedRecordId: refunds, refundLinkedRecordIds: [refunds] } satisfies Partial<DraftForm>);
   }
 
   return form;

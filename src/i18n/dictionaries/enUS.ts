@@ -908,6 +908,7 @@ export const enUS: Record<string, string> = {
   "ai.savedToQueue": "Saved as a draft. You can finish it in the ledger.",
   "ai.inputPlaceholder": "Or type, or paste a bank text",
   "ai.alreadyRecorded": "The ledger already has “{name}” for the same amount ({day}). Press × if it is the same one.",
+  "ai.paidBackFor": "Money back for {name} ({day}, {amount}). It lowers your spending and is not income.",
   "ai.pastedTwice": "There is one just like it above. Press × to drop this one if you pasted it twice.",
   "ai.messageRead": "Read from your text message. Check it before you save. The message was read on this device and sent nowhere.",
   "ai.messageForeign": "This one was {price}. Enter what you were really charged. The message was read on this device and sent nowhere.",

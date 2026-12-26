@@ -5,8 +5,10 @@ import { useI18n } from "../i18n/react";
 import { friendlyDate, localToday } from "../appShell/dates";
 import type { TransactionDraft } from "../appShell/drafts";
 import { accountsToOffer, type LocalAccount } from "../manualLedger/accounts";
+import { recordTitle } from "../manualLedger/recordDisplay";
+import type { LocalLedgerRecord } from "../manualLedger/records";
 import { formatAmountString, minorUnitsToMajorNumber, parseMinorUnits } from "../manualLedger/money";
-import { alreadyRecorded, pastedTwice, type RecordedEntry } from "./alreadyRecorded";
+import { alreadyRecorded, pastedTwice } from "./alreadyRecorded";
 import { withCaptureDefaults, type UsualEntry } from "./captureDefaults";
 import { CategoryTile } from "../taxonomy/CategoryTile";
 import { isAiConfigured } from "./config";
@@ -15,7 +17,8 @@ import { isOneTimeCode, readBankText } from "./bankText";
 import { requestAiJson } from "./client";
 import { EntryCard, hasInferredField, kindOf } from "./EntryCard";
 import { DEFAULT_AI_ENTITY_POLICY, type AiEntityPolicy } from "./entityPolicy";
-import { parseLedgerSentence, withSpokenRepeats, type LocalParseHistoryEntry } from "./localParse";
+import { FALLBACK_INCOME_CATEGORY, parseLedgerSentence, withSpokenRepeats, type LocalParseHistoryEntry } from "./localParse";
+import { expensePaidBack } from "./paidBack";
 import { ModeBPanel } from "./ModeBPanel";
 import { buildLedgerSystemPrompt, buildUserPrompt } from "./prompt";
 import { parseDraftSuggestion, parseDraftSuggestions, type AiDraftSuggestion, type AiSuggestionInput, type NewEntityCarrier } from "./parse";
@@ -39,7 +42,7 @@ export type AiLedgerPanelProps = Readonly<{
   // Past entries, newest first, so a repeated item keeps its category.
   history?: readonly LocalParseHistoryEntry[];
   // The ledger, so an entry that seems to be in it already is pointed out.
-  records?: readonly RecordedEntry[];
+  records?: readonly LocalLedgerRecord[];
   // What the user keeps buying, offered as one-tap entries.
   usual?: readonly UsualEntry[];
   // Creates the not-yet-existing accounts/categories a suggestion carries
@@ -114,10 +117,19 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
   const suggestionFrom = (input: AiSuggestionInput, id?: string) =>
     parseDraftSuggestion(input, accounts, categories, localToday(), entityPolicy, id);
 
+  /** Money back for an expense in the ledger is tied to it, so that it is not counted as income. */
+  const tied = (suggestion: AiDraftSuggestion): AiDraftSuggestion => {
+    const { input } = suggestion;
+    if (input.refunds !== undefined && (!input.refunds || records.some(({ id }) => id === input.refunds))) return suggestion;
+    const found = expensePaidBack(suggestion, records);
+    if (!found?.sure) return input.refunds === undefined ? suggestion : suggestionFrom({ ...input, refunds: "" }, suggestion.id);
+    return suggestionFrom({ ...input, refunds: found.expense.id, category: found.expense.category }, suggestion.id);
+  };
+
   const [pending] = useState(readPendingCapture);
   const [inputText, setInputText] = useState(pending.text);
   const [image, setImage] = useState<SelectedImage | null>(null);
-  const [suggestions, setSuggestions] = useState<AiDraftSuggestion[]>(() => pending.entries.map((input) => suggestionFrom(input)));
+  const [suggestions, setSuggestions] = useState<AiDraftSuggestion[]>(() => pending.entries.map((input) => tied(suggestionFrom(input))));
   const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
@@ -127,7 +139,7 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
   const receive = (parsed: AiDraftSuggestion[]) => {
     // New sentences add to what is still waiting, so "還有咖啡 80" said after a
     // first sentence does not throw the first one away.
-    setSuggestions((current) => [...current, ...parsed]);
+    setSuggestions((current) => [...current, ...parsed.map(tied)]);
     setOpenId(null);
     setInputText("");
     setImage(null);
@@ -148,7 +160,7 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
     onError: (message) => setNotice({ tone: "error", text: message }),
   });
 
-  const edit = (id: string, patch: Partial<AiSuggestionInput>) => {
+  const change = (id: string, patch: Partial<AiSuggestionInput>) => {
     setSuggestions((current) => current.map((suggestion) => {
       if (suggestion.id !== id) return suggestion;
       const { input } = suggestion;
@@ -157,6 +169,9 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
       if (Array.isArray(input.explicit)) next.explicit = [...input.explicit, ...Object.keys(patch)];
       return suggestionFrom(next, id);
     }));
+  };
+  const edit = (id: string, patch: Partial<AiSuggestionInput>) => {
+    change(id, patch);
     // A rejected card is open by itself; keep it open once it becomes valid, so
     // the controls do not vanish under the user's finger.
     setOpenId(id);
@@ -173,6 +188,19 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
       return t("ai.alreadyRecorded", { name, day: friendlyDate(record.localDate, localToday()) });
     }
     return pastedTwice(suggestion, suggestions) ? t("ai.pastedTwice") : undefined;
+  };
+
+  const paidBackFor = (suggestion: AiDraftSuggestion) => {
+    const { input } = suggestion;
+    const expense = records.find(({ id }) => id === input.refunds) ?? expensePaidBack(suggestion, records)?.expense;
+    if (!expense || input.kind !== "income") return undefined;
+    return {
+      label: t("ai.paidBackFor", { name: recordTitle(expense), day: friendlyDate(expense.localDate, localToday()), amount: formatAmountString(expense.amount, expense.currency) }),
+      on: input.refunds === expense.id,
+      onChange: (on: boolean) => change(suggestion.id, on
+        ? { refunds: expense.id, category: expense.category }
+        : { refunds: "", category: categories.includes(FALLBACK_INCOME_CATEGORY) ? FALLBACK_INCOME_CATEGORY : "" }),
+    };
   };
 
   const saveAsDrafts = () => {
@@ -203,6 +231,7 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
               suggestion={suggestion}
               today={localToday()}
               warning={warningFor(suggestion)}
+              paidBack={paidBackFor(suggestion)}
               open={openId === suggestion.id}
               accounts={accounts}
               categories={categories}

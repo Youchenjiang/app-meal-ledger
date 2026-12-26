@@ -2084,6 +2084,29 @@ describe("ledger days and filters", () => {
     expect(storedRecords()).toHaveLength(1);
   });
 
+  test("money a friend pays back lowers what that lunch cost, and can be kept as income instead", async () => {
+    vi.mocked(requestAiJson).mockResolvedValue({ ok: false, message: "offline" });
+    const user = userEvent.setup();
+    const today = testLocalDate();
+    window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-wallet", name: "錢包", currency: "TWD" }]));
+    await seedLedger(user, [seedRecord({ id: "lunch", amount: "360", counterparty: "阿明", itemName: "牛肉麵", note: "他之後要還我 180", localDate: today }), seedRecord({ id: "other", amount: "500", counterparty: "阿明", itemName: "火鍋", localDate: today })]);
+    const say = async () => {
+      await user.click(screen.getByRole("button", { name: "新增" }));
+      await user.type(screen.getByLabelText("記帳內容"), "阿明還我180");
+      await user.click(screen.getByRole("button", { name: "整理成記錄" }));
+      return screen.findByRole("checkbox", { name: /當成「牛肉麵」/u });
+    };
+    const last = () => (JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<Record<string, unknown>>).slice(2);
+
+    expect(await say()).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "存入" }));
+    expect(last()).toEqual([expect.objectContaining({ kind: "refund", amount: "180", refundLinkedRecordIds: ["lunch"], refundSubtype: "payback" })]);
+    await user.click(screen.getByRole("button", { name: "復原" }));
+    await user.click(screen.getByRole("checkbox", { name: /當成「牛肉麵」/u }));
+    await user.click(screen.getByRole("button", { name: "存入" }));
+    expect(last()[last().length - 1]).toMatchObject({ kind: "income", amount: "180" });
+  });
+
   test("offers the starting money for an account that never had any", async () => {
     const user = userEvent.setup();
     window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-wallet", name: "錢包", currency: "TWD" }]));
