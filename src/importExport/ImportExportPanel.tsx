@@ -11,7 +11,7 @@ import { kindLabel, recordTitle } from "../manualLedger/recordDisplay";
 import type { LocalLedgerRecord } from "../manualLedger/records";
 import { StatementImport, type StatementImportProps } from "../statements/StatementImport";
 import { backedUp, download, saveCopy } from "./backupFile";
-import { validateCsvBytes } from "./csv";
+import { readSheetFile } from "./sheetFile";
 import { toImportedTransactionDraft } from "./recordDraft";
 import { readImportFile, reviewImport, type ImportChoices, type ImportFile, type ImportItem } from "./review";
 import type { NormalizedImportRow } from "./rowValidation";
@@ -131,14 +131,14 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
     const input = event.target;
     const chosen = input.files?.[0];
     if (!chosen) return;
-    const csv = validateCsvBytes(new Uint8Array(await chosen.arrayBuffer()));
+    const csv = await readSheetFile(new Uint8Array(await chosen.arrayBuffer()));
     // Fixing the file and choosing it again must count as a new choice.
     input.value = "";
     setDecisions(new Map());
     setChoices({});
     setLastImport([]);
     setError(csv.ok ? "" : t("import.rejected", { errors: csv.errors.slice(0, 3).join(" ") }));
-    setFile(csv.ok ? readImportFile(chosen.name, newImportId(), csv, records) : null);
+    setFile(csv.ok ? readImportFile(csv.sheets.length > 0 ? `${chosen.name}（${csv.sheets.join("、")}）` : chosen.name, newImportId(), csv, records) : null);
   };
 
   const decide = (items: ImportItem[], decision: Decision) => {
@@ -187,7 +187,7 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
       <h3 id="csv-import-heading">{t("import.importCsvHeading")}</h3>
       <p className="panel-copy">{t("import.hint")}</p>
       <div className="file-picker">
-        <input id="csv-import-file" className="file-picker-input" aria-label={t("import.csvFileAria")} accept=".csv,.tsv,.txt,text/csv,text/plain" type="file" onChange={(event) => { choose(event).catch(() => setError(t("import.unreadable"))); }} />
+        <input id="csv-import-file" className="file-picker-input" aria-label={t("import.csvFileAria")} accept=".csv,.xlsx,.tsv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" type="file" onChange={(event) => { choose(event).catch(() => setError(t("import.unreadable"))); }} />
         <label className="secondary-action file-picker-button" htmlFor="csv-import-file">{t("import.chooseCsv")}</label>
         {file ? <span className="file-picker-name" aria-live="polite">{t("import.fileRead", { file: file.name, count: file.rows.length })}</span> : null}
       </div>

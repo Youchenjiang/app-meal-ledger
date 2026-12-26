@@ -16,11 +16,11 @@ export type CsvValidationResult = {
   skippedRows: number;
 };
 
-function blankResult(errors: string[]): CsvValidationResult {
+export function blankResult(errors: string[]): CsvValidationResult {
   return { ok: false, headers: [], rows: [], rowCount: 0, errors, skippedRows: 0 };
 }
 
-function isBlankRow(row: string[]): boolean {
+export function isBlankRow(row: string[]): boolean {
   return row.every((cell) => cell.trim() === "");
 }
 
@@ -122,7 +122,7 @@ function decodeCsv(bytes: Uint8Array): string | null {
 const TITLE_LINES = 10;
 
 /** The row with the names of the columns; some apps write a title or a date range above it. */
-function headerRowOf(rows: string[][]): number {
+export function headerRowOf(rows: string[][]): number {
   if (countKnownHeaders(rows[0]) >= 2) return 0;
   const found = rows.slice(0, TITLE_LINES).findIndex((row) => countKnownHeaders(row) >= 3);
   return Math.max(0, found);
@@ -145,6 +145,11 @@ export function validateCsvBytes(bytes: Uint8Array): CsvValidationResult {
   }
 
   const { rows, errors } = parseCsv(decoded.replace(/^\ufeff/u, ""));
+  return checkSheet(rows, errors);
+}
+
+/** Finds the names of the columns in the rows of a file, and says what is wrong with it. */
+export function checkSheet(rows: string[][], errors: string[]): CsvValidationResult {
   if (rows.length === 0) {
     return blankResult([t("import.needHeader"), ...errors]);
   }
