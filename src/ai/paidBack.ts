@@ -13,7 +13,7 @@ const DAY_MS = 86_400_000;
  * is only offered the link.
  */
 export function expensePaidBack({ draft, input }: AiDraftSuggestion, records: readonly LocalLedgerRecord[]): { expense: LocalLedgerRecord; sure: boolean } | null {
-  if (!draft || input.kind !== "income" || draft.counterpartyMissing || !BACK.test(String(input.itemName ?? ""))) return null;
+  if (!draft || input.kind !== "income" || draft.counterpartyMissing || typeof input.itemName !== "string" || !BACK.test(input.itemName)) return null;
   const who = draft.counterparty.toLocaleLowerCase();
   const amount = Number(draft.amount);
   const day = Date.parse(`${draft.date}T00:00:00Z`);
@@ -23,7 +23,7 @@ export function expensePaidBack({ draft, input }: AiDraftSuggestion, records: re
     const named = record.counterparty.toLocaleLowerCase() === who || (record.note ?? "").toLocaleLowerCase().includes(who);
     return named && age >= 0 && age <= LOOK_BACK_DAYS && leftToRefund(record, records) >= amount;
   }).sort((a, b) => ledgerDateKey(b).localeCompare(ledgerDateKey(a)));
-  const expected = possible.find(({ note }) => /還/u.test(note ?? "") && new RegExp(String.raw`(?<!\d)${draft.amount.replace(".", String.raw`\.`)}(?!\d)`, "u").test(note ?? ""))
+  const expected = possible.find(({ note }) => note?.includes("還") && note.match(/\d+(?:\.\d+)?/gu)?.some((said) => Number(said) === amount))
     ?? possible.find((record) => leftToRefund(record, records) === amount);
   const expense = expected ?? possible[0];
   return expense ? { expense, sure: Boolean(expected) || possible.length === 1 } : null;
