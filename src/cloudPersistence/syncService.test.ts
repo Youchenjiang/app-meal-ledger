@@ -336,6 +336,23 @@ describe("cloud sync service", () => {
     expect(rpcArgs[1].p_transfer_details).toMatchObject({ destination_account_id: "remote-accounts-1" });
   });
 
+  test("sends a payback after the expenses it covers, with a share for each", async () => {
+    const payback: LocalLedgerRecord = { ...baseRecord, id: "payback-1", kind: "refund", refundSubtype: "payback", amount: "150", refundLinkedRecordId: "record-1", refundLinkedRecordIds: ["record-1", "record-2"] };
+    const records = [payback, baseRecord, { ...baseRecord, id: "record-2", amount: "50" }];
+    const rpcArgs: Record<string, unknown>[] = [];
+    const client = persistenceClient();
+    client.rpc = (_name: string, args: Record<string, unknown>) => {
+      rpcArgs.push(args);
+      return Promise.resolve({ data: { replayed: false }, error: null });
+    };
+    const queue = records.reduce<CloudSyncQueueItem[]>((current, record) => enqueueRecordSync(current, record, syncNow), []);
+    const result = await syncLocalChanges(input({ client, records, queue }));
+
+    expect(result.records.every((record) => record.status === "synced")).toBe(true);
+    expect(rpcArgs.map((args) => (args.p_ledger_record as CloudRow).kind)).toEqual(["expense", "expense", "refund"]);
+    expect((rpcArgs[2].p_refund_links as CloudRow[]).map((link) => link.amount_minor)).toEqual(["100", "50"]);
+  });
+
   test("resyncs an edited record with a version-scoped idempotency key", async () => {
     const first = await syncLocalChanges(input());
     const editedRecord: LocalLedgerRecord = {

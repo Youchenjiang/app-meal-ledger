@@ -1,7 +1,7 @@
 import { t } from "../i18n";
 import { parseMinorUnits } from "../manualLedger/money";
 import type { LocalAccount } from "../manualLedger/accounts";
-import type { LocalAuditEvent, LocalLedgerRecord } from "../manualLedger/records";
+import { refundedIds, type LocalAuditEvent, type LocalLedgerRecord } from "../manualLedger/records";
 import type { TransactionDraft } from "../appShell/drafts";
 import type { MealEntry } from "../captureMedia/meals";
 import type { TemporaryScan } from "../captureMedia/media";
@@ -348,10 +348,9 @@ function mapRefundLinks(
   const allocations = references.refundAllocations?.[record.id];
   if (allocations && allocations.length > 0) return mapRefundAllocations(record, userId, references, recordId, allocations);
 
-  const linkedIds = record.refundLinkedRecordIds ?? [];
-  if (linkedIds.length === 0 && record.refundLinkedRecordId) {
-    linkedIds.push(record.refundLinkedRecordId);
-  }
+  const linkedIds = refundedIds(record);
+  // Money back from a shop is recorded without naming the purchase.
+  if (linkedIds.length === 0 && record.refundSubtype === "refund") return { ok: true, value: [] };
   if (linkedIds.length !== 1) {
     return { ok: false, issues: [issue("missing-refund-allocation", "refundLinkedRecordIds", t("cloud.mappingRefundAllocation"))] };
   }

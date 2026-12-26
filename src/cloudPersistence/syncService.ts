@@ -3,6 +3,7 @@ import type { ReferenceBootstrapClient } from "./bootstrap";
 import { bootstrapReferences } from "./bootstrap";
 import type { CloudPersistenceClient, CloudReferenceMap } from "./contracts";
 import { mapDraft, mapLedgerRecord, mapMealEntry, mapMediaAsset, mapTemporaryScan, mapTemporaryScanMediaLink, stableCloudUuid } from "./mappers";
+import { refundAllocations } from "./refundAllocations";
 import { persistDraft, persistMealBundle, persistMediaAsset, persistProfile, persistRecordBundle, persistSourcePayload, type CloudPersistenceResult } from "./repository";
 import {
   enqueueDraftSync,
@@ -53,14 +54,19 @@ export type SyncLocalChangesResult = {
   queue: CloudSyncQueueItem[];
 };
 
+// The cloud checks what a record points at when it arrives: a transfer needs
+// its fee there first, and a refund the expense it gives back.
+function syncRank(record: LocalLedgerRecord | undefined): number {
+  if (record?.linkedRecordId) return 0;
+  return record?.kind === "refund" ? 2 : 1;
+}
+
 function orderPendingSyncItems(items: CloudSyncQueueItem[], records: LocalLedgerRecord[]): CloudSyncQueueItem[] {
   const recordById = new Map(records.map((record) => [record.id, record]));
   return [...items].sort((left, right) => {
     const leftRecord = left.target === "record" ? recordById.get(left.targetId) : undefined;
     const rightRecord = right.target === "record" ? recordById.get(right.targetId) : undefined;
-    const leftIsFee = Boolean(leftRecord?.linkedRecordId);
-    const rightIsFee = Boolean(rightRecord?.linkedRecordId);
-    return Number(rightIsFee) - Number(leftIsFee);
+    return syncRank(leftRecord) - syncRank(rightRecord);
   });
 }
 
@@ -257,7 +263,7 @@ async function syncRecordItem(item: CloudSyncQueueItem, context: SyncContext, st
   const feeRecord = record.kind === "transfer"
     ? input.records.find((candidate) => candidate.kind === "expense" && candidate.linkedRecordId === record.id)
     : undefined;
-  const mapped = mapLedgerRecord(record, input.userId, references, "Asia/Taipei", input.auditEvents, feeRecord?.id);
+  const mapped = mapLedgerRecord(record, input.userId, { ...references, refundAllocations: refundAllocations(record, input.records) }, "Asia/Taipei", input.auditEvents, feeRecord?.id);
   if (!mapped.ok) return applyItemFailure(state, item, mapped.issues.map((entry) => entry.message).join(" "), input.now);
   const result = await persistRecordBundle(input.client, {
     userId: input.userId,
@@ -351,11 +357,7 @@ export function enqueueLocalChanges({
   for (const item of media) {
     next = enqueueMediaSync(next, item, now);
   }
-  const orderedRecords = [...records].sort((left, right) => {
-    const leftIsFee = Boolean(left.linkedRecordId);
-    const rightIsFee = Boolean(right.linkedRecordId);
-    return Number(rightIsFee) - Number(leftIsFee);
-  });
+  const orderedRecords = [...records].sort((left, right) => syncRank(left) - syncRank(right));
   for (const record of orderedRecords) next = enqueueRecordSync(next, record, now);
   for (const draft of drafts) next = enqueueDraftSync(next, draft, now);
   for (const scan of scans) next = enqueueScanSync(next, scan, now);

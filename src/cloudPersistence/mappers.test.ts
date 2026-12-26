@@ -237,6 +237,12 @@ describe("cloud row mappers", () => {
     }
   });
 
+  test("backs up a shop refund that names no expense, but not such a payback", () => {
+    const shop = mapLedgerRecord(record({ kind: "refund", refundSubtype: "refund" }), "user-1", references);
+    expect(shop).toMatchObject({ ok: true, value: { refundLinks: [] } });
+    expect(mapLedgerRecord(record({ kind: "refund", refundSubtype: "payback" }), "user-1", references)).toMatchObject({ ok: false });
+  });
+
   test("rejects ambiguous multiple payback links without allocations", () => {
     const result = mapLedgerRecord(record({
       kind: "refund",
