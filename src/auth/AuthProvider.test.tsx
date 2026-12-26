@@ -299,7 +299,7 @@ describe("auth provider", () => {
     expect(screen.getByLabelText("auth-message")).toHaveTextContent("expired recovery token");
   });
 
-  test("uses the configured public redirect URL for auth emails instead of the current origin", async () => {
+  test("returns a sign-in to the address it started from, where the entries are", async () => {
     const user = userEvent.setup();
     const authMock = createAuthMock();
     await renderAuthHarness(authMock, "https://app.example.com/");
@@ -307,7 +307,18 @@ describe("auth provider", () => {
     await waitFor(() => expect(screen.getByLabelText("auth-state")).toHaveTextContent("signed-out"));
     await user.click(screen.getByRole("button", { name: "Google sign in" }));
 
-    expect(authMock.signInWithOAuth).toHaveBeenCalledWith({ provider: "google", options: { redirectTo: "https://app.example.com/account" } });
+    expect(authMock.signInWithOAuth).toHaveBeenCalledWith({ provider: "google", options: { redirectTo: `${window.location.origin}/account` } });
+  });
+
+  test("counts only the public address, its previews, and this computer as the app's own", async () => {
+    const { isOwnOrigin } = await import("./AuthProvider");
+    const own = "https://mealledger.example.workers.dev";
+    for (const origin of [own, "https://feature-x-mealledger.example.workers.dev", "http://127.0.0.1:5200"]) {
+      expect(isOwnOrigin(origin, own)).toBe(true);
+    }
+    for (const origin of ["https://other.example.workers.dev", "https://mealledger.example.workers.dev.evil.test", "http://feature-x-mealledger.example.workers.dev", "https://evilmealledger.example.workers.dev"]) {
+      expect(isOwnOrigin(origin, own)).toBe(false);
+    }
   });
 
   test("links the reset email to the configured public URL when set", async () => {

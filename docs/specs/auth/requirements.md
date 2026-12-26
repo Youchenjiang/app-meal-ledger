@@ -105,6 +105,9 @@ THE SYSTEM SHALL restore the session through the same callback parser so the
 flow finishes on this device (embedded webviews where the email opens in the
 OS browser).
 
+WHEN a provider sign-in starts at an address of this app
+THE SYSTEM SHALL return to that same address, where the entries are, and use the public address for any other.
+
 WHEN the server for signing in does not answer
 THE SYSTEM SHALL stay in the app instead of leaving for a page that cannot open, and say that signing in and backup are unavailable and that the entries on the device are safe.
 

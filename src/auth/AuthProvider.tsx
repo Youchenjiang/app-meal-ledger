@@ -63,11 +63,23 @@ function stripTrailingSlashes(value: string): string {
   return value.slice(0, end);
 }
 
+/**
+ * Whether an address is this app's: the public one, a preview of it, which
+ * Cloudflare serves at `<branch>-<public host>`, or this computer.
+ */
+export function isOwnOrigin(origin: string, publicUrl: string): boolean {
+  const here = new URL(origin);
+  const own = new URL(publicUrl);
+  if (here.origin === own.origin || here.hostname === "127.0.0.1" || here.hostname === "localhost") return true;
+  return here.protocol === "https:" && here.host.endsWith(`-${own.host}`);
+}
+
 function authRedirect(): string {
-  // OAuth popups must return to the document that opened them, so their
-  // callback targets the current instance unless a public URL is configured.
-  const base = stripTrailingSlashes(authRedirectBaseUrl || window.location.origin);
-  return `${base}/account`;
+  // A sign-in returns to the address it started from: entries are kept per
+  // address, so landing on another one would look like an empty ledger. Any
+  // address that is not this app's own goes to the public URL instead.
+  const base = stripTrailingSlashes(authRedirectBaseUrl);
+  return `${!base || isOwnOrigin(window.location.origin, base) ? window.location.origin : base}/account`;
 }
 
 function passwordResetRedirect(): string | undefined {

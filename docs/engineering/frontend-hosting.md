@@ -69,6 +69,11 @@ Dashboard setup (one-time, needs your Cloudflare account):
    account (Workers Scripts/KV/R2/D1 edit, Workers Routes, etc.); it is stored
    by Cloudflare and never needs to leave the dashboard.
 
+A sign-in returns to the address it started from when that is the public URL, a
+preview of this Worker, or this computer, because entries are kept per address.
+Supabase has to allow that address too: one it does not know ends at the Site
+URL, which is production, and the ledger there looks empty.
+
 ## Post-deploy wiring (Supabase dashboard)
 
 ### Auth URL Configuration
@@ -104,6 +109,7 @@ recovery callbacks may land. The app's auth callback route is `/account` (see
 | URL | Purpose |
 |---|---|
 | `https://mealledger.g1014308.workers.dev/account` | production sign-in / reset callback |
+| `https://*-mealledger.g1014308.workers.dev/account` | sign-in from a branch preview (`*` stops at a dot, so it covers previews of this Worker only) |
 | `http://127.0.0.1:5200/account` | local review (`npm run dev:5200`) |
 | `http://127.0.0.1:4173/account`, `http://127.0.0.1:4174/account` | other local dev / e2e ports |
 
