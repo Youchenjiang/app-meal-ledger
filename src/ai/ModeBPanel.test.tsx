@@ -12,6 +12,7 @@ vi.mock("./config", () => ({ isAiConfigured: vi.fn(() => true) }));
 vi.mock("./client", () => ({ requestAiJson: vi.fn() }));
 
 import { isAiConfigured } from "./config";
+import { noteAiResult } from "./availability";
 import { requestAiJson } from "./client";
 
 function renderPanel(ui: ReactElement) {
@@ -46,6 +47,7 @@ class FakeRecognition implements SpeechRecognitionLike {
 
 beforeEach(() => {
   vi.mocked(requestAiJson).mockReset();
+  noteAiResult(true);
   vi.mocked(isAiConfigured).mockReturnValue(true);
   nextTranscript = "";
 });
@@ -117,6 +119,32 @@ describe("ModeBPanel", () => {
     expect(draft.category).toBe("午餐");
   });
 
+  test("takes back a saved record and returns to its fields", async () => {
+    const onSaveRecord = vi.fn((_draft: { id: string }) => null);
+    const onUndoSave = vi.fn();
+    const user = userEvent.setup();
+    renderPanel(<ModeBPanel accounts={accounts} categories={categories} defaultAccount="Daily wallet" onSaveRecord={onSaveRecord} onUndoSave={onUndoSave} />);
+    const next = () => user.click(screen.getByRole("button", { name: /填入此欄/u }));
+
+    await next();
+    await next();
+    await next();
+    for (const value of ["午餐", "麵店", "牛肉麵", "480"]) {
+      await user.type(screen.getByRole("textbox"), value);
+      await next();
+    }
+    await user.click(screen.getByRole("button", { name: /存入明細/u }));
+    await user.click(screen.getByRole("button", { name: "復原" }));
+
+    expect(onUndoSave).toHaveBeenCalledWith([onSaveRecord.mock.calls[0][0].id]);
+    expect(screen.getByText("確認這筆記錄")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /存入明細/u }));
+    expect(onSaveRecord).toHaveBeenCalledTimes(2);
+
+    await user.click(screen.getByRole("button", { name: "再記一筆" }));
+    expect(screen.getByLabelText("日期")).toHaveValue(localToday());
+  });
+
   test("corrects a spoken field through the per-field AI prompt", async () => {
     vi.mocked(requestAiJson).mockResolvedValue({ ok: true, data: { value: "2026-07-25" } });
     nextTranscript = "七月二十五";
@@ -143,7 +171,7 @@ describe("ModeBPanel", () => {
 
     await waitFor(() => expect(screen.getByLabelText("日期")).toHaveValue("2026-07-25"));
     expect(requestAiJson).not.toHaveBeenCalled();
-    expect(screen.getByText(/尚未設定 AI 金鑰/u)).toBeInTheDocument();
+    expect(screen.getByText(/這裡沒有用 AI/u)).toBeInTheDocument();
   });
 
   test("resolves an offline spoken Chinese date into the date picker", async () => {

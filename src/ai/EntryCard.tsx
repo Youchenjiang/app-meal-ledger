@@ -4,6 +4,7 @@ import { useI18n } from "../i18n/react";
 import { friendlyDate } from "../appShell/dates";
 import { missingCounterpartyLabel, missingItemNameLabel } from "../appShell/drafts";
 import { formatAmountString } from "../manualLedger/money";
+import { CategoryTile } from "../taxonomy/CategoryTile";
 import { InferredSpan, NewEntityTag } from "./fieldBlocks";
 import type { AiDraftSuggestion, AiSuggestionInput } from "./parse";
 
@@ -120,6 +121,7 @@ export function EntryCard({ suggestion, today, open, accounts, categories, onTog
           aria-label={t("ai.editEntryAria", { name: title })}
           onClick={onToggle}
         >
+          <CategoryTile category={values.category} kind={kind ?? undefined} size={36} />
           <span className="entry-card-title">{title}</span>
           <span className={`entry-card-amount ${kind === "income" ? "income" : ""}`}>
             {values.amount ? `${kind === "income" ? "+" : ""}${formatAmountString(values.amount, currency)}` : t("ai.amountNeeded")}

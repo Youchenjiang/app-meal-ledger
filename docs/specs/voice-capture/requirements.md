@@ -50,6 +50,10 @@ seconds
 THE SYSTEM SHALL parse the sentence on the device (`src/ai/localParse.ts`) and,
 when AI is configured, say that the on-device rules were used.
 
+WHEN AI failed within the last 5 minutes
+THE SYSTEM SHALL read the next sentences on the device at once, without asking
+AI again or repeating the notice; a photo still goes to AI.
+
 WHEN a sentence names no account or no category
 THE SYSTEM SHALL fill the account last used (or the first account) and a
 guessed category, and mark both as inferred.
@@ -86,6 +90,10 @@ WHEN the user is in Mode B
 THE SYSTEM SHALL light up one field at a time in the fixed order
 `日期 → 類型 → 帳戶 → 類別 → 對象 → 品項 → 金額`, showing a per-field prompt
 (e.g. 請說金額) for the current field.
+
+WHEN a Mode B record was just saved
+THE SYSTEM SHALL offer 復原, which takes the record back and returns to the
+filled fields.
 
 WHEN the date, kind, or account step opens
 THE SYSTEM SHALL fill in today, 支出, and the account used last, for the user to

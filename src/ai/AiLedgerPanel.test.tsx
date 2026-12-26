@@ -12,6 +12,7 @@ function renderPanel(ui: ReactElement) {
   return render(<LanguageProvider>{ui}</LanguageProvider>);
 }
 
+import { noteAiResult } from "./availability";
 import { requestAiJson } from "./client";
 
 const accounts = [{ name: "Daily wallet", currency: "TWD" }];
@@ -20,6 +21,7 @@ const categories = ["午餐"];
 beforeEach(() => {
   window.localStorage.clear();
   vi.mocked(requestAiJson).mockReset();
+  noteAiResult(true);
 });
 
 describe("AiLedgerPanel", () => {
@@ -408,6 +410,20 @@ describe("AiLedgerPanel without a working AI", () => {
     expect(screen.getByRole("button", { name: "編輯 咖啡" })).toHaveTextContent("飲料");
     expect(screen.getByText(/內建的規則/u)).toBeInTheDocument();
     expect(screen.queryByText("現在連不上 AI")).not.toBeInTheDocument();
+  });
+
+  test("asks a missing AI once, then reads the next sentences at once", async () => {
+    vi.mocked(requestAiJson).mockResolvedValue({ ok: false, message: "offline" });
+    const user = userEvent.setup();
+    renderPanel(<AiLedgerPanel accounts={accounts} categories={["午餐", "飲料"]} defaultAccount="Daily wallet" onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("記帳內容"), "午餐牛肉麵 180{Enter}");
+    expect(await screen.findByText(/內建的規則/u)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("記帳內容"), "咖啡 80{Enter}");
+    expect(await screen.findByRole("button", { name: "編輯 咖啡" })).toBeInTheDocument();
+    expect(screen.queryByText(/內建的規則/u)).not.toBeInTheDocument();
+    expect(requestAiJson).toHaveBeenCalledTimes(1);
   });
 
   test("saves every entry in one tap, each against the state the last one left", async () => {

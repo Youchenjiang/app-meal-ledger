@@ -4,6 +4,7 @@ import { useI18n } from "../i18n/react";
 import type { TransactionDraft } from "../appShell/drafts";
 import type { LocalAccount } from "../manualLedger/accounts";
 import { isAiConfigured } from "./config";
+import { aiIsResting, noteAiResult } from "./availability";
 import { requestAiJson } from "./client";
 import { DEFAULT_AI_ENTITY_POLICY, type AiEntityPolicy } from "./entityPolicy";
 import {
@@ -34,7 +35,13 @@ export type ModeBPanelProps = Readonly<{
   // for this write so validation sees them before the caller re-renders.
   onSaveRecord: (draft: TransactionDraft, extraAccounts?: LocalAccount[]) => string | null;
   onSaveDraft?: (draft: TransactionDraft) => void;
+  // Takes back the record that was just saved.
+  onUndoSave?: (draftIds: string[]) => void;
+  onOpenLedger?: () => void;
 }>;
+
+// One field is one short answer; past this, typing it is faster than waiting.
+const FIELD_TIMEOUT_MS = 8_000;
 
 function micNoteText(
   starting: boolean,
@@ -94,13 +101,20 @@ function useModeBSpeech({
       onTranscript(field, raw, "");
       return;
     }
+    // The model failed a moment ago: what was heard goes in as it is.
+    if (aiIsResting()) {
+      onTranscript(field, raw, "");
+      return;
+    }
     setCorrecting(true);
     const today = localToday();
     requestAiJson({
       system: buildFieldCorrectionSystemPrompt(field, { accounts, categories, today, entityPolicy }),
       user: raw,
+      timeoutMs: FIELD_TIMEOUT_MS,
     })
       .then((result) => {
+        noteAiResult(result.ok);
         onTranscript(field, raw, result.ok ? parseFieldCorrection(result.data) : "");
       })
       .finally(() => setCorrecting(false));
@@ -201,6 +215,7 @@ function useModeBCapture({
   onResolveNewEntities,
   onSaveRecord,
   onSaveDraft,
+  onUndoSave,
 }: Readonly<{
   accounts: ModeBPanelProps["accounts"];
   categories: string[];
@@ -209,6 +224,7 @@ function useModeBCapture({
   onResolveNewEntities: ModeBPanelProps["onResolveNewEntities"];
   onSaveRecord: ModeBPanelProps["onSaveRecord"];
   onSaveDraft: ModeBPanelProps["onSaveDraft"];
+  onUndoSave: ModeBPanelProps["onUndoSave"];
 }>) {
   const { t } = useI18n();
   // What most entries say for these fields. Filled in beforehand, so an
@@ -225,6 +241,7 @@ function useModeBCapture({
   const [error, setError] = useState("");
   // Which completion banner is showing after a confirmed write.
   const [done, setDone] = useState<"" | "saved" | "draft">("");
+  const [savedId, setSavedId] = useState("");
 
   const steps = useMemo(() => modeBStepsFor(values.kind), [values.kind]);
   const isComplete = step >= steps.length;
@@ -312,7 +329,14 @@ function useModeBCapture({
       setError(saveReason);
       return;
     }
+    setSavedId(result.draft.id);
     setDone("saved");
+  };
+
+  // Back to the summary with every field as it was, ready to be corrected.
+  const undoSave = () => {
+    onUndoSave?.([savedId]);
+    setDone("");
   };
 
   const saveDraft = () => {
@@ -345,6 +369,7 @@ function useModeBCapture({
     retryField,
     resetAll,
     save,
+    undoSave,
     saveDraft,
     handleTranscript,
     setError,
@@ -359,9 +384,12 @@ export function ModeBPanel({
   onResolveNewEntities,
   onSaveRecord,
   onSaveDraft,
+  onUndoSave,
+  onOpenLedger,
 }: ModeBPanelProps) {
+  const { t } = useI18n();
   const configured = isAiConfigured();
-  const capture = useModeBCapture({ accounts, categories, defaultAccount, entityPolicy, onResolveNewEntities, onSaveRecord, onSaveDraft });
+  const capture = useModeBCapture({ accounts, categories, defaultAccount, entityPolicy, onResolveNewEntities, onSaveRecord, onSaveDraft, onUndoSave });
   const speech = useModeBSpeech({
     configured,
     currentField: capture.currentField,
@@ -375,10 +403,19 @@ export function ModeBPanel({
   const micNote = micNoteText(speech.starting, speech.listening, hasTranscript, capture.corrected, capture.inputValue);
 
   if (capture.done) {
-    return <ModeBDoneView done={capture.done} onReset={capture.resetAll} />;
+    return (
+      <ModeBDoneView
+        done={capture.done}
+        onReset={() => {
+          capture.resetAll();
+          speech.clearTranscript();
+        }}
+        onUndo={capture.done === "saved" && onUndoSave ? capture.undoSave : undefined}
+        onOpenLedger={onOpenLedger}
+      />
+    );
   }
 
-  const { t } = useI18n();
   return (
     <div className="mode-b-panel">
       <p className="field-help">
@@ -460,7 +497,12 @@ function ModeBProgress({
   );
 }
 
-function ModeBDoneView({ done, onReset }: Readonly<{ done: "saved" | "draft"; onReset: () => void }>) {
+function ModeBDoneView({ done, onReset, onUndo, onOpenLedger }: Readonly<{
+  done: "saved" | "draft";
+  onReset: () => void;
+  onUndo?: () => void;
+  onOpenLedger?: () => void;
+}>) {
   const { t } = useI18n();
   return (
     <div className="mode-b-panel">
@@ -468,8 +510,12 @@ function ModeBDoneView({ done, onReset }: Readonly<{ done: "saved" | "draft"; on
         <span className="mode-b-done-icon">✓</span>
         <p>{done === "saved" ? t("ai.confirmedWritten") : t("ai.savedToQueue")}</p>
         <button className="primary-action" type="button" onClick={onReset}>
-          {t("ai.restart")}
+          {t("ai.recordAnother")}
         </button>
+        <div className="mode-b-done-links">
+          {onUndo ? <button className="quiet-action" type="button" onClick={onUndo}>{t("ai.undo")}</button> : null}
+          {onOpenLedger ? <button className="quiet-action" type="button" onClick={onOpenLedger}>{t("ai.openLedger")}</button> : null}
+        </div>
       </div>
     </div>
   );

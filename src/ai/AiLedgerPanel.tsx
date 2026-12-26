@@ -8,6 +8,7 @@ import type { LocalAccount } from "../manualLedger/accounts";
 import { formatAmountString, minorUnitsToMajorNumber, parseMinorUnits } from "../manualLedger/money";
 import { withCaptureDefaults } from "./captureDefaults";
 import { isAiConfigured } from "./config";
+import { aiIsResting, noteAiResult } from "./availability";
 import { requestAiJson } from "./client";
 import { EntryCard, hasInferredField, kindOf } from "./EntryCard";
 import { DEFAULT_AI_ENTITY_POLICY, type AiEntityPolicy } from "./entityPolicy";
@@ -90,6 +91,8 @@ export function AiLedgerPanel(props: AiLedgerPanelProps) {
           onResolveNewEntities={onResolveNewEntities}
           onSaveRecord={onSaveRecord}
           onSaveDraft={onSaveDraft}
+          onUndoSave={props.onUndoSave}
+          onOpenLedger={props.onOpenLedger}
         />
       ) : <SentenceCapture {...props} entityPolicy={entityPolicy} />}
     </div>
@@ -294,6 +297,16 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
       return;
     }
 
+    // The model failed a moment ago and the notice said so; a photo still
+    // tries it, and so does a sentence the on-device rules cannot read.
+    if (!imageDataUrl && aiIsResting()) {
+      const parsed = parseOnDevice();
+      if (parsed.length > 0) {
+        receive(parsed);
+        return;
+      }
+    }
+
     inFlight.current = true;
     setLoading(true);
     try {
@@ -303,6 +316,7 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
         imageDataUrl,
         ...(imageDataUrl ? {} : { timeoutMs: TEXT_TIMEOUT_MS }),
       });
+      noteAiResult(result.ok);
       const answered = result.ok ? toSuggestions(suggestionInputs(result.data), today) : [];
       if (answered.length > 0) {
         receive(answered);
