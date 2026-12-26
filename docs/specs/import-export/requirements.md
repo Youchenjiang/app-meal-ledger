@@ -95,6 +95,9 @@ THE SYSTEM SHALL list it apart and leave it out until the user picks it. A withd
 WHEN the statement prints balances or a total
 THE SYSTEM SHALL check the amounts against them and say whether they fit.
 
+WHEN the saved rows leave an account that never said what it started with below the statement's last balance
+THE SYSTEM SHALL offer to add the difference as its opening balance, under the same undo.
+
 WHEN a statement cannot be read
 THE SYSTEM SHALL say so, and offer its layout with every number, name, and shop covered, shown to the user before they copy it.
 

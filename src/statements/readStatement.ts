@@ -38,6 +38,8 @@ export type StatementReading = {
    * "differs": at least one does not. "unknown": the file prints neither.
    */
   check: "agrees" | "differs" | "unknown";
+  /** What the statement says was left at its end, over all accounts it lists. Null when it does not say, or does not add up. */
+  closing: { date: string; balance: number } | null;
   /** The first lines, where a statement names its bank and account. */
   heading: string;
 };
@@ -510,5 +512,10 @@ function finish(rows: Row[], { unread, opening, totals, heading, isCard: oneAmou
     const spent = entries.reduce((sum, entry) => sum + (entry.direction === "out" ? Number(entry.amount) : 0), 0);
     if (totals.some((total) => Math.abs(total - net) < 0.005 || Math.abs(total - spent) < 0.005)) check = "agrees";
   }
-  return { entries, unread: lost, foreign, check, heading };
+  const known = [...balances.values()];
+  const last = entries.reduce((latest, { date }) => date > latest ? date : latest, "");
+  const closing = check === "agrees" && lost === 0 && known.length > 0 && known.every((balance) => balance !== null)
+    ? { date: last, balance: Number(known.reduce((sum: number, balance) => sum + (balance ?? 0), 0).toFixed(2)) }
+    : null;
+  return { entries, unread: lost, foreign, check, closing, heading };
 }

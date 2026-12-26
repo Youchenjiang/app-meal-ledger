@@ -42,7 +42,9 @@ describe("opening a statement", () => {
     const opened = await openStatement(file("combined"), PASSWORD, reader);
     if (opened.kind !== "lines") throw new Error(opened.kind);
     expect(opened.lines.some(({ cells }) => cells.some(({ text }) => text === "$80 電子支付扣款"))).toBe(true);
-    const { entries, check, unread, heading } = readStatement(opened.lines, "2026-12-26");
+    const { entries, check, unread, heading, closing } = readStatement(opened.lines, "2026-12-26");
+    // Both accounts together, at the end of the month.
+    expect(closing).toEqual({ date: "2026-11-20", balance: 8400 });
     expect({ check, unread }).toEqual({ check: "agrees", unread: 0 });
     expect(entries.map(({ date, amount, direction, purpose, party, detail }) => [date, amount, direction, purpose, party, detail])).toEqual([
       ["2026-11-02", "120", "out", "purchase", "電子支付扣款", "*0001"],

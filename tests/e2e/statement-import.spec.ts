@@ -29,3 +29,20 @@ test("opens a locked statement in the browser, and sends it nowhere", async ({ p
   await expect(page.getByRole("list", { name: "帳單裡的消費" }).getByRole("listitem")).toHaveCount(5);
   expect(sent.filter((request) => !request.startsWith("blob:"))).toEqual([]);
 });
+
+test("reads a table that names the account first, and starts the account so the balances agree", async ({ page }) => {
+  await page.goto("/capture");
+  await page.getByRole("button", { name: "匯入銀行帳單" }).click();
+  // Laid out as a real 台新 statement is, with made-up contents.
+  await page.getByLabel("選擇銀行帳單 PDF").setInputFiles("src/statements/fixtures/combined.pdf");
+  await page.getByLabel("「combined.pdf」有密碼").fill("TEST1234");
+  await page.getByRole("button", { name: "打開", exact: true }).click();
+
+  await expect(page.getByRole("list", { name: "帳單裡的消費" }).getByRole("listitem")).toHaveCount(5);
+  await page.getByRole("button", { name: "新增「台新銀行」帳戶" }).click();
+  await page.getByRole("button", { name: "存入 5 筆 · 支出 $1,300" }).click();
+  await page.getByRole("button", { name: "補上，讓餘額一樣" }).click();
+  await expect(page.getByText("「台新銀行」的餘額和帳單一樣了，$8,400。")).toBeVisible();
+  await page.getByRole("button", { name: "概覽", exact: true }).click();
+  await expect(page.locator(".account-overview-row", { hasText: "台新銀行" })).toContainText("$8,400");
+});

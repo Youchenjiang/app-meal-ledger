@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LocalLedgerRecord } from "../manualLedger/records";
-import { choicesFor, findRecorded, importRowFor } from "./choices";
+import { choicesFor, findRecorded, importRowFor, openingFor } from "./choices";
 import type { StatementEntry } from "./readStatement";
 
 const entry = (id: number, patch: Partial<StatementEntry> = {}): StatementEntry => ({ id, date: "2026-11-10", amount: "95", direction: "out", purpose: "purchase", party: "街角咖啡", summary: "金融卡消費", detail: "", ...patch });
@@ -49,5 +49,23 @@ describe("what goes into the ledger", () => {
 
   it("writes money that came in as income", () => {
     expect(rowOf({ direction: "in", purpose: "refund", party: "某商店" })).toMatchObject({ kind: "income", source: "某商店", category: "其他收入" });
+  });
+});
+
+describe("openingFor", () => {
+  const account = { id: "a", name: "郵局", currency: "TWD" };
+  const own = (id: string, patch: Partial<LocalLedgerRecord>) => record(id, { accountId: "a", accountName: "郵局", ...patch });
+  const reading = { closing: { date: "2026-11-20", balance: 8400 }, entries: [entry(0, { date: "2026-11-02" }), entry(1)] };
+
+  it("fills in what the account held before the statement", () => {
+    // What was spent after the statement is not on it.
+    const records = [own("r", { amount: "600" }), own("later", { localDate: "2026-12-01", amount: "50" })];
+    expect(openingFor(reading, account, records)).toMatchObject({ kind: "fund-addition", date: "2026-11-02", amount: "9000", account: "郵局" });
+  });
+
+  it("offers nothing when the account has a start, is not short, or the statement is unsure", () => {
+    expect(openingFor(reading, account, [own("o", { kind: "fund-addition", counterparty: "Initial funds", amount: "10" })])).toBeNull();
+    expect(openingFor(reading, account, [own("i", { kind: "income", amount: "9000" })])).toBeNull();
+    expect(openingFor({ ...reading, closing: null }, account, [])).toBeNull();
   });
 });

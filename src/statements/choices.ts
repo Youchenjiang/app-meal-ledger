@@ -2,8 +2,11 @@ import { knownShop } from "../ai/bankText";
 import { categorize, KNOWN_SHOPS, type LocalParseContext } from "../ai/localParse";
 import type { NormalizedImportRow } from "../importExport/rowValidation";
 import type { LocalAccount } from "../manualLedger/accounts";
+import { calculateAccountBalances } from "../manualLedger/balances";
+import { ledgerDateKey } from "../manualLedger/ledgerGroups";
+import { isOpeningBalance } from "../manualLedger/recordDisplay";
 import type { LocalLedgerRecord } from "../manualLedger/records";
-import type { StatementEntry } from "./readStatement";
+import type { StatementEntry, StatementReading } from "./readStatement";
 
 // Turns what a statement lists into rows the importer can write.
 
@@ -120,4 +123,20 @@ export function importRowFor(choice: StatementChoice, category: string, account:
   const item = itemOf(entry);
   if (kind === "income") return { ...row, category, source: titleOf(entry), item_name: "" };
   return { ...row, category, merchant: entry.party, item_name: item };
+}
+
+/**
+ * What the account must have held before the statement for the ledger to end
+ * where the statement does. Null when the account already says what it started
+ * with, or the ledger is not short of anything.
+ */
+export function openingFor({ closing, entries }: Pick<StatementReading, "closing" | "entries">, account: LocalAccount, records: readonly LocalLedgerRecord[]): NormalizedImportRow | null {
+  if (!closing) return null;
+  if (records.some((record) => record.accountId === account.id && record.recordState !== "voided" && isOpeningBalance(record))) return null;
+  const until = records.filter((record) => ledgerDateKey(record) <= closing.date);
+  const [{ balance }] = calculateAccountBalances([account], until);
+  const missing = Number((closing.balance - balance).toFixed(2));
+  if (!(missing > 0)) return null;
+  const date = entries.reduce((first, entry) => entry.date < first ? entry.date : first, closing.date);
+  return { kind: "fund-addition", date, account: account.name, amount: missing.toString(), currency: account.currency, source: "Initial funds", source_label: "statement" };
 }

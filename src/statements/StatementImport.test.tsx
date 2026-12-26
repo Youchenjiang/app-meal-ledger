@@ -83,6 +83,20 @@ describe("StatementImport", () => {
     expect(first).toHaveValue("早餐");
   });
 
+  test("offers to start the account so that it ends where the statement does, with one undo", async () => {
+    vi.mocked(openStatement).mockResolvedValue({ kind: "lines", lines });
+    const user = userEvent.setup();
+    const props = show();
+    choose();
+    await user.click(await screen.findByRole("button", { name: /^存入 1 筆/u }));
+    await user.click(screen.getByRole("button", { name: "補上，讓餘額一樣" }));
+    const [[first], [second]] = vi.mocked(props.onImport).mock.calls;
+    expect(second[0].row).toMatchObject({ kind: "fund-addition", account: "郵局", amount: "55" });
+    expect(screen.getByText(/餘額和帳單一樣了，\$55/u)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "復原" }));
+    expect(props.onUndoImport).toHaveBeenCalledWith([first[0].importId, second[0].importId]);
+  });
+
   test("saves nothing when the ledger refuses, and says why", async () => {
     vi.mocked(openStatement).mockResolvedValue({ kind: "lines", lines });
     const user = userEvent.setup();

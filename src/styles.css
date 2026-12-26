@@ -1573,6 +1573,16 @@ h2 {
   background: var(--bg-surface);
 }
 
+.statement-opening {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.statement-opening p {
+  margin: 0;
+}
+
 .statement-new-account {
   display: flex;
   gap: 8px;

@@ -9,7 +9,7 @@ import { accountsToOffer, createLocalAccount, type LocalAccount } from "../manua
 import { formatAmountString } from "../manualLedger/money";
 import { recordTitle } from "../manualLedger/recordDisplay";
 import type { LocalLedgerRecord } from "../manualLedger/records";
-import { cashAccount, choicesFor, importRowFor, titleOf, type StatementChoice } from "./choices";
+import { cashAccount, choicesFor, importRowFor, openingFor, titleOf, type StatementChoice } from "./choices";
 import type { StatementLine } from "./lines";
 import { maskLayout } from "./maskLayout";
 import { openStatement } from "./readPdf";
@@ -29,6 +29,7 @@ export type StatementImportProps = Readonly<{
 const MAX_BYTES = 20 * 1024 * 1024;
 
 type Opened = { name: string; lines: StatementLine[]; reading: StatementReading };
+type Saved = { ids: string[]; message: string };
 type Locked = { name: string; bytes: Uint8Array };
 
 /**
@@ -42,7 +43,7 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
   const [opened, setOpened] = useState<Opened | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState<{ ids: string[]; message: string } | null>(null);
+  const [saved, setSaved] = useState<Saved | null>(null);
   const turn = useRef(0);
 
   const open = async (file: Locked, password?: string) => {
@@ -114,6 +115,7 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
           onAddAccount={onAddAccount}
           onImport={onImport}
           onSaved={setSaved}
+          saved={saved}
           result={saved ? (
             <output className="import-result">
               <span>{saved.message}</span>
@@ -162,14 +164,15 @@ function likelyAccount(heading: string, accounts: readonly LocalAccount[]): { ac
   return { account: same.length === 1 ? same[0].name : "", bank: banks.length === 1 ? BANK_NAMES[banks[0]] ?? banks[0] : "" };
 }
 
-function StatementReview({ opened, accounts, records, categories, onAddAccount, onImport, onSaved, result }: Readonly<{
+function StatementReview({ opened, accounts, records, categories, onAddAccount, onImport, onSaved, saved, result }: Readonly<{
   opened: Opened;
   accounts: LocalAccount[];
   records: LocalLedgerRecord[];
   categories: string[];
   onAddAccount: (account: LocalAccount) => void;
   onImport: StatementImportProps["onImport"];
-  onSaved: (saved: { ids: string[]; message: string }) => void;
+  onSaved: (saved: Saved) => void;
+  saved: Saved | null;
   /** What was just saved, shown where the save button is, so it is seen on a long list too. */
   result: ReactNode;
 }>) {
@@ -220,6 +223,15 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
       onSaved({ ids: imported, message: t("ai.savedCount", { count: imported.length }) });
       setPicked(new Map());
     }
+  };
+
+  // Asked only after the save, when the ledger holds what the statement does.
+  const opening = saved && account ? openingFor(reading, account, records) : null;
+  const addOpening = () => {
+    if (!saved || !account || !opening || !reading.closing) return;
+    const { imported, reason } = onImport([{ importId: `statement-${crypto.randomUUID()}`, sourceId: "", row: opening }]);
+    setError(reason ?? "");
+    if (imported.length > 0) onSaved({ ids: [...saved.ids, ...imported], message: t("statement.balanceFits", { name: account.name, balance: formatAmountString(String(reading.closing.balance), account.currency) }) });
   };
 
   const createAccount = (name: string) => {
@@ -288,6 +300,12 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
       {error ? <p className="quick-account-error" role="alert">{error}</p> : null}
       <div className="statement-save">
         {result}
+        {opening && reading.closing ? (
+          <div className="statement-opening">
+            <p>{t("statement.openingHint", { day: friendlyDate(reading.closing.date, localToday()), balance: formatAmountString(String(reading.closing.balance), currency), missing: formatAmountString(opening.amount ?? "0", currency) })}</p>
+            <button className="secondary-action" type="button" onClick={addOpening}>{t("statement.addOpening")}</button>
+          </div>
+        ) : null}
         {!account ? <p className="field-help">{t("statement.accountFirst")}</p> : null}
         {result && chosen.length === 0 ? null : (
           <button className="primary-action" type="button" disabled={!account || chosen.length === 0} onClick={save}>
