@@ -52,6 +52,11 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<Saved | null>(null);
+  // Several statements can be chosen at once; they are gone through one by one.
+  const [waiting, setWaiting] = useState<File[]>([]);
+  // One bank locks all of its statements alike. The password is remembered only
+  // from one file of the same choice to the next, and forgotten with the last.
+  const lastPassword = useRef("");
   const turn = useRef(0);
   // Until whoever runs the app has set it up at Google, nothing is said about mail.
   const clientId = appClientId();
@@ -65,7 +70,7 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
     if (mail) changeGmail((current) => markMail(current, mail.email, mail.key, done));
   };
 
-  const open = async (file: Locked, password?: string) => {
+  const open = async (file: Locked, password?: string, remaining = waiting.length) => {
     const mine = turn.current += 1;
     setBusy(true);
     setError("");
@@ -73,9 +78,15 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
     // Banks use the ID number with a capital letter, and phones start small.
     const capitals = password?.toUpperCase();
     if (result.kind === "password" && capitals && capitals !== password) result = await openStatement(file.bytes, capitals);
+    if (result.kind === "password" && !password && lastPassword.current) {
+      const again = await openStatement(file.bytes, lastPassword.current);
+      if (again.kind !== "password") result = again;
+    }
     // Another file was chosen while this one was being read.
     if (mine !== turn.current) return;
     setBusy(false);
+    if (remaining === 0) lastPassword.current = "";
+    else if (password && capitals && result.kind === "lines") lastPassword.current = capitals;
     if (result.kind === "password") {
       setLocked(file);
       setError(result.wrong ? t("statement.stillLocked") : "");
@@ -98,18 +109,28 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
     setError("");
   };
 
-  const choose = async (event: ChangeEvent<HTMLInputElement>) => {
-    const input = event.target;
-    const file = input.files?.[0];
-    if (!file) return;
+  const openFirst = async ([file, ...rest]: File[]) => {
     startOver();
+    setWaiting(rest);
     if (file.size > MAX_BYTES) {
       setError(t("statement.error.too-large"));
       return;
     }
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    input.value = "";
-    await open({ name: file.name, bytes });
+    await open({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }, undefined, rest.length);
+  };
+
+  const unreadable = () => {
+    setBusy(false);
+    setError(t("statement.error.broken"));
+  };
+
+  const choose = (event: ChangeEvent<HTMLInputElement>) => {
+    // By name, which puts the months of one bank in order.
+    const files = [...event.target.files ?? []].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    event.target.value = "";
+    if (files.length === 0) return;
+    lastPassword.current = "";
+    openFirst(files).catch(unreadable);
   };
 
   const undo = () => {
@@ -126,10 +147,16 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
       <h3 id="statement-heading">{t("statement.heading")}</h3>
       <p className="panel-copy">{t("statement.hint")}</p>
       <div className="file-picker">
-        <input id="statement-file" className="file-picker-input" aria-label={t("statement.fileAria")} accept=".pdf,application/pdf" type="file" disabled={busy} onChange={(event) => { choose(event).catch(() => { setBusy(false); setError(t("statement.error.broken")); }); }} />
+        <input id="statement-file" className="file-picker-input" aria-label={t("statement.fileAria")} accept=".pdf,application/pdf" type="file" multiple disabled={busy} onChange={choose} />
         <label className="secondary-action file-picker-button" htmlFor="statement-file">{busy ? t("statement.reading") : t("statement.choose")}</label>
         {opened ? <span className="file-picker-name">{opened.name}</span> : null}
       </div>
+      {waiting.length > 0 && !saved ? (
+        <div className="import-result">
+          <span>{t("statement.waiting", { count: waiting.length })}</span>
+          <button className="quiet-action" type="button" disabled={busy} onClick={() => { openFirst(waiting).catch(unreadable); }}>{t("statement.skip")}</button>
+        </div>
+      ) : null}
       {opened || locked || !clientId ? null : (
         <MailStatements
           clientId={clientId}
@@ -139,12 +166,14 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
           onDone={(mail) => markDone(mail, true)}
           onOpen={(file) => {
             startOver();
-            open(file).catch(() => { setBusy(false); setError(t("statement.error.broken")); });
+            setWaiting([]);
+            lastPassword.current = "";
+            open(file, undefined, 0).catch(unreadable);
           }}
         />
       )}
       {error && !locked ? <p className="quick-account-error" role="alert">{error}</p> : null}
-      {locked ? <PasswordForm name={locked.name} error={error} busy={busy} onOpen={(password) => { open(locked, password).catch(() => { setBusy(false); setError(t("statement.error.broken")); }); }} onCancel={() => { setLocked(null); setError(""); }} /> : null}
+      {locked ? <PasswordForm name={locked.name} error={error} busy={busy} onOpen={(password) => { open(locked, password).catch(unreadable); }} onCancel={() => { setLocked(null); setError(""); }} /> : null}
       {opened ? (
         <StatementReview
           key={opened.name + turn.current}
@@ -160,6 +189,7 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
           result={saved ? (
             <output className="import-result">
               <span>{saved.message}</span>
+              {waiting.length > 0 ? <button className="primary-action" type="button" disabled={busy} onClick={() => { openFirst(waiting).catch(unreadable); }}>{t("statement.next", { count: waiting.length })}</button> : null}
               <button className="quiet-action" type="button" onClick={undo}>{t("ai.undo")}</button>
               <button className="quiet-action" type="button" onClick={onOpenLedger}>{t("capture.openLedger")}</button>
             </output>

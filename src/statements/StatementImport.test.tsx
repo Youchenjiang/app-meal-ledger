@@ -35,6 +35,28 @@ beforeEach(() => {
 });
 
 describe("StatementImport", () => {
+  test("goes through several statements in order, and asks for one bank's password once", async () => {
+    vi.mocked(openStatement).mockImplementation(async (_, password) => password === "SECRET99" ? { kind: "lines", lines } : { kind: "password", wrong: Boolean(password) });
+    const user = userEvent.setup();
+    show();
+    fireEvent.change(screen.getByLabelText("選擇銀行帳單 PDF"), { target: { files: ["11月.pdf", "9月.pdf", "10月.pdf"].map((name) => new File(["%PDF-"], name)) } });
+    await user.type(await screen.findByLabelText("「9月.pdf」有密碼"), "secret99");
+    await user.click(screen.getByRole("button", { name: "打開" }));
+    expect(await screen.findByText("9月.pdf")).toBeInTheDocument();
+    expect(screen.getByText("後面還有 2 份")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^存入/u }));
+    await user.click(screen.getByRole("button", { name: "看下一份（還有 2 份）" }));
+    expect(await screen.findByText("10月.pdf")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "先跳過這份" }));
+    expect(await screen.findByText("11月.pdf")).toBeInTheDocument();
+    expect(screen.queryByText(/後面還有/u)).toBeNull();
+
+    // The next choice starts without it.
+    choose();
+    expect(await screen.findByLabelText("「bill.pdf」有密碼")).toBeInTheDocument();
+  });
+
   test("offers Gmail only when the app was built with its client ID, and never asks a user for one", () => {
     vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "");
     show();
