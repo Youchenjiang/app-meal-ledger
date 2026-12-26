@@ -218,7 +218,7 @@ test.describe("overview account summary", () => {
     expect(metrics.map((metric) => metric.label)).toEqual(["餘額", "期初餘額", "淨支出", "現金流"]);
     for (const metric of metrics) {
       // Zero is a value, not a missing column: it still prints and stays aligned.
-      expect(metric.value, `${metric.label} should read zero`).toBe("TWD 0");
+      expect(metric.value, `${metric.label} should read zero`).toBe("$0");
     }
   });
 });

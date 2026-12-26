@@ -46,7 +46,7 @@ import { belowZeroReason, negativeBalanceRejectionReason, readNegativeBalancePol
 import { calculateAccountBalances, formatAccountBalance } from "./manualLedger/balances";
 import { calculateAccountReports, type AccountReport } from "./manualLedger/reports";
 import { ledgerDateKey } from "./manualLedger/ledgerGroups";
-import { formatAmountString } from "./manualLedger/money";
+import { currencyMark, formatAmountString } from "./manualLedger/money";
 import { RefundPicker } from "./manualLedger/RefundPicker";
 import { leftToRefund } from "./manualLedger/refunds";
 import { keepStorage } from "./pwa/install";
@@ -2786,7 +2786,7 @@ function LedgerDraftCard({ draft, onEditDraft, onConfirmDraft, onDiscardDraft, o
       </div>
       <div className="draft-amount">
         <strong>
-          {draft.currency} {draft.amount}
+          {formatAmountString(draft.amount, draft.currency)}
         </strong>
         <span>{kindLabel(draft.kind)}</span>
       </div>
@@ -3108,7 +3108,7 @@ function RecordEditor({
               </div>
               <span className="recurrence-summary-text">
                 {behaviorLabel}
-                {recurrenceAmountMode === "variable" || !amount.trim() ? ` · ${amountModeLabel}` : ` · ${record.currency} ${amount}`}
+                {recurrenceAmountMode === "variable" || !amount.trim() ? ` · ${amountModeLabel}` : ` · ${formatAmountString(amount, record.currency)}`}
               </span>
               <div className="recurrence-summary-actions">
                 {onUpdate ? (
@@ -3241,7 +3241,7 @@ function HistorySuggestions({
             {source === "merchant" ? (
               <SuggestionButton label={t("ledger.useItem", { value: record.itemName })} onClick={() => onApply("itemName", record.itemName)} />
             ) : null}
-            <SuggestionButton label={t("ledger.useAmount", { value: `${record.currency} ${record.amount}` })} onClick={() => onApply("amount", record.amount)} />
+            <SuggestionButton label={t("ledger.useAmount", { value: formatAmountString(record.amount, record.currency) })} onClick={() => onApply("amount", record.amount)} />
             <SuggestionButton label={t("ledger.useAccount", { value: record.accountName })} onClick={() => onApply("account", record.accountName)} />
             <SuggestionButton label={t("ledger.useCategory", { value: record.category })} onClick={() => onApply("category", record.category)} />
             <button className="suggestion-clear" type="button" onClick={() => onApply(source === "merchant" ? "counterparty" : "itemName", "")}>
@@ -3298,7 +3298,7 @@ function AmountField({
         <label htmlFor={id}>
           <span>{label}</span>
         </label>
-        {currency ? <span className="amount-currency">{currency}</span> : null}
+        {currency ? <span className="amount-currency">{currencyMark(currency)}</span> : null}
         <div className={`amount-steps ${visibleSteps.length === 3 ? "positive-only" : ""}`} aria-label={t("ledger.quickAdjustAria", { label })}>
           {visibleSteps.map((step) => (
             <button

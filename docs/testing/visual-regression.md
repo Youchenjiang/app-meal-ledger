@@ -109,7 +109,7 @@ nothing about one holding `緊急預備金與長期投資專用帳戶不可隨�
 
 - a 21-character CJK account name, a 36-character latin name, and a third
   account in a second currency;
-- three records whose totals are `TWD 1,234,567`, `USD 98,765.43`, and
+- three records whose totals are `$1,234,567`, `USD 98,765.43`, and
   `JPY 12,345,678` — one per currency, with the decimal amount on the currency
   that has cents;
 - merchant and item names long enough to need the full width of a wide row.
@@ -152,7 +152,7 @@ every field labelled), but there is no per-field expand affordance yet.
 
 ### The summary wraps, and that is load-bearing
 
-The section heading (`.ledger-section-heading`) carries `支出 TWD …　收入 TWD …` and,
+The section heading (`.ledger-section-heading`) carries `支出 $…　收入 $…` and,
 with several currencies in one section, one total per currency. It used to be
 `white-space: nowrap` with `text-overflow: ellipsis`, which failed twice at once:
 it hid whole currencies in an ellipsis, and its min-content width became the

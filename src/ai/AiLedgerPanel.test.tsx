@@ -50,7 +50,7 @@ describe("AiLedgerPanel", () => {
     await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
     expect(await screen.findByRole("button", { name: "存入" })).toBeInTheDocument();
-    expect(screen.getByText(/TWD 480/u)).toBeInTheDocument();
+    expect(screen.getByText(/\$480/u)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "存入" }));
 
@@ -120,7 +120,7 @@ describe("AiLedgerPanel", () => {
     await user.type(screen.getByLabelText("記帳內容"), "7/25 中午和同事吃便當 480");
     await user.click(screen.getByRole("button", { name: "整理成記錄" }));
 
-    expect(await screen.findByRole("button", { name: "編輯 便當" })).toHaveTextContent("TWD 480");
+    expect(await screen.findByRole("button", { name: "編輯 便當" })).toHaveTextContent("$480");
     expect(screen.getByLabelText("對象")).toHaveValue("同事");
     expect(screen.getByText(/帳戶.*不存在/u)).toBeInTheDocument();
   });
@@ -219,7 +219,7 @@ describe("AiLedgerPanel", () => {
     await user.clear(amount);
     await user.type(amount, "500");
 
-    expect(screen.getByRole("button", { name: "編輯 牛肉麵" })).toHaveTextContent("TWD 500");
+    expect(screen.getByRole("button", { name: "編輯 牛肉麵" })).toHaveTextContent("$500");
     await user.click(screen.getByRole("button", { name: "存入" }));
 
     expect(onSaveRecord).toHaveBeenCalledTimes(1);
@@ -422,7 +422,7 @@ describe("AiLedgerPanel without a working AI", () => {
 
     await user.type(screen.getByLabelText("記帳內容"), `${spoken}{Enter}`);
 
-    expect(await screen.findByRole("button", { name: "編輯 牛肉麵" })).toHaveTextContent("TWD 180");
+    expect(await screen.findByRole("button", { name: "編輯 牛肉麵" })).toHaveTextContent("$180");
     expect(screen.getByRole("button", { name: "編輯 咖啡" })).toHaveTextContent("飲料");
     expect(screen.getByText(/內建的規則/u)).toBeInTheDocument();
     expect(screen.queryByText("現在連不上 AI")).not.toBeInTheDocument();
@@ -473,7 +473,7 @@ describe("AiLedgerPanel without a working AI", () => {
     await user.type(screen.getByLabelText("記帳內容"), `${spoken}{Enter}`);
     await user.click(await screen.findByRole("button", { name: "全部存入（2 筆）" }));
 
-    expect(await screen.findByText("已存入 2 筆，共 TWD 260")).toBeInTheDocument();
+    expect(await screen.findByText("已存入 2 筆，共 $260")).toBeInTheDocument();
     expect(saved).toEqual(["牛肉麵", "咖啡"]);
     // Both entries name the same new account; it is created once.
     expect(created).toEqual(["現金"]);
@@ -566,7 +566,7 @@ describe("AiLedgerPanel speech", () => {
 
     await user.click(screen.getByRole("button", { name: "說完了" }));
 
-    expect(await screen.findByRole("button", { name: "編輯 牛肉麵" })).toHaveTextContent("TWD 180");
+    expect(await screen.findByRole("button", { name: "編輯 牛肉麵" })).toHaveTextContent("$180");
   });
 
   test("explains a blocked microphone", async () => {

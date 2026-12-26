@@ -82,7 +82,7 @@ const JPY_ROW: ExpenseRowFields = {
 
 // Totals the section summary has to show, formatted the way the app formats
 // them: one per currency, in the currencies' own precision.
-const EXPECTED_TOTALS = ["TWD 1,234,567", "USD 98,765.43", "JPY 12,345,678"];
+const EXPECTED_TOTALS = ["$1,234,567", "USD 98,765.43", "JPY 12,345,678"];
 
 const ROWS = [TWD_ROW, USD_ROW, JPY_ROW];
 

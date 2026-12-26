@@ -24,10 +24,10 @@ test("a stored amount comes back from its minor units as it was typed", () => {
 
 describe("amount formatting", () => {
   test("groups thousands on every surface", () => {
-    expect(formatAmount(1234567, "TWD")).toBe("TWD 1,234,567");
-    expect(formatAmount(5000, "TWD")).toBe("TWD 5,000");
-    expect(formatAmount(320, "TWD")).toBe("TWD 320");
-    expect(formatAmount(-1234567, "TWD")).toBe("TWD -1,234,567");
+    expect(formatAmount(1234567, "TWD")).toBe("$1,234,567");
+    expect(formatAmount(5000, "TWD")).toBe("$5,000");
+    expect(formatAmount(320, "TWD")).toBe("$320");
+    expect(formatAmount(-1234567, "TWD")).toBe("-$1,234,567");
   });
 
   test("formats a stored amount string exactly like a summed total", () => {
@@ -39,8 +39,8 @@ describe("amount formatting", () => {
   });
 
   test("keeps a value it cannot parse readable instead of printing NaN", () => {
-    expect(formatAmountString("", "TWD")).toBe("TWD");
-    expect(formatAmountString("not-a-number", "TWD")).toBe("TWD not-a-number");
+    expect(formatAmountString("", "TWD")).toBe("");
+    expect(formatAmountString("not-a-number", "TWD")).toBe("$not-a-number");
     // A record may predate a currency's precision rule; do not silently rewrite it.
     expect(formatAmountString("1.234", "USD")).toBe("USD 1.234");
   });

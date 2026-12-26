@@ -181,7 +181,7 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     await user.click(dialogButton);
     const dialog = screen.getByRole("dialog", { name: "兩邊不一樣" });
     const amounts = await within(dialog).findByRole("row", { name: /金額/ });
-    expect(amounts).toHaveTextContent("金額TWD 120TWD 150");
+    expect(amounts).toHaveTextContent("金額$120$150");
     await user.click(within(dialog).getByRole("button", { name: "留雲端的" }));
 
     expect(screen.queryByRole("button", { name: "看哪裡不一樣" })).not.toBeInTheDocument();

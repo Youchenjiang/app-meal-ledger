@@ -207,7 +207,7 @@ describe("App shell draft flow", () => {
     const reports = screen.getByLabelText("帳戶報表");
     const bankRow = within(reports).getByText("Bank account").closest(".account-overview-row");
     expect(bankRow?.textContent).toMatch(/期初餘額/);
-    expect(bankRow?.textContent).toMatch(/TWD 2,500/);
+    expect(bankRow?.textContent).toMatch(/\$2,500/);
   });
 
   test("creates an official local expense record", async () => {
@@ -225,14 +225,14 @@ describe("App shell draft flow", () => {
     const recordList = screen.getByLabelText("已確認的明細記錄");
     expect(within(recordList).getByRole("heading", { name: "今天" })).toBeInTheDocument();
     expect(within(recordList).getByText("全聯")).toBeInTheDocument();
-    expect(within(recordList).getByText("TWD 417")).toBeInTheDocument();
+    expect(within(recordList).getByText("$417")).toBeInTheDocument();
     expect(screen.queryByText("No confirmed ledger records yet.")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "概覽" }));
     expect(screen.getAllByText("Daily wallet").length).toBeGreaterThan(0);
     // A code comment left between two elements once printed itself here.
     expect(document.body.textContent).not.toContain("//");
-    expect(screen.getAllByText("TWD -417").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("-$417").length).toBeGreaterThan(0);
   });
 
   test("switches between all capture intents without creating a ledger record", async () => {
@@ -607,10 +607,10 @@ describe("App shell draft flow", () => {
 
     await user.click(screen.getByRole("button", { name: "開啟明細" }));
     await user.click(screen.getByRole("button", { name: "編輯", description: "小明" }));
-    expect(screen.getByText("退的是香蕉，今天，TWD 417。")).toBeInTheDocument();
+    expect(screen.getByText("退的是香蕉，今天，$417。")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "取消" }));
     await user.click(screen.getByRole("button", { name: "編輯", description: "香蕉" }));
-    expect(screen.getByText("今天退回 TWD 200。")).toBeInTheDocument();
+    expect(screen.getByText("今天退回 $200。")).toBeInTheDocument();
   });
 
   test("keeps possible duplicates out until each one is settled", async () => {
@@ -1383,7 +1383,7 @@ describe("App shell draft flow", () => {
     await user.clear(screen.getByLabelText("金額"));
     await user.type(screen.getByLabelText("金額"), "500");
     await user.click(screen.getByRole("button", { name: "儲存變更" }));
-    expect(screen.getByText("TWD 500")).toBeInTheDocument();
+    expect(screen.getByText("$500")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "編輯" }));
     await user.click(screen.getByRole("button", { name: "作廢" }));
@@ -1397,7 +1397,7 @@ describe("App shell draft flow", () => {
 
     await user.click(within(screen.getByText("「香蕉」已作廢。").closest("output") as HTMLElement).getByRole("button", { name: "復原" }));
     expect(screen.queryByText(/已作廢/u)).not.toBeInTheDocument();
-    expect(screen.getByText("支出 TWD 500", { selector: ".ledger-section-heading span" })).toBeInTheDocument();
+    expect(screen.getByText("支出 $500", { selector: ".ledger-section-heading span" })).toBeInTheDocument();
   });
 
   test("hard-delete mode removes the record and its audit history entirely", async () => {
@@ -1417,7 +1417,7 @@ describe("App shell draft flow", () => {
     await user.click(screen.getByRole("button", { name: "編輯" }));
     await user.click(screen.getByRole("button", { name: "刪除" }));
     await user.click(screen.getByRole("button", { name: "確認" }));
-    expect(screen.queryByText(/TWD \d+/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\$\d+/)).not.toBeInTheDocument();
 
     expect(JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]")).toEqual([]);
     expect(JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.audit-events") ?? "[]")).toEqual([]);
@@ -1668,7 +1668,7 @@ describe("App shell draft flow", () => {
     await user.type(screen.getByLabelText("商家"), "全");
     const merchantSuggestions = screen.getByRole("region", { name: "商家歷史建議" });
     expect(merchantSuggestions).toHaveTextContent("全聯");
-    await user.click(within(merchantSuggestions).getByRole("button", { name: "使用金額 TWD 417" }));
+    await user.click(within(merchantSuggestions).getByRole("button", { name: "使用金額 $417" }));
     expect(screen.getByLabelText("金額")).toHaveValue(417);
     await user.click(within(merchantSuggestions).getByRole("button", { name: "使用帳戶 Daily wallet" }));
     expect(screen.getByLabelText("帳戶")).toHaveValue("Daily wallet");
@@ -1903,8 +1903,8 @@ describe("ledger days and filters", () => {
     expect(days()).toEqual(["2025/8/17（日）: 咖啡, 公司, 轉帳", "2025/8/10（日）: 香蕉"]);
     expect(screen.getByText("7-11")).toBeInTheDocument();
     // Income shows a plus sign; a transfer is neither spending nor income.
-    expect(amounts()).toContain("+TWD 5,000");
-    expect(summaryOf("2025/8/17（日）")).toBe("支出 TWD 80　收入 TWD 5,000");
+    expect(amounts()).toContain("+$5,000");
+    expect(summaryOf("2025/8/17（日）")).toBe("支出 $80　收入 $5,000");
   });
 
   test("totals each month once the ledger spans more than one", async () => {
@@ -1916,8 +1916,8 @@ describe("ledger days and filters", () => {
       seedRecord({ id: "jul", localDate: "2025-07-02", amount: "20" }),
     ]);
 
-    expect(summaryOf("2025 年 8 月")).toBe("支出 TWD 50");
-    expect(summaryOf("2025 年 7 月")).toBe("支出 TWD 20");
+    expect(summaryOf("2025 年 8 月")).toBe("支出 $50");
+    expect(summaryOf("2025 年 7 月")).toBe("支出 $20");
   });
 
   test("corrects a balance from the money that is really there, and takes it back", async () => {
@@ -1936,7 +1936,7 @@ describe("ledger days and filters", () => {
     await user.click(screen.getByRole("button", { name: "關閉" }));
 
     await check("780");
-    expect(screen.getByText("實際少了 TWD 120。")).toBeInTheDocument();
+    expect(screen.getByText("實際少了 $120。")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "記成忘了記的支出" }));
     expect(stored()[2]).toMatchObject({ kind: "unresolved-expense", amount: "120", accountName: "錢包" });
     await user.click(screen.getByRole("button", { name: "復原" }));
@@ -1956,7 +1956,7 @@ describe("ledger days and filters", () => {
     await user.type(screen.getByLabelText("實際上有多少？"), "500");
     await user.click(screen.getByRole("button", { name: "當成一開始就有的錢" }));
     expect(screen.getByText("「錢包」的餘額已經改對了。")).toBeInTheDocument();
-    expect(document.querySelector(".account-overview-metrics")?.textContent?.replace(/\u00A0/g, " ")).toContain("餘額TWD 500期初餘額TWD 600");
+    expect(document.querySelector(".account-overview-metrics")?.textContent?.replace(/\u00A0/g, " ")).toContain("餘額$500期初餘額$600");
   });
 
   test("opens an account from the overview with the transfers that came into it", async () => {
@@ -1987,11 +1987,11 @@ describe("ledger days and filters", () => {
     expect(screen.getByRole("button", { name: "下個月" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "上個月" }));
     expect(screen.getByRole("button", { name: "上個月" })).toBeDisabled();
-    expect(within(screen.getByRole("region", { name: "花費摘要" })).getByText("TWD 110")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "花費摘要" })).getByText("$110")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "日用" }));
     expect(screen.getByRole("heading", { name: "明細" })).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(/找到 1 筆支出 TWD.80/u);
+    expect(screen.getByRole("status")).toHaveTextContent(/找到 1 筆支出.\$80/u);
     expect(screen.getByText("牙膏")).toBeInTheDocument();
     expect(screen.queryByText("車票")).not.toBeInTheDocument();
 
@@ -2050,7 +2050,7 @@ describe("ledger days and filters", () => {
     await user.click(screen.getByRole("button", { name: "儲存變更" }));
 
     expect(screen.getByRole("alert")).toHaveTextContent("「錢包」餘額將低於零");
-    expect(amounts()).toContain("TWD 100");
+    expect(amounts()).toContain("$100");
   });
 
   test("voiding a transfer voids the fee written with it", async () => {
@@ -2088,7 +2088,7 @@ describe("ledger days and filters", () => {
     // A one-record day's total *is* that record's amount, so the row text has
     // to appear verbatim inside it. Grouping, decimals or spacing that drift
     // apart between the two surfaces break this without being read by hand.
-    expect(amounts()).toEqual(["TWD 1,234,567"]);
+    expect(amounts()).toEqual(["$1,234,567"]);
     expect(summaryOf("2025/8/17（日）")).toContain(amounts()[0]);
   });
 
@@ -2132,7 +2132,7 @@ describe("ledger days and filters", () => {
     // A sort order cannot be taken off, only changed.
     expect(screen.queryByRole("option", { name: "全部" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("option", { name: /金額（高 → 低）/ }));
-    expect(amounts()).toEqual(["+TWD 5,000", "TWD 1,000", "TWD 417", "TWD 80"]);
+    expect(amounts()).toEqual(["+$5,000", "$1,000", "$417", "$80"]);
     expect(document.querySelectorAll(".ledger-day-section")).toHaveLength(1);
     expect(document.querySelectorAll(".record-date")).toHaveLength(4);
   });
@@ -2170,7 +2170,7 @@ describe("ledger days and filters", () => {
     expect(screen.getByRole("button", { name: "暫停週期" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "取消週期" })).toBeInTheDocument();
     expect(screen.getByText(/每月 09\/17/)).toBeInTheDocument();
-    expect(screen.getByText(/下期自動記錄 · TWD 80/)).toBeInTheDocument();
+    expect(screen.getByText(/下期自動記錄 · \$80/)).toBeInTheDocument();
 
     const stored = JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<{
       recurrenceChoice: string;
