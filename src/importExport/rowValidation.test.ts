@@ -38,7 +38,7 @@ describe("import row validation", () => {
     ], accounts);
 
     expect(sameCurrency.ok).toBe(false);
-    expect(sameCurrency.errors).toContain("來源與目標帳戶必須不同。");
+    expect(sameCurrency.errors).toContain("轉出和轉入要是不同的帳戶。");
     expect(crossCurrency).toMatchObject({ ok: true });
     expect(crossCurrency.normalized).toMatchObject({ target_currency: "JPY", currency: "TWD" });
   });

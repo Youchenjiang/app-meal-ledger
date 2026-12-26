@@ -112,7 +112,7 @@ describe("requestAiJson", () => {
       const result = await requestAiJson({ system: "s", user: "u" });
 
       expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.message).toContain("登入狀態已失效");
+      if (!result.ok) expect(result.message).toContain("登入過期了");
     });
 
     test("asks for a sign-in when a signed-out request is rejected with 401", async () => {

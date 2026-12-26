@@ -34,10 +34,13 @@ const kindNames: Record<string, ManualRecordKind> = {
   轉帳: "transfer",
   退款: "refund",
   初始資金: "fund-addition",
+  原本就有的錢: "fund-addition",
   資金補充: "fund-addition",
   餘額調整: "adjustment",
   調整: "adjustment",
+  改餘額: "adjustment",
   缺漏支出: "unresolved-expense",
+  忘了記的支出: "unresolved-expense",
 };
 
 // A sheet that keeps one table per kind has no kind column. Only what a row can

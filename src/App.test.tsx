@@ -116,13 +116,13 @@ describe("App shell draft flow", () => {
 
     await user.click(screen.getByRole("button", { name: "設定" }));
     await user.click(screen.getByRole("tab", { name: "相關設定" }));
-    expect(screen.getByRole("heading", { name: "AI 口說偏好" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "說到沒有的帳戶或類別時" })).toBeInTheDocument();
 
     const accountRow = screen.getByRole("group", { name: "帳戶" });
     await user.click(within(accountRow).getByRole("radio", { name: "直接新增" }));
 
     const categoryRow = screen.getByRole("group", { name: "類別" });
-    await user.click(within(categoryRow).getByRole("radio", { name: "詢問是否新增" }));
+    await user.click(within(categoryRow).getByRole("radio", { name: "先問我" }));
 
     expect(JSON.parse(window.localStorage.getItem("mealledger.ai.entity-policy") ?? "{}")).toEqual({
       account: "auto",
@@ -378,7 +378,7 @@ describe("App shell draft flow", () => {
     expect(JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]")).toEqual([]);
 
     await user.click(screen.getByRole("button", { name: "概覽" }));
-    expect(within(screen.getByRole("region", { name: "應用程式狀態" })).getByText("2 張照片只在這台裝置")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "目前的狀況" })).getByText("2 張照片只在這台裝置")).toBeInTheDocument();
     expect(screen.getByText("2 張照片只在這台裝置")).toBeInTheDocument();
   });
 
@@ -936,7 +936,7 @@ describe("App shell draft flow", () => {
     await user.click(screen.getByRole("button", { name: "補齊細節" }));
     // The dialog is named after the record's translated kind, not the raw enum:
     // "unresolved-expense" was leaking into a user-facing name.
-    const editor = screen.getByRole("form", { name: "補齊 缺漏支出" });
+    const editor = screen.getByRole("form", { name: "補齊 忘了記的支出" });
     await user.clear(within(editor).getByLabelText("日期"));
     await user.type(within(editor).getByLabelText("日期"), "2026-07-12");
     await user.type(within(editor).getByLabelText("類別"), "日用");
@@ -1027,11 +1027,11 @@ describe("App shell draft flow", () => {
 
     await user.click(screen.getByRole("button", { name: "設定" }));
     expect(screen.getByRole("heading", { name: "設定" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "應用程式狀態" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "目前的狀況" })).not.toBeInTheDocument();
 
     act(() => window.dispatchEvent(new Event("online")));
     await user.click(screen.getByRole("button", { name: "概覽" }));
-    expect(screen.queryByRole("region", { name: "應用程式狀態" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "目前的狀況" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "設定" }));
     expect(screen.getByRole("heading", { name: "雲端備份" })).toBeInTheDocument();
   });
@@ -1440,7 +1440,7 @@ describe("App shell draft flow", () => {
 
     fireEvent.submit(form);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("儲存前請填寫所有必填欄位");
+    expect(screen.getByRole("alert")).toHaveTextContent("還有必填的沒填");
     expect(screen.queryByText("已存入明細。")).not.toBeInTheDocument();
   });
 
@@ -1608,7 +1608,7 @@ describe("App shell draft flow", () => {
     // Enable the policy in 相關設定.
     await user.click(screen.getByRole("button", { name: "設定" }));
     await user.click(screen.getByRole("tab", { name: "相關設定" }));
-    await user.click(screen.getByRole("radio", { name: "不允許負餘額" }));
+    await user.click(screen.getByRole("radio", { name: "不要存入" }));
     expect(window.localStorage.getItem("mealledger.settings.negative-balance-policy")).toBe("reject");
 
     // An expense over the balance is rejected with a readable reason.
@@ -1623,7 +1623,7 @@ describe("App shell draft flow", () => {
     await user.type(screen.getByLabelText("金額"), "3000");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
 
-    expect(screen.getByText(/「Daily wallet」餘額將低於零/u)).toBeInTheDocument();
+    expect(screen.getByText(/「Daily wallet」的錢不夠/u)).toBeInTheDocument();
     expect(JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]")).toEqual(
       expect.not.arrayContaining([expect.objectContaining({ kind: "expense" })]),
     );
@@ -1631,7 +1631,7 @@ describe("App shell draft flow", () => {
     // Disabling the policy allows the same expense.
     await user.click(screen.getByRole("button", { name: "設定" }));
     await user.click(screen.getByRole("tab", { name: "相關設定" }));
-    await user.click(screen.getByRole("radio", { name: "允許負餘額" }));
+    await user.click(screen.getByRole("radio", { name: "照樣存入" }));
     await goToCapture(user);
     await user.selectOptions(screen.getByLabelText("帳戶"), "Daily wallet");
     await user.selectOptions(screen.getByLabelText("類別"), "日用");
@@ -2241,7 +2241,7 @@ describe("ledger days and filters", () => {
     await user.type(screen.getByLabelText("金額"), "900");
     await user.click(screen.getByRole("button", { name: "儲存變更" }));
 
-    expect(screen.getByRole("alert")).toHaveTextContent("「錢包」餘額將低於零");
+    expect(screen.getByRole("alert")).toHaveTextContent("「錢包」的錢不夠");
     expect(amounts()).toContain("$100");
   });
 
