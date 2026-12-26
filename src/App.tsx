@@ -92,6 +92,7 @@ import { createSupabasePersistenceClient, createSupabaseReader, createSupabaseRe
 import { enqueueRecordRemoval, enqueueRecordSync, nextCloudSyncIn, retryCloudSyncItem, type CloudSyncQueueItem } from "./cloudPersistence/syncQueue";
 import { enqueueLocalChanges, mergeSyncedItems, mergeSyncedQueue, mergeSyncedRecords, mergeSyncedScans, syncLocalChanges } from "./cloudPersistence/syncService";
 import { rebindLocalWorkspace } from "./cloudPersistence/workspaceHandoff";
+import { BudgetNote } from "./overview/BudgetNote";
 import { AiLedgerPanel, AiModeSwitch } from "./ai/AiLedgerPanel";
 import { captureHistory, defaultCaptureAccount, usualEntries } from "./ai/captureDefaults";
 import { readAiEntityPolicy, writeAiEntityPolicy, type AiEntityPolicy, type AiEntityPolicyOption } from "./ai/entityPolicy";
@@ -3829,6 +3830,7 @@ type ManualLedgerFormProps = {
   formError: string | null;
   savedMessage: string;
   onUndoSaved: (() => void) | null;
+  budgetNote: ReactNode;
   onOpenLedger: () => void;
   quickAccountField: QuickAccountField | null;
   quickAccountProps: React.ComponentProps<typeof QuickAccountSetup>;
@@ -4177,7 +4179,7 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
     needsCounterparty, counterpartyLabel, sourceOptions, refundableRecords, selectRefunded, setRefundSubtype, selectedRefundIds,
     selectedRefundHasDifferentCurrency, refundDifferenceNeedsClassification, refundDifferenceLabel,
     merchantSuggestions, itemSuggestions, supportsRecurrence, autoRecordAllowed, hasUnsavedChanges,
-    showCancelChoices, formError, savedMessage, onUndoSaved, onOpenLedger, quickAccountField, quickAccountProps, isAddingCategory, quickCategoryName,
+    showCancelChoices, formError, savedMessage, onUndoSaved, budgetNote, onOpenLedger, quickAccountField, quickAccountProps, isAddingCategory, quickCategoryName,
     quickCategoryError, isAddingSource, quickSourceName,
      quickSourceError, setForm, setFormError, setSavedMessage, updateForm, handleSubmit, beginQuickAccountSetup, setTimePrecision, setMonthRange,
     selectSourceAccount, selectDestinationAccount, selectFeeAccount, setTransferMode, setRecordKind,
@@ -4302,7 +4304,7 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
               {formError ? <p className="form-error full-span" role="alert">{formError}</p> : null}
               {savedMessage ? (
                 <output className="form-success full-span">
-                  <span>{savedMessage}</span>
+                  <span>{savedMessage}{onUndoSaved ? budgetNote : null}</span>
                   {onUndoSaved ? (
                     <>
                       <button className="quiet-action" type="button" onClick={onUndoSaved}>{t("ai.undo")}</button>
@@ -5015,6 +5017,7 @@ function CapturePage({
     formError,
     savedMessage,
     onUndoSaved: savedMessage && lastSaved ? undoSaved : null,
+    budgetNote: <BudgetNote records={records} />,
     onOpenLedger: () => navigate(navItemFor("ledger")),
     quickAccountField,
     quickAccountProps,

@@ -4,6 +4,8 @@ import { t } from "../i18n";
 import { useI18n } from "../i18n/react";
 import type { TransactionDraft } from "../appShell/drafts";
 import type { LocalAccount } from "../manualLedger/accounts";
+import type { LocalLedgerRecord } from "../manualLedger/records";
+import { BudgetNote } from "../overview/BudgetNote";
 import { isAiConfigured } from "./config";
 import { aiIsResting, noteAiResult } from "./availability";
 import { requestAiJson } from "./client";
@@ -42,6 +44,8 @@ export type ModeBPanelProps = Readonly<{
   // Takes back the record that was just saved.
   onUndoSave?: (draftIds: string[]) => void;
   onOpenLedger?: () => void;
+  // Everything recorded, to say what is left of the budget after a save.
+  records?: readonly LocalLedgerRecord[];
 }>;
 
 // One field is one short answer; past this, typing it is faster than waiting.
@@ -404,6 +408,7 @@ export function ModeBPanel({
   onSaveDraft,
   onUndoSave,
   onOpenLedger,
+  records = [],
 }: ModeBPanelProps) {
   const { t } = useI18n();
   const configured = isAiConfigured();
@@ -424,6 +429,7 @@ export function ModeBPanel({
     return (
       <ModeBDoneView
         done={capture.done}
+        records={records}
         onReset={() => {
           capture.resetAll();
           speech.clearTranscript();
@@ -516,8 +522,9 @@ function ModeBProgress({
   );
 }
 
-function ModeBDoneView({ done, onReset, onUndo, onOpenLedger }: Readonly<{
+function ModeBDoneView({ done, records, onReset, onUndo, onOpenLedger }: Readonly<{
   done: "saved" | "draft";
+  records: readonly LocalLedgerRecord[];
   onReset: () => void;
   onUndo?: () => void;
   onOpenLedger?: () => void;
@@ -528,6 +535,7 @@ function ModeBDoneView({ done, onReset, onUndo, onOpenLedger }: Readonly<{
       <div className="mode-b-done">
         <span className="mode-b-done-icon">✓</span>
         <p>{done === "saved" ? t("ai.confirmedWritten") : t("ai.savedToQueue")}</p>
+        {done === "saved" ? <BudgetNote records={records} /> : null}
         <button className="primary-action" type="button" onClick={onReset}>
           {t("ai.recordAnother")}
         </button>

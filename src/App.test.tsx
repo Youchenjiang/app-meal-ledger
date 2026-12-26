@@ -2142,6 +2142,18 @@ describe("ledger days and filters", () => {
     expect(screen.getByLabelText("帳戶")).toHaveValue("現金");
   });
 
+  test("says after saving what is left of the monthly budget", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem("mealledger.settings.monthly-budget", JSON.stringify({ amount: "300", currency: "TWD" }));
+    renderWorkspace("/capture");
+    await user.type(screen.getByLabelText("記帳內容"), "午餐牛肉麵 180{Enter}");
+    await user.click(await screen.findByRole("button", { name: "存入" }));
+    expect(await screen.findByText("這個月預算還剩 $120")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("記帳內容"), "晚餐拉麵 200{Enter}");
+    await user.click(await screen.findByRole("button", { name: "存入" }));
+    expect(await screen.findByText("這個月已經超過預算 $80")).toBeInTheDocument();
+  });
+
   test("goes from the empty overview straight to importing a statement", async () => {
     const user = userEvent.setup();
     renderWorkspace("/");

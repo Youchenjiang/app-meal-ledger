@@ -2259,6 +2259,16 @@ h2 {
   background: var(--danger);
 }
 
+.budget-note {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.budget-note.over {
+  color: var(--danger-text);
+}
+
 .monthly-budget-actions {
   display: flex;
   flex-wrap: wrap;

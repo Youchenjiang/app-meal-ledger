@@ -7,6 +7,7 @@ import type { TransactionDraft } from "../appShell/drafts";
 import { accountsToOffer, type LocalAccount } from "../manualLedger/accounts";
 import { recordTitle } from "../manualLedger/recordDisplay";
 import type { LocalLedgerRecord } from "../manualLedger/records";
+import { BudgetNote } from "../overview/BudgetNote";
 import { formatAmountString, minorUnitsToMajorNumber, parseMinorUnits } from "../manualLedger/money";
 import { alreadyRecorded, pastedTwice } from "./alreadyRecorded";
 import { withCaptureDefaults, type UsualEntry } from "./captureDefaults";
@@ -103,6 +104,7 @@ export function AiLedgerPanel(props: AiLedgerPanelProps) {
           onSaveDraft={onSaveDraft}
           onUndoSave={props.onUndoSave}
           onOpenLedger={props.onOpenLedger}
+          records={props.records}
         />
       ) : <SentenceCapture {...props} entityPolicy={entityPolicy} />}
     </div>
@@ -251,7 +253,7 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
         </section>
       ) : null}
 
-      {notice ? <CaptureNotice notice={notice} onOpenLedger={onOpenLedger} onUndo={onUndoSave ? undoSave : undefined} /> : null}
+      {notice ? <CaptureNotice notice={notice} records={records} onOpenLedger={onOpenLedger} onUndo={onUndoSave ? undoSave : undefined} /> : null}
 
       {saving.asking ? (
         <AskNewEntitiesDialog suggestion={saving.asking} onApprove={saving.approve} onCancel={saving.cancel} />
@@ -286,8 +288,9 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
   );
 }
 
-function CaptureNotice({ notice, onOpenLedger, onUndo }: Readonly<{
+function CaptureNotice({ notice, records, onOpenLedger, onUndo }: Readonly<{
   notice: Notice;
+  records: readonly LocalLedgerRecord[];
   onOpenLedger?: () => void;
   onUndo?: (entries: readonly AiDraftSuggestion[]) => void;
 }>) {
@@ -296,7 +299,7 @@ function CaptureNotice({ notice, onOpenLedger, onUndo }: Readonly<{
   const { undo } = notice;
   return (
     <output className={`capture-notice ${notice.tone}`}>
-      <span>{notice.text}</span>
+      <span>{notice.text}{undo ? <BudgetNote records={records} /> : null}</span>
       {undo && onUndo ? <button type="button" onClick={() => onUndo(undo)}>{t("ai.undo")}</button> : null}
       {notice.tone === "saved" && onOpenLedger ? <button type="button" onClick={onOpenLedger}>{t("ai.openLedger")}</button> : null}
     </output>

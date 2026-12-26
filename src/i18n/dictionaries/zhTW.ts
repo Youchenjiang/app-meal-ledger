@@ -191,6 +191,8 @@ export const zhTW: Record<string, string> = {
   "budget.perDay": "還有 {days} 天，平均一天 {amount}",
   "budget.coming": "每月的帳還有 {amount} 沒記",
   "budget.comingTaken": "每月的帳還有 {amount} 沒記，平均裡已經先扣掉",
+  "budget.noteLeft": "這個月預算還剩 {amount}",
+  "budget.noteOver": "這個月已經超過預算 {amount}",
   "budget.lastDay": "今天是最後一天",
   "budget.notAnAmount": "請填大於 0 的金額。",
   "budget.notKept": "這台裝置存不下預算，清出一些空間再試一次。",
