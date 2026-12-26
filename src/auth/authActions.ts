@@ -143,7 +143,7 @@ export async function updatePassword(client: PasswordResetClient, password: stri
   const { error } = await client.auth.updateUser({ password });
   return error
     ? { ok: false, message: authFailureMessage(error) }
-    : { ok: true, message: t("auth.passwordUpdated") };
+    : { ok: true, message: t("auth.resetDone") };
 }
 
 export async function signInWithOAuth(client: OAuthClient, provider: OAuthProvider, redirectTo: string): Promise<{ ok: boolean; message: string }> {

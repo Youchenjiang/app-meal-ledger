@@ -586,7 +586,7 @@ export const zhTW: Record<string, string> = {
   "auth.signUpVerifyEmail": "帳戶已建立。請驗證電子郵件後登入，以啟用雲端同步。",
   "auth.rateLimited": "寄送次數過多，請稍後再試。",
   "auth.resetSent": "重設密碼的連結已寄出，請檢查電子郵件。",
-  "auth.passwordUpdated": "密碼已更新，可以繼續進行雲端設定。",
+  "auth.resetDone": "密碼已更新，可以繼續進行雲端設定。",
   "auth.oauthOpening": "正在開啟 {provider} 登入…",
   "auth.oauthRemoved": "已移除 {provider} 登入。",
   "auth.configurationError": "此部署未設定雲端驗證。",

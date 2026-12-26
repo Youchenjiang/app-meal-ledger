@@ -585,7 +585,7 @@ export const enUS: Record<string, string> = {
   "auth.signUpVerifyEmail": "Account created. Verify your email and sign in to enable cloud sync.",
   "auth.rateLimited": "Too many emails have been sent; please try again later.",
   "auth.resetSent": "A password reset link has been sent; check your email.",
-  "auth.passwordUpdated": "Password updated; you can continue with cloud setup.",
+  "auth.resetDone": "Password updated; you can continue with cloud setup.",
   "auth.oauthOpening": "Opening {provider} sign-in…",
   "auth.oauthRemoved": "Removed {provider} sign-in.",
   "auth.configurationError": "This deployment has no cloud authentication configured.",
