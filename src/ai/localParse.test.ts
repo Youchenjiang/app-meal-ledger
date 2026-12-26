@@ -322,4 +322,34 @@ describe("everyday sentences that used to be read wrong", () => {
     expect(first("付押金10000")).toMatchObject({ kind: "expense" });
     expect(first("中午買彩券100")).toMatchObject({ kind: "expense" });
   });
+
+  test("pays off a card instead of spending on it again", () => {
+    const accounts = [{ name: "現金" }, { name: "台新" }, { name: "玉山信用卡" }];
+    expect(first("繳玉山信用卡8800", { accounts })).toMatchObject({ kind: "transfer", transferAccount: "玉山信用卡", amount: "8800" });
+    expect(first("還玉山卡5200從台新", { accounts })).toMatchObject({ kind: "transfer", account: "台新", transferAccount: "玉山信用卡" });
+    expect(first("用玉山信用卡繳電話費499", { accounts })).toMatchObject({ kind: "expense", account: "玉山信用卡", itemName: "電話費" });
+    expect(first("刷卡繳保險費5000", { accounts })).toMatchObject({ kind: "expense", itemName: "保險費" });
+  });
+
+  test("does not take a price in another currency for the usual one", () => {
+    expect(first("淘寶人民幣50")).toMatchObject({ amount: "", note: "人民幣 50", itemName: "淘寶" });
+    expect(first("100日圓")).toMatchObject({ amount: "", note: "日圓 100" });
+    expect(first("美金20", { accounts: [{ name: "現金", currency: "TWD" }, { name: "外幣", currency: "USD" }] })).toMatchObject({ amount: "20", account: "外幣" });
+    expect(first("換美金3000")).toMatchObject({ amount: "3000" });
+  });
+
+  test("reads a price glued to a shop's name", () => {
+    expect(first("foodpanda289")).toMatchObject({ counterparty: "foodpanda", amount: "289" });
+    expect(first("KTV2500")).toMatchObject({ itemName: "KTV", amount: "2500" });
+    expect(first("B12維他命300")).toMatchObject({ itemName: "B12維他命", amount: "300" });
+    expect(read("民宿2晚5600")).toHaveLength(1);
+  });
+
+  test("names what was bought, without the way it was said", () => {
+    expect(first("去加油站加了八百塊")).toMatchObject({ itemName: "加油", amount: "800" });
+    expect(first("去便利商店買了茶葉蛋75")).toMatchObject({ counterparty: "便利商店", itemName: "茶葉蛋" });
+    expect(first("跟朋友唱歌我出了500")).toMatchObject({ counterparty: "朋友", itemName: "唱歌" });
+    expect(first("跟同事去吃火鍋每個人付了450")).toMatchObject({ counterparty: "同事", itemName: "火鍋" });
+    expect(parseLedgerSentence("早餐50+午餐100", context).map(({ itemName }) => itemName)).toEqual(["早餐", "午餐"]);
+  });
 });
