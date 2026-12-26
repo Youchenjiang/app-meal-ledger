@@ -77,7 +77,8 @@ it as an entry for today on one tap. Fees and recurring entries are left out.
 
 WHEN the user leaves 新增 with unsaved entries or typed text
 THE SYSTEM SHALL keep them on the device, with the dates they were said on, and
-show them again when the user returns.
+show them again when the user returns. The same holds for the answers given so
+far in 逐欄口說, which goes on at the field where it was left.
 
 WHEN entries were just saved
 THE SYSTEM SHALL offer 復原, which voids or removes those records as Settings says

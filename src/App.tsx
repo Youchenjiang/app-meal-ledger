@@ -55,7 +55,7 @@ import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecord
 import { isOpeningBalance, kindLabel, recordDisplayName, recordMerchant, recordTitle } from "./manualLedger/recordDisplay";
 import { AccountEditor } from "./manualLedger/AccountEditor";
 import { isAccountUnused, recordsOfAccount, renameAccountInDrafts, renameAccountInRecords, type AccountPatch } from "./manualLedger/accountEdits";
-import { renamePendingAccount } from "./ai/pendingCapture";
+import { readPendingSteps, renamePendingAccount } from "./ai/pendingCapture";
 import { CategoryTile } from "./taxonomy/CategoryTile";
 import { BalanceCheck, type BalanceFix } from "./overview/BalanceCheck";
 import { SpendingOverview } from "./overview/SpendingOverview";
@@ -920,7 +920,8 @@ function AuthenticatedApp() {
   // Which capture mode the 新增 header switch shows; shared with the panel.
   // Defaults to 整段口說 (mode A): like modern voice apps (Voinance/念帳),
   // users want to speak one sentence and let AI extract all fields into a review card.
-  const [voiceCaptureMode, setVoiceCaptureMode] = useState<"a" | "b">("a");
+  // An entry left half answered in 逐欄口說 opens there again.
+  const [voiceCaptureMode, setVoiceCaptureMode] = useState<"a" | "b">(() => readPendingSteps().step > 0 ? "b" : "a");
   const [records, setRecords] = useState<LocalLedgerRecord[]>(readStoredRecords);
   const [auditEvents, setAuditEvents] = useState<LocalAuditEvent[]>(readStoredAuditEvents);
   const [cloudSyncQueue, setCloudSyncQueue] = useState<CloudSyncQueueItem[]>(readStoredCloudSyncQueue);

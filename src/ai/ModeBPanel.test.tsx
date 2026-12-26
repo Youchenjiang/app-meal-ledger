@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createLocalAccount } from "../manualLedger/accounts";
 import { LanguageProvider } from "../i18n/react";
 import { ModeBPanel } from "./ModeBPanel";
+import { readPendingSteps, renamePendingAccount } from "./pendingCapture";
 import type { SpeechRecognitionLike } from "./speech";
 
 vi.mock("./config", () => ({ isAiConfigured: vi.fn(() => true) }));
@@ -46,6 +47,7 @@ class FakeRecognition implements SpeechRecognitionLike {
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
   vi.mocked(requestAiJson).mockReset();
   noteAiResult(true);
   vi.mocked(isAiConfigured).mockReturnValue(true);
@@ -117,6 +119,37 @@ describe("ModeBPanel", () => {
     expect(draft.amount).toBe("480");
     expect(draft.account).toBe("Daily wallet");
     expect(draft.category).toBe("午餐");
+  });
+
+  test("goes on at the field where it was left, and forgets the answers once saved", async () => {
+    const user = userEvent.setup();
+    const onSaveRecord = vi.fn(() => null);
+    const panel = <ModeBPanel accounts={accounts} categories={categories} defaultAccount="Daily wallet" onSaveRecord={onSaveRecord} />;
+    const next = () => user.click(screen.getByRole("button", { name: /填入此欄/u }));
+    const first = renderPanel(panel);
+    await next();
+    await next();
+    await next();
+    await user.type(screen.getByLabelText("類別"), "午餐");
+    await next();
+    first.unmount();
+
+    renderPanel(panel);
+    for (const [label, value] of [["對象", "麵店"], ["品項", "牛肉麵"], ["金額", "120"]]) {
+      await user.type(screen.getByLabelText(label), value);
+      await next();
+    }
+    expect(readPendingSteps().step).toBe(7);
+    await user.click(screen.getByRole("button", { name: /存入明細/u }));
+
+    expect(onSaveRecord).toHaveBeenCalledWith(expect.objectContaining({ account: "Daily wallet", category: "午餐", counterparty: "麵店", itemName: "牛肉麵", amount: "120" }), []);
+    expect(readPendingSteps()).toEqual({ values: {}, step: 0 });
+  });
+
+  test("an account renamed meanwhile is renamed in the waiting answers", () => {
+    window.localStorage.setItem("mealledger.capture.steps", JSON.stringify({ values: { date: "2026-12-26", kind: "支出", account: "現金", counterparty: "現金" }, step: 3 }));
+    renamePendingAccount("現金", "皮夾");
+    expect(readPendingSteps()).toEqual({ values: { date: "2026-12-26", kind: "支出", account: "皮夾", counterparty: "現金" }, step: 3 });
   });
 
   test("takes back a saved record and returns to its fields", async () => {

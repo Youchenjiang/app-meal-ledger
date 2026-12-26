@@ -19,6 +19,7 @@ import {
   parseSpokenDate,
   type ModeBField,
 } from "./modeB";
+import { readPendingSteps, writePendingSteps } from "./pendingCapture";
 import type { NewEntityCarrier } from "./parse";
 import { speechRecognition, type SpeechRecognitionLike } from "./speech";
 
@@ -236,14 +237,21 @@ function useModeBCapture({
     if (field === "kind") return t("kind.expense");
     return field === "account" ? defaultAccount ?? "" : "";
   };
-  const [values, setValues] = useState<Partial<Record<ModeBField, string>>>({});
-  const [step, setStep] = useState(0);
-  const [inputValue, setInputValue] = useState(usual("date"));
+  const [pending] = useState(readPendingSteps);
+  const [values, setValues] = useState(pending.values);
+  const [step, setStep] = useState(pending.step);
+  const [inputValue, setInputValue] = useState(() => {
+    const field = modeBStepsFor(pending.values.kind)[pending.step];
+    return pending.values[field] ?? usual(field);
+  });
   const [corrected, setCorrected] = useState<string | null>(null);
   const [error, setError] = useState("");
   // Which completion banner is showing after a confirmed write.
   const [done, setDone] = useState<"" | "saved" | "draft">("");
   const [savedId, setSavedId] = useState("");
+
+  // Answers survive leaving the page; what is saved no longer waits.
+  useEffect(() => writePendingSteps(done ? { values: {}, step: 0 } : { values, step }), [done, step, values]);
 
   const steps = useMemo(() => modeBStepsFor(values.kind), [values.kind]);
   const isComplete = step >= steps.length;
