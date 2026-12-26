@@ -10,7 +10,14 @@ do not set it, commit it, or send it to anyone.
 
 ## One-Time Steps
 
-1. In the Google Cloud console, create a project and enable the **Gmail API**.
+MealLedger's Google sign-in already has a Google project and a web client; see
+[provider-setup.md](../specs/auth/provider-setup.md). Use those again: enable the
+Gmail API there, and add the JavaScript origins of step 4 to that web client.
+Signing in itself never asks for mail, so nothing changes for people who only
+sign in.
+
+1. In the Google Cloud console, create a project, or open the one used for
+   sign-in, and enable the **Gmail API**.
 2. Under Google Auth Platform, fill in the app's name and contact address, and
    choose the **External** audience.
 3. While the app is in testing, add each mailbox that may use it as a **test user**.
@@ -25,6 +32,7 @@ do not set it, commit it, or send it to anyone.
 | Google status | Who | What they see |
 |---|---|---|
 | In testing | up to 100 test users, added one by one | a warning, and the question again after seven days |
+| In production, not verified | up to 100 people | a warning that Google has not checked the app |
 | In production, verified | anyone | Google's normal question |
 
 Opening it to everyone needs Google's verification, because reading mail is a

@@ -27,6 +27,7 @@ export type StatementImportProps = Readonly<{
   onImport: (entries: ImportEntry[]) => { imported: string[]; reason: string | null };
   onUndoImport: (importIds: string[]) => void;
   onOpenLedger: () => void;
+  signInEmail?: string;
 }>;
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -40,7 +41,7 @@ type Locked = { name: string; bytes: Uint8Array; mail?: MailOrigin };
  * The file, its text, and its password live in this component only: nothing is
  * stored or sent, and what the user ticks goes into the ledger like any import.
  */
-export function StatementImport({ accounts, records, categories, onAddAccount, onImport, onUndoImport, onOpenLedger }: StatementImportProps) {
+export function StatementImport({ accounts, records, categories, onAddAccount, onImport, onUndoImport, onOpenLedger, signInEmail }: StatementImportProps) {
   const { t } = useI18n();
   const [locked, setLocked] = useState<Locked | null>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -127,6 +128,7 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
       {opened || locked || !clientId ? null : (
         <MailStatements
           clientId={clientId}
+          signInEmail={signInEmail}
           settings={gmail}
           onChange={changeGmail}
           onDone={(mail) => markDone(mail, true)}

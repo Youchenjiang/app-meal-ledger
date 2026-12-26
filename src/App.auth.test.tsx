@@ -226,6 +226,27 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     expect(authMock.linkIdentity).toHaveBeenCalledWith({ provider: "facebook", options: { redirectTo: `${window.location.origin}/account` } });
   });
 
+  test("offers someone signed in with Google, once, to find statements in that mailbox", async () => {
+    const user = userEvent.setup();
+    const authMock = createAuthMock();
+    const session = { user: { id: "remote-user", identities: [{ id: "g", user_id: "remote-user", identity_id: "g", provider: "google", identity_data: { email: "me@example.com" } }] } };
+    authMock.getSession = vi.fn().mockResolvedValue({ data: { session }, error: null });
+    const { view } = await renderRemoteApp(authMock);
+
+    await openAccountPage(user);
+    expect(await screen.findByText(/me@example\.com/u)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "去找帳單" }));
+    expect(screen.getByRole("button", { name: "找 me@example.com 裡的帳單" })).toBeInTheDocument();
+    expect(authMock.signInWithOAuth).not.toHaveBeenCalled();
+
+    view.unmount();
+    window.history.pushState(null, "", "/");
+    await renderRemoteApp(authMock);
+    await openAccountPage(user);
+    await screen.findByRole("group", { name: "登入方式" });
+    expect(screen.queryByRole("button", { name: "去找帳單" })).toBeNull();
+  });
+
   test("sets a new password from a recovery session", async () => {
     const user = userEvent.setup();
     let authListener: (_event: string, session: unknown) => void = () => undefined;

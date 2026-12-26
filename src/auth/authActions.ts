@@ -41,6 +41,7 @@ export type LinkedIdentity = {
   identity_id: string;
   provider: string;
   provider_id?: string;
+  identity_data?: { email?: string };
 };
 
 export type IdentityLinkClient = {

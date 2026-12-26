@@ -85,9 +85,9 @@ test("the settings hold no more than the mailboxes and what was dealt with", () 
   expect(readGmailSettings()).toEqual({ mailboxes: [] });
 });
 
-function Host({ onOpen = vi.fn(), start }: { onOpen?: (file: { name: string }) => void; start: GmailSettings }) {
+function Host({ onOpen = vi.fn(), start, signInEmail }: { signInEmail?: string; onOpen?: (file: { name: string }) => void; start: GmailSettings }) {
   const [settings, setSettings] = useState(start);
-  return <LanguageProvider><MailStatements clientId={CLIENT} settings={settings} onChange={setSettings} onOpen={onOpen} onDone={({ email, key }) => setSettings((current) => markMail(current, email, key, true))} /></LanguageProvider>;
+  return <LanguageProvider><MailStatements clientId={CLIENT} signInEmail={signInEmail} settings={settings} onChange={setSettings} onOpen={onOpen} onDone={({ email, key }) => setSettings((current) => markMail(current, email, key, true))} /></LanguageProvider>;
 }
 const none: GmailSettings = { mailboxes: [] };
 
@@ -99,13 +99,26 @@ describe("MailStatements", () => {
     await user.click(screen.getByRole("button", { name: "連結 Gmail 信箱" }));
     expect(await screen.findByText("臺灣銀行")).toBeInTheDocument();
     chosen = "two@example.com";
-    await user.click(screen.getByRole("button", { name: "再連結一個信箱" }));
+    await user.click(screen.getByRole("button", { name: "連結別的信箱" }));
     await user.click(await screen.findByRole("button", { name: "略過「terms.pdf」" }));
     expect(screen.queryByText(/terms\.pdf/u)).toBeNull();
     await user.click(screen.getByRole("button", { name: "打開「b.pdf」" }));
     expect(onOpen).toHaveBeenCalledWith({ name: "b.pdf", bytes: expect.any(Uint8Array), mail: { email: "two@example.com", key: "b" } });
     // The pass still holds, so Google's window came up twice and no more.
     expect(hints).toEqual([undefined, undefined]);
+  });
+
+  test("offers the mailbox someone signed in with, and another one beside it", async () => {
+    const user = userEvent.setup();
+    render(<Host start={none} signInEmail="one@example.com" />);
+    expect(hints).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "找 one@example.com 裡的帳單" }));
+    expect(await screen.findByText("臺灣銀行")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "找 one@example.com 裡的帳單" })).toBeNull();
+    chosen = "two@example.com";
+    await user.click(screen.getByRole("button", { name: "連結別的信箱" }));
+    expect(await screen.findByText("two@example.com")).toBeInTheDocument();
+    expect(hints).toEqual(["one@example.com", undefined]);
   });
 
   test("asks for the same mailbox again next time, and hides what was dealt with", async () => {

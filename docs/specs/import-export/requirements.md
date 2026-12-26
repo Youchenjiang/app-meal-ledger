@@ -112,6 +112,12 @@ THE SYSTEM SHALL not offer Gmail, and never ask a user to supply one.
 WHEN the user connects a mailbox
 THE SYSTEM SHALL ask Google for read-only access from the browser after a tap, keep the access token in memory only, and never use a client secret or a server.
 
+WHEN someone is signed in to MealLedger with Google
+THE SYSTEM SHALL offer once to find statements in that same mailbox, fill in its address for Google's own question, and let them connect other mailboxes too.
+
+WHEN someone signs in with Google
+THE SYSTEM SHALL not ask for access to mail; that is a question of its own, answered in the browser, and the answer never reaches a server.
+
 WHEN a mailbox is searched
 THE SYSTEM SHALL look only for recent mails with a PDF whose sender or subject names a known bank, and fetch their sender, subject, date, and attachment names, not their text.
 

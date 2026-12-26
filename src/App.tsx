@@ -67,6 +67,7 @@ import { SpendingOverview } from "./overview/SpendingOverview";
 import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
 import { readList, writeList } from "./appShell/listStorage";
 import { ConfirmActionButton } from "./appShell/ConfirmActionButton";
+import { googleAddress, MailOffer } from "./gmail/MailOffer";
 import { StatementImport, type StatementImportProps } from "./statements/StatementImport";
 import { ImportExportPanel, type ImportEntry } from "./importExport/ImportExportPanel";
 import { toImportedTransactionDraft } from "./importExport/recordDraft";
@@ -518,6 +519,7 @@ type AccountPageProps = Readonly<{
   onUnlinkIdentity: (identity: LinkedIdentity) => Promise<void>;
   onClaimLocalWorkspace: () => void;
   cloudRestore: CloudRestore;
+  onFindStatements: () => void;
   onSignOut: () => Promise<void>;
 }>;
 
@@ -2036,6 +2038,10 @@ function renderRoute({
           handoffCounts={handoffCounts}
           storageStatus={storageStatus}
           identities={identities}
+          onFindStatements={() => {
+            navigate(navItemFor("capture"));
+            window.history.replaceState(null, "", "/capture#statement");
+          }}
           onSignIn={onSignIn}
           onSignUp={onSignUp}
           onRequestPasswordReset={onRequestPasswordReset}
@@ -4385,13 +4391,14 @@ function VoiceCapturePage({
   // Someone who has no account yet can still say a sentence: the first save
   // creates a cash account, marked as new on the entry before they confirm.
   const starting = accounts.length === 0;
-  const [withStatement, setWithStatement] = useState(false);
+  const [withStatement, setWithStatement] = useState(() => window.location.hash === "#statement");
+  const { state: authState, identities } = useAuth();
 
   if (withStatement) {
     return (
       <section className="capture-layout">
-        <button className="quiet-action statement-back" type="button" onClick={() => setWithStatement(false)}>{t("statement.back")}</button>
-        <StatementImport accounts={accounts} records={records} categories={categories} onAddAccount={onAddAccount} onImport={onImport} onUndoImport={onUndoImport} onOpenLedger={onOpenLedger} />
+        <button className="quiet-action statement-back" type="button" onClick={() => { window.history.replaceState(null, "", window.location.pathname); setWithStatement(false); }}>{t("statement.back")}</button>
+        <StatementImport accounts={accounts} records={records} categories={categories} onAddAccount={onAddAccount} onImport={onImport} onUndoImport={onUndoImport} onOpenLedger={onOpenLedger} signInEmail={authState === "signed-in" ? googleAddress(identities) : ""} />
       </section>
     );
   }
@@ -5725,7 +5732,7 @@ function PasswordInput({ id, value, autoComplete, visible, onValueChange, onTogg
   );
 }
 
-function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches, handoffCounts, storageStatus, identities, onSignIn, onSignUp, onRequestPasswordReset, onRecoverPasswordFromLink, onUpdatePassword, onSignInWithOAuth, onLinkIdentity, onUnlinkIdentity, onClaimLocalWorkspace, cloudRestore, onSignOut }: AccountPageProps) {
+function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches, handoffCounts, storageStatus, identities, onSignIn, onSignUp, onRequestPasswordReset, onRecoverPasswordFromLink, onUpdatePassword, onSignInWithOAuth, onLinkIdentity, onUnlinkIdentity, onClaimLocalWorkspace, cloudRestore, onFindStatements, onSignOut }: AccountPageProps) {
   const isSignedIn = authState === "signed-in";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -5925,6 +5932,7 @@ function AccountPage({ headingId, authState, authMessage, cloudDataOwnerMatches,
           <span>{storageStatus.detail}</span>
         </output>
         <RestoreFromCloud {...cloudRestore} />
+        <MailOffer email={googleAddress(identities)} onLook={onFindStatements} />
         <fieldset className="linked-identities">
           <legend>{t("auth.signInMethods")}</legend>
           <ul>

@@ -10,6 +10,8 @@ export type MailOrigin = { email: string; key: string };
 
 type MailStatementsProps = Readonly<{
   clientId: string;
+  /** The mailbox someone signed in to Google with, or "". */
+  signInEmail?: string;
   settings: GmailSettings;
   onChange: (change: (settings: GmailSettings) => GmailSettings) => void;
   /** Hands over one attachment, to be opened like a file the user chose. */
@@ -18,7 +20,7 @@ type MailStatementsProps = Readonly<{
 }>;
 
 /** Lists the bank statements that wait in the user's own mailboxes. */
-export function MailStatements({ clientId, settings, onChange, onOpen, onDone }: MailStatementsProps) {
+export function MailStatements({ clientId, signInEmail = "", settings, onChange, onOpen, onDone }: MailStatementsProps) {
   const { t } = useI18n();
   const passes = useRef(new Map<string, Pass>());
   const [found, setFound] = useState<ReadonlyMap<string, MailStatement[]>>(new Map());
@@ -55,8 +57,9 @@ export function MailStatements({ clientId, settings, onChange, onOpen, onDone }:
     setFound((current) => new Map(current).set(email, statements));
   };
 
-  const connect = () => run("connect", async () => {
-    const pass = await askToRead(clientId);
+  // Signing in never gave leave to read mail, so Google asks for it here.
+  const connect = (hint?: string) => run("connect", async () => {
+    const pass = await askToRead(clientId, hint);
     const email = await addressOf(pass.token);
     passes.current.set(email, pass);
     onChange((current) => withMailbox(current, email));
@@ -76,6 +79,8 @@ export function MailStatements({ clientId, settings, onChange, onOpen, onDone }:
     setFound((current) => new Map([...current].filter(([box]) => box !== email)));
     if (!back) setProblem(t("gmail.stillAllowed", { email }));
   });
+
+  const own = settings.mailboxes.some((box) => box.email.toLowerCase() === signInEmail.toLowerCase()) ? "" : signInEmail;
 
   return (
     <section className="mail-statements" aria-labelledby="gmail-heading">
@@ -108,7 +113,8 @@ export function MailStatements({ clientId, settings, onChange, onOpen, onDone }:
         );
       })}
       {problem ? <p className="quick-account-error" role="alert">{problem}</p> : null}
-      <button className="secondary-action" type="button" disabled={Boolean(busy)} onClick={() => { void connect(); }}>{t(settings.mailboxes.length > 0 ? "gmail.connectAnother" : "gmail.connect")}</button>
+      {own ? <button className="secondary-action" type="button" disabled={Boolean(busy)} onClick={() => { void connect(own); }}>{t("gmail.connectOwn", { email: own })}</button> : null}
+      <button className={own ? "quiet-action" : "secondary-action"} type="button" disabled={Boolean(busy)} onClick={() => { void connect(); }}>{t(own || settings.mailboxes.length > 0 ? "gmail.connectAnother" : "gmail.connect")}</button>
       <p className="field-help">{t("gmail.hint")}</p>
     </section>
   );
