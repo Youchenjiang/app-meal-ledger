@@ -58,6 +58,9 @@ import { isAccountUnused, recordsOfAccount, renameAccountInDrafts, renameAccount
 import { readPendingSteps, renamePendingAccount } from "./ai/pendingCapture";
 import { CategoryTile } from "./taxonomy/CategoryTile";
 import { BalanceCheck, type BalanceFix } from "./overview/BalanceCheck";
+import { firstRepeatDate, isRepeating, nextRepeatDate, returnRepeat, withRepeatDate } from "./manualLedger/repeats";
+import { useRepeats, type Repeats } from "./manualLedger/useRepeats";
+import { RepeatList, RepeatsDue } from "./overview/MonthlyRepeats";
 import { SpendingOverview } from "./overview/SpendingOverview";
 import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
 import { readList, writeList } from "./appShell/listStorage";
@@ -411,27 +414,17 @@ function draftDisplayName(draft: TransactionDraft): string {
 // The row shows a compact MM/DD in its own narrow cell; the meta line keeps
 // the filterable dimensions (account · category) visible instead of spending
 // its space on a full date.
-// V1 recurrence has no frequency field: the next cycle is one month after the
-// record date, clamped to the last valid day of the target month when the day
-// does not exist there (accounting-rules.md: monthly recurrence on the 29th,
-// 30th, or 31st falls back to the last valid day).
-function addMonthsClamped(dateStr: string, months: number): string {
-  const [year, month, day] = dateStr.split("-").map(Number);
-  if (!year || !month || !day) return dateStr;
-  const target = new Date(Date.UTC(year, month - 1 + months, 1));
-  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
-  return `${target.getUTCFullYear()}-${String(target.getUTCMonth() + 1).padStart(2, "0")}-${String(Math.min(day, lastDay)).padStart(2, "0")}`;
-}
-
 function shortDateOf(value: string): string | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
   return match ? `${match[2]}/${match[3]}` : null;
 }
 
-// The MM/DD of the next scheduled occurrence, matching the row's date style.
+// The MM/DD this entry comes back on; one that does not repeat yet would start
+// from today, so that is the day to show.
 function nextCycleShortDate(record: LocalLedgerRecord): string | null {
-  const base = record.localDate || record.periodStart;
-  return base ? shortDateOf(addMonthsClamped(base, 1)) : null;
+  if (!record.localDate) return null;
+  const today = localToday();
+  return shortDateOf(isRepeating(record) ? nextRepeatDate(record, today) : firstRepeatDate(record.localDate, today));
 }
 
 function syncTargetLabel(target: CloudSyncQueueItem["target"]): string {
@@ -1273,6 +1266,18 @@ function AuthenticatedApp() {
     setCloudSyncQueue((current) => current.filter((item) => item.target !== "record" || item.targetId !== record.id));
   };
 
+  const repeats = useRepeats({
+    records,
+    setRecords,
+    accounts,
+    userId: authState === "signed-in" && cloudDataOwnerMatches && userId !== "local-user" ? userId : "local-user",
+    negativeBalancePolicy,
+    onWritten: (created, events) => {
+      setAuditEvents((current) => [...current, ...events]);
+      queueRecordBundle(created);
+    },
+  });
+
   const hasRecords = records.length > 0;
   useEffect(() => {
     if (hasRecords) keepStorage();
@@ -1388,6 +1393,7 @@ function AuthenticatedApp() {
           setAuditEvents,
           setCloudSyncQueue,
           queueRecordBundle,
+          repeats,
           cloudSyncIssues: cloudSyncQueue.filter((item) => item.state === "retryable-error" || item.state === "failed" || item.state === "conflict"),
           onRetryCloudSyncItem: (id) => setCloudSyncQueue((current) => retryCloudSyncItem(current, id, new Date().toISOString())),
           accounts,
@@ -1620,6 +1626,7 @@ type RouteRenderContext = {
   setAuditEvents: Dispatch<SetStateAction<LocalAuditEvent[]>>;
   setCloudSyncQueue: Dispatch<SetStateAction<CloudSyncQueueItem[]>>;
   queueRecordBundle: (records: LocalLedgerRecord[]) => void;
+  repeats: Repeats;
   cloudSyncIssues: CloudSyncQueueItem[];
   onRetryCloudSyncItem: (id: string) => void;
   accounts: LocalAccount[];
@@ -1683,6 +1690,7 @@ function renderRoute({
   setAuditEvents,
   setCloudSyncQueue,
   queueRecordBundle,
+  repeats,
   cloudSyncIssues,
   onRetryCloudSyncItem,
   accounts,
@@ -1763,7 +1771,8 @@ function renderRoute({
       }
     }
 
-    setRecords((current) => appendIdempotentRecords(current, bundle));
+    const today = localToday();
+    setRecords((current) => appendIdempotentRecords(current, { ...bundle, records: bundle.records.map((record) => record.linkedRecordId ? record : withRepeatDate(record, null, today)) }));
     setAuditEvents((current) => [...current, ...bundle.auditEvents]);
     queueRecordBundle(bundle.records);
     return null;
@@ -1822,7 +1831,7 @@ function renderRoute({
       // 真正刪除 removes the record and its bundle children (ADR 0007).
       const deleted = records.filter((item) => item.id === id || item.linkedRecordId === id);
       const deletedIds = new Set(deleted.map((item) => item.id));
-      setRecords((current) => current.filter((item) => !deletedIds.has(item.id)));
+      setRecords((current) => returnRepeat(current, id).filter((item) => !deletedIds.has(item.id)));
       setAuditEvents((current) => current.filter((event) => !deletedIds.has(event.targetId)));
       setCloudSyncQueue((current) => enqueueRecordRemoval(current, deleted, new Date().toISOString()));
       return;
@@ -1834,7 +1843,11 @@ function renderRoute({
     const now = new Date().toISOString();
     const results = bundle.map((item) => voidOfficialRecord(item, now));
     const voided = new Map(results.map((result) => [result.record.id, result.record]));
-    setRecords((current) => current.map((item) => voided.get(item.id) ?? item));
+    setRecords((current) => returnRepeat(current, id).map((item) => {
+      const gone = voided.get(item.id);
+      // A repeat that went back to the month before must not return with this one.
+      return gone ? { ...gone, recurrenceStatus: item.recurrenceStatus } : item;
+    }));
     setAuditEvents((current) => [...current, ...results.map((result) => result.auditEvent)]);
   };
 
@@ -1857,7 +1870,7 @@ function renderRoute({
 
   switch (route) {
     case "overview":
-      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} onSignIn={isSupabaseConfigured && authState !== "signed-in" ? () => navigate(navItemFor("settings")) : undefined} accountReports={calculateAccountReports(accounts, records)} closedAccountIds={new Set(accounts.filter((account) => account.closedAt).map((account) => account.id))} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} readCloudVersion={readCloudVersion} onKeepVersion={onKeepVersion} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} />;
+      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} onSignIn={isSupabaseConfigured && authState !== "signed-in" ? () => navigate(navItemFor("settings")) : undefined} accountReports={calculateAccountReports(accounts, records)} closedAccountIds={new Set(accounts.filter((account) => account.closedAt).map((account) => account.id))} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} readCloudVersion={readCloudVersion} onKeepVersion={onKeepVersion} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} repeats={repeats} onUndoRepeats={(ids) => ids.forEach(deleteRecord)} />;
     case "ledger":
       return (
         <LedgerPage
@@ -1901,8 +1914,9 @@ function renderRoute({
             const now = new Date().toISOString();
             // A transfer's fee is its own record, written on the same day; it
             // moves with the transfer it belongs to.
+            const changed = updateOfficialRecord(record, patch, now);
             const results = [
-              updateOfficialRecord(record, patch, now),
+              { ...changed, record: withRepeatDate(changed.record, record, localToday()) },
               ...(patch.localDate && patch.localDate !== record.localDate
                 ? records
                   .filter((item) => item.linkedRecordId === id && item.recordState !== "voided" && item.localDate === record.localDate)
@@ -2064,7 +2078,9 @@ function renderRoute({
   }
 }
 
-function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, onSignIn, accountReports, closedAccountIds, syncIssues, onRetrySyncItem, readCloudVersion, onKeepVersion, onFixBalance, onUndoFix }: Readonly<{
+function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, onSignIn, accountReports, closedAccountIds, syncIssues, onRetrySyncItem, readCloudVersion, onKeepVersion, onFixBalance, onUndoFix, repeats, onUndoRepeats }: Readonly<{
+  repeats: Repeats;
+  onUndoRepeats: (ids: string[]) => void;
   records: LocalLedgerRecord[];
   onOpenLedger: (filter?: LedgerPreset) => void;
   onCreateAccount: () => void;
@@ -2114,7 +2130,9 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
         </section>
       ) : (
         <>
+        <RepeatsDue repeats={repeats} today={localToday()} onUndo={onUndoRepeats} />
         <SpendingOverview
+          repeating={<RepeatList records={records} today={localToday()} onOpen={(recordId) => onOpenLedger({ recordId })} />}
           records={records.filter((record) => !isOpeningBalance(record))}
           today={localToday()}
           currency={accountReports[0].currency}
@@ -2239,7 +2257,7 @@ type LedgerFilterSort =
   | "category-asc"
   | "category-desc";
 
-export type LedgerPreset = { month?: string; category?: string; accountName?: string };
+export type LedgerPreset = { month?: string; category?: string; accountName?: string; /** Opens this entry's editor. */ recordId?: string };
 
 type LedgerFilters = {
   month: string | null;
@@ -2535,7 +2553,7 @@ function LedgerPage({
 }>) {
   const { t } = useI18n();
   const draftCount = drafts.length;
-  const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
+  const [editingRecordId, setEditingRecordId] = useState<string | null>(preset?.recordId ?? null);
   const [editingUnresolvedId, setEditingUnresolvedId] = useState<string | null>(null);
   const [deleteConfirmRecordId, setDeleteConfirmRecordId] = useState<string | null>(null);
   const [draftMessage, setDraftMessage] = useState("");
@@ -3052,6 +3070,8 @@ function RecordEditor({
       if (supportsRecurrence && (
         recurrenceChoice !== record.recurrenceChoice
         || recurrenceAmountMode !== record.recurrenceAmountMode
+        // Switched on again after it was stopped, with the same choice as then.
+        || (recurrenceExpanded && !isRecurring && recurrenceChoice !== "current-cycle-only")
       )) {
         patch.recurrenceChoice = recurrenceChoice;
         patch.recurrenceAmountMode = recurrenceAmountMode;
@@ -3204,8 +3224,8 @@ function RecordEditor({
           type="button"
           onClick={() => {
             setRecurrenceExpanded(true);
-            // Clicking 設為週期 expresses recurring intent: default to the safe
-            // "ask me next cycle" choice instead of leaving 僅本期 selected.
+            // Asking for a repeat means one is wanted: start from the safe
+            // "ask me first" choice instead of leaving it off.
             if (record.recurrenceChoice === "current-cycle-only") setRecurrenceChoice("prompt-next-cycle");
           }}
         >
@@ -4147,9 +4167,9 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                 <fieldset className="recurrence-control" aria-label={t("capture.nextCycleLegend")}>
                   <legend>
                     {t("capture.nextCycleLegend")}
-                    {form.recurrenceChoice !== "current-cycle-only" && (form.date || form.periodStart) ? (
+                    {form.recurrenceChoice !== "current-cycle-only" && form.date ? (
                       <span className="recurrence-legend-date">
-                        {" · "}{t("ledger.monthlyCadence")}{form.date || form.periodStart ? ` ${shortDateOf(addMonthsClamped(form.date || form.periodStart, 1))}` : ""}
+                        {" · "}{t("ledger.monthlyCadence")} {shortDateOf(firstRepeatDate(form.date, localToday()))}
                       </span>
                     ) : null}
                   </legend>

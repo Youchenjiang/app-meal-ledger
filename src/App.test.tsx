@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./App";
+import { localToday, shiftMonth } from "./appShell/dates";
 import { readList, writeList } from "./appShell/listStorage";
 import { LanguageProvider } from "./i18n/react";
 import type { LocalLedgerRecord } from "./manualLedger/records";
@@ -808,34 +809,34 @@ describe("App shell draft flow", () => {
     await user.clear(screen.getByLabelText("金額", { exact: true }));
     await user.type(screen.getByLabelText("金額", { exact: true }), "417");
 
-    const recurrence = screen.getByLabelText("記錄行為");
-    expect(within(recurrence).getByRole("option", { name: "下期自動記錄" })).toBeEnabled();
-    // 僅本期 has no next cycle: a hint replaces the dead next-cycle controls.
-    expect(screen.getByText("此記錄只記錄本期，不會重複。")).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: "下期金額可能變動" })).not.toBeInTheDocument();
+    const recurrence = screen.getByLabelText("下個月要怎麼記");
+    expect(within(recurrence).getByRole("option", { name: "到時候自動記" })).toBeEnabled();
+    // 不重複 has no next cycle: a hint replaces the dead next-cycle controls.
+    expect(screen.getByText("只記這一次，之後不會再問。")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "每個月金額不一樣" })).not.toBeInTheDocument();
 
     // Picking a recurring behavior reveals the amount control and the schedule.
     await user.selectOptions(recurrence, "prompt-next-cycle");
-    await user.click(screen.getByRole("checkbox", { name: "下期金額可能變動" }));
-    expect(within(recurrence).getByRole("option", { name: "下期自動記錄" })).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: "每個月金額不一樣" }));
+    expect(within(recurrence).getByRole("option", { name: "到時候自動記" })).toBeDisabled();
 
-    await user.click(screen.getByRole("checkbox", { name: "下期金額可能變動" }));
+    await user.click(screen.getByRole("checkbox", { name: "每個月金額不一樣" }));
     await user.selectOptions(recurrence, "auto-record-next-cycle");
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
     await user.click(screen.getByRole("button", { name: "開啟明細" }));
 
     // Cycle controls live in the floating record dialog footer.
     await user.click(screen.getByRole("button", { name: "編輯" }));
-    expect(screen.getByRole("button", { name: "暫停週期" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "取消週期" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "暫停週期" }));
-    expect(screen.getByRole("button", { name: "恢復週期" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "恢復週期" }));
-    expect(screen.getByRole("button", { name: "暫停週期" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "取消週期" }));
+    expect(screen.getByRole("button", { name: "先暫停" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "不再重複" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "先暫停" }));
+    expect(screen.getByRole("button", { name: "繼續" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "繼續" }));
+    expect(screen.getByRole("button", { name: "先暫停" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "不再重複" }));
     await user.click(screen.getByRole("button", { name: "確認" }));
-    expect(screen.queryByRole("button", { name: "暫停週期" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "取消週期" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "先暫停" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "不再重複" })).not.toBeInTheDocument();
   });
 
   test("converts an unresolved expense in place after completing its details", async () => {
@@ -2176,26 +2177,26 @@ describe("ledger days and filters", () => {
 
   test("turns an existing record into a recurring expense from the ledger editor", async () => {
     const user = userEvent.setup();
-    await seedLedger(user, [seedRecord({ id: "r1", kind: "expense", amount: "80", counterparty: "7-11", itemName: "咖啡" })]);
+    await seedLedger(user, [seedRecord({ id: "r1", localDate: "2099-08-17", kind: "expense", amount: "80", counterparty: "7-11", itemName: "咖啡" })]);
 
     await user.click(screen.getByRole("button", { name: "編輯" }));
     // Non-recurring records keep the cycle controls collapsed behind a
     // one-line entry point; expanding it defaults to a real recurring choice
     // (ask me next cycle) and shows a live schedule preview.
-    await user.click(screen.getByRole("button", { name: "設為週期" }));
-    expect(screen.getByLabelText("記錄行為")).toHaveValue("prompt-next-cycle");
+    await user.click(screen.getByRole("button", { name: "每個月都有這筆" }));
+    expect(screen.getByLabelText("下個月要怎麼記")).toHaveValue("prompt-next-cycle");
     expect(screen.getByText(/每月 09\/17/)).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("記錄行為"), "auto-record-next-cycle");
+    await user.selectOptions(screen.getByLabelText("下個月要怎麼記"), "auto-record-next-cycle");
     await user.click(screen.getByRole("button", { name: "儲存變更" }));
 
     // The record is now recurring: the edit dialog offers pause/cancel, and the
     // cycle summary shows the concrete schedule (monthly cadence + next date +
     // next amount) instead of abstract settings labels.
     await user.click(screen.getByRole("button", { name: "編輯" }));
-    expect(screen.getByRole("button", { name: "暫停週期" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "取消週期" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "先暫停" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "不再重複" })).toBeInTheDocument();
     expect(screen.getByText(/每月 09\/17/)).toBeInTheDocument();
-    expect(screen.getByText(/下期自動記錄 · \$80/)).toBeInTheDocument();
+    expect(screen.getByText(/到時候自動記 · \$80/)).toBeInTheDocument();
 
     const stored = JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<{
       recurrenceChoice: string;
@@ -2229,7 +2230,7 @@ describe("ledger days and filters", () => {
 
     // Editing the amount alone must not silently resume a paused cycle.
     await user.click(screen.getByRole("button", { name: "編輯" }));
-    expect(screen.getByRole("button", { name: "恢復週期" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "繼續" })).toBeInTheDocument();
     expect(screen.getByText("已暫停")).toBeInTheDocument();
 
     const stored = JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<{
@@ -2242,16 +2243,16 @@ describe("ledger days and filters", () => {
 
   test("collapses an expanded cycle-settings preview back to the one-line entry", async () => {
     const user = userEvent.setup();
-    await seedLedger(user, [seedRecord({ id: "r1", kind: "expense", amount: "80", counterparty: "7-11", itemName: "咖啡" })]);
+    await seedLedger(user, [seedRecord({ id: "r1", localDate: "2099-08-17", kind: "expense", amount: "80", counterparty: "7-11", itemName: "咖啡" })]);
 
     await user.click(screen.getByRole("button", { name: "編輯" }));
-    await user.click(screen.getByRole("button", { name: "設為週期" }));
-    expect(screen.getByLabelText("記錄行為")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "每個月都有這筆" }));
+    expect(screen.getByLabelText("下個月要怎麼記")).toBeInTheDocument();
 
     // Collapsing the preview hides the controls and restores the entry point.
-    await user.click(screen.getByRole("button", { name: "收合週期設定" }));
-    expect(screen.queryByLabelText("記錄行為")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "設為週期" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "收起來" }));
+    expect(screen.queryByLabelText("下個月要怎麼記")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "每個月都有這筆" })).toBeInTheDocument();
 
     // Saving without touching the cycle keeps the record non-recurring.
     await user.click(screen.getByRole("button", { name: "儲存變更" }));
@@ -2259,24 +2260,77 @@ describe("ledger days and filters", () => {
     expect(stored[0].recurrenceStatus).toBe("inactive");
   });
 
-  test("shows a hint instead of dead next-cycle controls while 僅本期 is selected", async () => {
+  test("shows a hint instead of dead next-cycle controls while 不重複 is selected", async () => {
     const user = userEvent.setup();
-    await seedLedger(user, [seedRecord({ id: "r1", kind: "expense", amount: "80", counterparty: "7-11", itemName: "咖啡" })]);
+    await seedLedger(user, [seedRecord({ id: "r1", localDate: "2099-08-17", kind: "expense", amount: "80", counterparty: "7-11", itemName: "咖啡" })]);
 
     await user.click(screen.getByRole("button", { name: "編輯" }));
-    await user.click(screen.getByRole("button", { name: "設為週期" }));
-    await user.selectOptions(screen.getByLabelText("記錄行為"), "current-cycle-only");
+    await user.click(screen.getByRole("button", { name: "每個月都有這筆" }));
+    await user.selectOptions(screen.getByLabelText("下個月要怎麼記"), "current-cycle-only");
 
-    // 僅本期 means there is no next cycle: the amount-variance checkbox (and
+    // 不重複 means there is no next cycle: the amount-variance checkbox (and
     // the schedule preview) are meaningless, so a hint replaces them.
-    expect(screen.getByText("此記錄只記錄本期，不會重複。")).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: "下期金額可能變動" })).not.toBeInTheDocument();
+    expect(screen.getByText("只記這一次，之後不會再問。")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "每個月金額不一樣" })).not.toBeInTheDocument();
     expect(screen.queryByText(/每月 09\/17/)).not.toBeInTheDocument();
 
     // Choosing a recurring behavior brings the controls and schedule back.
-    await user.selectOptions(screen.getByLabelText("記錄行為"), "auto-record-next-cycle");
-    expect(screen.getByRole("checkbox", { name: "下期金額可能變動" })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("下個月要怎麼記"), "auto-record-next-cycle");
+    expect(screen.getByRole("checkbox", { name: "每個月金額不一樣" })).toBeInTheDocument();
     expect(screen.getByText(/每月 09\/17/)).toBeInTheDocument();
+  });
+
+  describe("monthly entries that came due", () => {
+    const lastMonth = shiftMonth(localToday().slice(0, 7), -1);
+    const rent = (overrides: Partial<LocalLedgerRecord> = {}) => seedRecord({
+      id: "rent", localDate: `${lastMonth}-01`, amount: "12000", counterparty: "房東", itemName: "房租",
+      recurrenceChoice: "auto-record-next-cycle", recurrenceAmountMode: "fixed", recurrenceStatus: "active",
+      repeatDay: 1, repeatNext: `${localToday().slice(0, 7)}-01`, ...overrides,
+    });
+    const stored = () => JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as LocalLedgerRecord[];
+
+    async function openOverview(user: ReturnType<typeof userEvent.setup>, records: LocalLedgerRecord[]) {
+      window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-wallet", name: "錢包", currency: "TWD" }]));
+      window.localStorage.setItem("mealledger.manual-ledger.records", JSON.stringify(records));
+      renderWorkspace("/");
+      await openWorkspace(user);
+    }
+
+    test("records one by itself, says so, and undo leaves this month out", async () => {
+      const user = userEvent.setup();
+      await openOverview(user, [rent()]);
+      expect(await screen.findByText("每月的帳記好了：房租 $12,000")).toBeInTheDocument();
+      expect(stored()).toHaveLength(2);
+      expect(stored()[1]).toMatchObject({ localDate: `${localToday().slice(0, 7)}-01`, amount: "12000", recurrenceStatus: "active" });
+
+      await user.click(screen.getByRole("button", { name: "復原" }));
+      expect(screen.queryByText("每月的帳記好了：房租 $12,000")).not.toBeInTheDocument();
+      expect(stored().map((record) => [record.recordState, record.recurrenceStatus])).toEqual([["active", "active"], ["voided", "inactive"]]);
+    });
+
+    test("asks for a bill whose amount changes, and records what was typed", async () => {
+      const user = userEvent.setup();
+      await openOverview(user, [rent({ itemName: "電費", amount: "900", recurrenceChoice: "prompt-next-cycle", recurrenceAmountMode: "variable" })]);
+      expect(stored()).toHaveLength(1);
+      await user.click(screen.getByRole("button", { name: "記下「電費」" }));
+      expect(screen.getByRole("alert")).toHaveTextContent("先填這次的金額。");
+      await user.type(screen.getByRole("textbox", { name: "「電費」這次的金額" }), "1230");
+      await user.click(screen.getByRole("button", { name: "記下「電費」" }));
+      expect(await screen.findByText("每月的帳記好了：電費 $1,230")).toBeInTheDocument();
+      expect(screen.queryByText("這些要記下嗎？")).not.toBeInTheDocument();
+      expect(stored()[1]).toMatchObject({ amount: "1230", recurrenceStatus: "active" });
+    });
+
+    test("not this time records nothing, and the list opens the entry to stop it", async () => {
+      const user = userEvent.setup();
+      await openOverview(user, [rent({ recurrenceChoice: "prompt-next-cycle" })]);
+      await user.click(screen.getByRole("button", { name: "「房租」這次沒有" }));
+      expect(screen.queryByText("這些要記下嗎？")).not.toBeInTheDocument();
+      expect(stored()).toHaveLength(1);
+
+      await user.click(within(screen.getByRole("region", { name: "每個月都有的" })).getByRole("button", { name: "房租" }));
+      expect(screen.getByRole("button", { name: "不再重複" })).toBeInTheDocument();
+    });
   });
 
   test("clamps the next cycle to the last valid day of short months", async () => {
@@ -2284,7 +2338,7 @@ describe("ledger days and filters", () => {
     await seedLedger(user, [seedRecord({
       id: "r1",
       kind: "expense",
-      localDate: "2026-01-31",
+      localDate: "2099-01-31",
       amount: "80",
       counterparty: "7-11",
       itemName: "咖啡",

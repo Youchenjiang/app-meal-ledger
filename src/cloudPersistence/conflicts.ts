@@ -35,6 +35,9 @@ export function keepCloudVersion(record: LocalLedgerRecord, cloud: LocalLedgerRe
     recurrenceChoice: record.recurrenceChoice,
     recurrenceAmountMode: record.recurrenceAmountMode,
     recurrenceStatus: record.recurrenceStatus,
+    repeatNext: record.repeatNext,
+    repeatDay: record.repeatDay,
+    repeatOf: record.repeatOf,
   };
 }
 

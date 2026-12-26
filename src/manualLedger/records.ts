@@ -41,6 +41,11 @@ export type LocalLedgerRecord = {
   recurrenceChoice: RecurrenceChoice;
   recurrenceAmountMode: TransactionDraft["recurrenceAmountMode"];
   recurrenceStatus: LocalRecurrenceStatus;
+  /** When this entry comes back next, and the day of the month it was set for (the 31st stays the 31st after February). */
+  repeatNext?: string;
+  repeatDay?: number;
+  /** The month before, when this entry is a later occurrence of it. */
+  repeatOf?: string;
   reason: string;
   timePrecision: TransactionDraft["timePrecision"];
   periodStart: string;

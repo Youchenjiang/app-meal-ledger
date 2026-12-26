@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useI18n } from "../i18n/react";
 import { friendlyDate, friendlyMonth, shiftMonth } from "../appShell/dates";
@@ -14,12 +14,14 @@ const TOP_CATEGORIES = 5;
 const RECENT_ENTRIES = 5;
 
 /** The question people open the app with: how much today, and how is the month going. */
-export function SpendingOverview({ records, today, currency, onOpenLedger }: Readonly<{
+export function SpendingOverview({ records, today, currency, onOpenLedger, repeating }: Readonly<{
   records: readonly LocalLedgerRecord[];
   today: string;
   // Shown with zeros while nothing has been recorded this month.
   currency: string;
-  onOpenLedger: (filter?: { month: string; category: string }) => void;
+  onOpenLedger: (filter?: { month: string; category: string } | { recordId: string }) => void;
+  /** The monthly entries, shown after the recent ones. */
+  repeating?: ReactNode;
 }>) {
   const { t } = useI18n();
   const thisMonth = today.slice(0, 7);
@@ -99,7 +101,7 @@ export function SpendingOverview({ records, today, currency, onOpenLedger }: Rea
             {recent.map((record) => (
               <li key={record.id}>
                 <CategoryTile category={record.category} kind={record.kind} />
-                <span className="spending-recent-name">{recordTitle(record)}</span>
+                <button className="spending-category-name" type="button" onClick={() => onOpenLedger({ recordId: record.id })}>{recordTitle(record)}</button>
                 <span className={`spending-recent-amount ${isMoneyIn(record) ? "money-in" : ""}`}>
                   {isMoneyIn(record) ? "+" : ""}{formatAmountString(record.amount, record.currency)}
                 </span>
@@ -111,6 +113,7 @@ export function SpendingOverview({ records, today, currency, onOpenLedger }: Rea
           </ul>
         </section>
       ) : null}
+      {repeating}
     </div>
   );
 }

@@ -86,6 +86,8 @@ Monthly recurrence on the 29th, 30th, or 31st should default to "last valid day 
 
 Recurrence changes affect future occurrences only by default. Retroactive changes require an explicit user action and audit trail.
 
+The latest occurrence carries the repeat. When the next one is recorded, by the app or on the user's answer, it takes the repeat over, so an edited amount or account applies from there on. Occurrences missed while the app was closed are recorded, or asked about, on the day they were due when it is next opened. An entry with the same names and account within ten days of the due day (and the same amount, when it is fixed) counts as that month's occurrence. Auto-record falls back to asking when the account is no longer in use or the negative-balance rule refuses it. Deleting an occurrence leaves the repeat running.
+
 Pause stops creating future reminders or records. Resume starts from the next eligible cycle and should not backfill skipped cycles unless the user asks.
 
 V1 reminder timing defaults to the due date. Reminder lead time, email reminders, push notifications, and cash-flow forecasts are post-V1 unless added explicitly.

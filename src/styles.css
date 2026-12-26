@@ -1977,6 +1977,62 @@ button.spending-category-name:focus-visible::after {
   grid-column: 2 / 4;
 }
 
+.spending-recent li {
+  position: relative;
+}
+
+.repeats-due {
+  display: grid;
+  gap: 14px;
+}
+
+.repeats-due .import-result > span {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.repeats-due ul {
+  display: grid;
+  gap: 12px;
+}
+
+.repeats-due form {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-surface);
+}
+
+.repeats-due .category-tile {
+  grid-row: 1 / 3;
+}
+
+.repeats-due-actions {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.repeats-due-actions input {
+  flex: 1 1 110px;
+  min-width: 0;
+}
+
+.repeats-due-actions .primary-action {
+  flex: 1 1 110px;
+}
+
+.repeats-due .form-error {
+  grid-column: 1 / -1;
+}
+
 @media (min-width: 900px) {
   .spending {
     grid-template-columns: repeat(2, minmax(0, 1fr));
