@@ -650,7 +650,7 @@ export const zhTW: Record<string, string> = {
   "statement.reading": "讀取中…",
   "statement.passwordLabel": "「{file}」有密碼",
   "statement.passwordHelp": "密碼通常寫在銀行的信裡，多半是身分證字號。這裡只拿來開檔，不會存，也不會傳出去。瀏覽器如果問要不要記住密碼，選不要。",
-  "statement.wrongPassword": "密碼不對，再試一次。英文字母要大寫。",
+  "statement.stillLocked": "密碼不對，再試一次。英文字母要大寫。",
   "statement.open": "打開",
   "statement.error.not-pdf": "這個檔案不是 PDF，目前只讀得懂 PDF 帳單。",
   "statement.error.broken": "這個檔案打不開，可能沒下載完整。重新下載一次再試。",

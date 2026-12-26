@@ -1438,8 +1438,12 @@ h2 {
   margin-left: -8px;
 }
 
-.statement-entry {
+.capture-layout > .statement-entry {
   justify-self: center;
+}
+
+.capture-layout > .statement-back {
+  justify-self: start;
 }
 
 .statement-password {
@@ -1486,24 +1490,26 @@ h2 {
 
 .statement-rows > li {
   display: grid;
-  gap: 4px;
-  padding: 8px 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 10px;
+  padding: 6px 0;
   border-top: 1px solid var(--border-soft);
 }
 
 .statement-rows > li > label {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
+  grid-row: 1 / 3;
+  grid-template-columns: 24px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
-  min-height: 44px;
+  min-height: 48px;
   cursor: pointer;
 }
 
 .statement-rows input[type="checkbox"] {
   width: 20px;
-  min-height: 20px;
   height: 20px;
+  min-height: 20px;
   margin: 0;
 }
 
@@ -1523,6 +1529,10 @@ h2 {
 }
 
 .statement-row-amount {
+  grid-column: 2;
+  align-self: center;
+  justify-self: end;
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -1532,24 +1542,30 @@ h2 {
 }
 
 .statement-rows select {
-  justify-self: start;
-  max-width: calc(100% - 34px);
-  min-height: 44px;
-  margin-left: 34px;
-  padding: 6px 10px;
-  border: 1px solid var(--border-strong);
+  grid-column: 2;
+  justify-self: end;
+  max-width: 132px;
+  min-height: 32px;
+  padding: 2px 6px;
+  border: 1px solid var(--border-soft);
   border-radius: 6px;
   color: var(--text-primary);
   background: var(--bg-surface);
   font: inherit;
+  font-size: 14px;
 }
 
+/* Reaches down behind the navigation, whose round button stands out above it. */
 .statement-save {
   position: sticky;
-  bottom: calc(var(--mobile-nav-height, 72px) + env(safe-area-inset-bottom, 0px));
+  bottom: 0;
   display: grid;
   gap: 4px;
-  padding: 8px 0;
+  padding: 8px 0 calc(var(--nav-height) + 24px + env(safe-area-inset-bottom, 0px));
+  background: var(--bg-page);
+}
+
+.panel .statement-save {
   background: var(--bg-surface);
 }
 

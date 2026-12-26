@@ -1,5 +1,4 @@
-import type { StatementLine } from "./lines";
-import { linesFrom, type PlacedText } from "./lines";
+import { linesFrom, type PlacedText, type StatementLine } from "./lines";
 
 // Opens a statement file and returns its text with the place of every word.
 //

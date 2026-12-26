@@ -649,7 +649,7 @@ export const enUS: Record<string, string> = {
   "statement.reading": "Reading…",
   "statement.passwordLabel": "“{file}” has a password",
   "statement.passwordHelp": "The bank’s email usually says what it is, often your national ID number. It is used here to open the file, and is neither stored nor sent. If your browser offers to remember it, choose no.",
-  "statement.wrongPassword": "That password did not work. Try again, with letters in capitals.",
+  "statement.stillLocked": "That password did not work. Try again, with letters in capitals.",
   "statement.open": "Open",
   "statement.error.not-pdf": "This file is not a PDF, and only PDF statements can be read for now.",
   "statement.error.broken": "This file cannot be opened. It may not have downloaded fully, so download it again.",

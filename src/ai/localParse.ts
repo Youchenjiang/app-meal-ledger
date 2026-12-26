@@ -310,8 +310,8 @@ export const KNOWN_SHOPS = [
   "Uber Eats", "foodpanda", "中油", "台塑", "台灣高鐵",
 ];
 
-const FOOD_WORDS = /麵|飯|餐|鍋|粥|餃|包子|饅頭|便當|壽司|漢堡|薯條|炸雞|雞排|牛排|披薩|pizza|三明治|吐司|蛋餅|燒餅|油條|豆漿|沙拉|滷味|小吃|湯|關東煮|飯糰|熱狗|義大利|咖哩|拉麵|火鍋|燒烤|食|breakfast|lunch|dinner|noodle|rice/iu;
-const DRINK_WORDS = /咖啡|拿鐵|美式|奶茶|紅茶|綠茶|青茶|烏龍|飲料|珍奶|果汁|可樂|啤酒|手搖|茶|coffee|latte|tea/iu;
+const FOOD_WORDS = /麥當勞|肯德基|摩斯|漢堡王|必勝客|達美樂|薩莉亞|鼎泰豐|八方雲集|四海遊龍|三商巧福|爭鮮|藏壽司|一蘭|一風堂|uber\s*eats|foodpanda|麵|飯|餐|鍋|粥|餃|包子|饅頭|便當|壽司|漢堡|薯條|炸雞|雞排|牛排|披薩|pizza|三明治|吐司|蛋餅|燒餅|油條|豆漿|沙拉|滷味|小吃|湯|關東煮|飯糰|熱狗|義大利|咖哩|拉麵|火鍋|燒烤|食|breakfast|lunch|dinner|noodle|rice/iu;
+const DRINK_WORDS = /星巴克|路易莎|cama|五十嵐|清心|可不可|85度c|咖啡|拿鐵|美式|奶茶|紅茶|綠茶|青茶|烏龍|飲料|珍奶|果汁|可樂|啤酒|手搖|茶|coffee|latte|tea/iu;
 const SNACK_WORDS = /點心|蛋糕|麵包|餅乾|甜點|冰淇淋|巧克力|零食|下午茶|豆花|雞蛋糕|snack|cake/iu;
 
 type CategoryRule = { pattern: RegExp; candidates: readonly string[] };

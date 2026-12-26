@@ -4320,7 +4320,7 @@ function VoiceCapturePage({
   if (withStatement) {
     return (
       <section className="capture-layout">
-        <button className="quiet-action align-start" type="button" onClick={() => setWithStatement(false)}>{t("statement.back")}</button>
+        <button className="quiet-action statement-back" type="button" onClick={() => setWithStatement(false)}>{t("statement.back")}</button>
         <StatementImport accounts={accounts} records={records} categories={categories} onAddAccount={onAddAccount} onImport={onImport} onUndoImport={onUndoImport} onOpenLedger={onOpenLedger} />
       </section>
     );

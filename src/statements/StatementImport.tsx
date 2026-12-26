@@ -54,7 +54,7 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
     setBusy(false);
     if (result.kind === "password") {
       setLocked(file);
-      setError(result.wrong ? t("statement.wrongPassword") : "");
+      setError(result.wrong ? t("statement.stillLocked") : "");
       return;
     }
     if (result.kind !== "lines") {
@@ -149,11 +149,13 @@ function PasswordForm({ name, error, busy, onOpen, onCancel }: Readonly<{ name: 
   );
 }
 
+const BANK_NAMES: Record<string, string> = { 台銀: "臺灣銀行", 中信: "中國信託", 合庫: "合作金庫", 一銀: "第一銀行", 彰銀: "彰化銀行", 土銀: "土地銀行", 遠銀: "遠東銀行" };
+
 /** The account of the bank that the statement names, when there is exactly one. */
 function likelyAccount(heading: string, accounts: readonly LocalAccount[]): { account: string; bank: string } {
   const banks = [...banksIn(heading.replace(/中華郵政|網路郵局/gu, "郵局"))];
   const same = accounts.filter((account) => [...banksIn(account.name.replace(/臺/gu, "台"))].some((bank) => banks.includes(bank)));
-  return { account: same.length === 1 ? same[0].name : "", bank: banks.length === 1 ? banks[0] : "" };
+  return { account: same.length === 1 ? same[0].name : "", bank: banks.length === 1 ? BANK_NAMES[banks[0]] ?? banks[0] : "" };
 }
 
 function StatementReview({ opened, accounts, records, categories, onAddAccount, onImport, onSaved }: Readonly<{
@@ -291,7 +293,7 @@ function StatementRow({ choice, currency, picked, category, categories, onPick, 
   return (
     <li className={picked ? "picked" : ""}>
       <label>
-        <input type="checkbox" checked={picked} disabled={!kind} onChange={(event) => onPick(event.target.checked)} />
+        <input type="checkbox" checked={picked} disabled={!kind} aria-describedby={`statement-amount-${entry.id}`} onChange={(event) => onPick(event.target.checked)} />
         <span className="statement-row-main">
           <strong>{title}</strong>
           <small>{facts}</small>
@@ -299,8 +301,8 @@ function StatementRow({ choice, currency, picked, category, categories, onPick, 
           {kind === "transfer" ? <small>{t("statement.toCash")}</small> : null}
           {kind === null ? <small>{t("statement.cashMissing")}</small> : null}
         </span>
-        <span className="statement-row-amount">{entry.direction === "in" ? `+${amount}` : amount}</span>
       </label>
+      <span className="statement-row-amount" id={`statement-amount-${entry.id}`}>{entry.direction === "in" ? `+${amount}` : amount}</span>
       {picked && kind !== "transfer" ? (
         <select aria-label={t("statement.categoryFor", { name: title })} value={category} onChange={(event) => onCategory(event.target.value)}>
           <option value="" disabled>{t("capture.selectCategory")}</option>
@@ -324,7 +326,7 @@ function LayoutToShare({ lines, open = false }: Readonly<{ lines: StatementLine[
       <p className="field-help">{t("statement.layoutHint")}</p>
       <textarea className="statement-layout" readOnly rows={10} aria-label={t("statement.layoutTitle")} value={text} />
       <button className="secondary-action" type="button" onClick={() => { void copy(); }}>{t("statement.layoutCopy")}</button>
-      {copied !== null ? <p className="field-help" role="status">{t(copied ? "statement.layoutCopied" : "statement.layoutCopyFailed")}</p> : null}
+      {copied !== null ? <output className="field-help">{t(copied ? "statement.layoutCopied" : "statement.layoutCopyFailed")}</output> : null}
     </details>
   );
 }
