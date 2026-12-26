@@ -38,6 +38,7 @@ export function keepCloudVersion(record: LocalLedgerRecord, cloud: LocalLedgerRe
     repeatNext: record.repeatNext,
     repeatDay: record.repeatDay,
     repeatOf: record.repeatOf,
+    startKnownOn: record.startKnownOn,
   };
 }
 

@@ -1,6 +1,8 @@
 import { useMemo, useState, type ChangeEvent, type ReactNode } from "react";
 import { friendlyDate, localToday } from "../appShell/dates";
 import { useI18n } from "../i18n/react";
+import { AccountStartOffer } from "../manualLedger/AccountStartOffer";
+import type { EarlierStart } from "../manualLedger/accountStart";
 import { createLocalAccount, type LocalAccount } from "../manualLedger/accounts";
 import { createMultiTableExportWithProgress, serializeCleanCsv, serializeCleanJson } from "../manualLedger/export";
 import type { ManualRecordKind } from "../manualLedger/kinds";
@@ -102,15 +104,18 @@ function newImportId(): string {
   return `import-row-${crypto.randomUUID()}`;
 }
 
+const NOT_MOVED: { starts: EarlierStart[]; message: string } = { starts: [], message: "" };
+
 type Decision = "imported" | "same" | "draft";
 
-function ImportSection({ accounts, records, categories, onAddAccount, onImport, onUndoImport, onDraft, onOpenLedger }: ImportExportPanelProps) {
+function ImportSection({ accounts, records, categories, onAddAccount, onImport, onUndoImport, onMoveStart, onDraft, onOpenLedger }: ImportExportPanelProps) {
   const { t } = useI18n();
   const [file, setFile] = useState<ImportFile | null>(null);
   const [error, setError] = useState("");
   const [decisions, setDecisions] = useState<ReadonlyMap<number, Decision>>(new Map());
   const [choices, setChoices] = useState<ImportChoices>({});
   const [lastImport, setLastImport] = useState<string[]>([]);
+  const [moved, setMoved] = useState(NOT_MOVED);
   const review = useMemo(
     () => file ? reviewImport(file, accounts, categories, choices) : null,
     [accounts, categories, choices, file],
@@ -145,11 +150,13 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
     const imported = new Set(result.imported);
     decide(items.filter((item) => imported.has(item.importId)), "imported");
     setError(result.reason ?? (imported.size < items.length ? t("import.someFailed", { count: items.length - imported.size }) : ""));
-    if (imported.size > 0) setLastImport([...imported]);
+    if (imported.size === 0) return;
+    setLastImport([...imported]);
+    setMoved(NOT_MOVED);
   };
 
   const undo = () => {
-    onUndoImport(lastImport);
+    onUndoImport(lastImport, moved.starts);
     const undone = new Set(lastImport);
     const rows = new Set(review?.items.filter((item) => undone.has(item.importId)).map((item) => item.rowNumber));
     setDecisions((current) => new Map([...current].filter(([row]) => !rows.has(row))));
@@ -187,11 +194,20 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
       {error ? <p className="quick-account-error" role="alert">{error}</p> : null}
       {lastImport.length > 0 ? (
         <output className="import-result">
-          <span>{t("import.imported", { count: lastImport.length })}</span>
+          <span>{t("import.imported", { count: lastImport.length })} {moved.message}</span>
           <button className="quiet-action" type="button" onClick={undo}>{t("ai.undo")}</button>
           <button className="quiet-action" type="button" onClick={onOpenLedger}>{t("capture.openLedger")}</button>
         </output>
       ) : null}
+      <AccountStartOffer
+        importIds={lastImport}
+        moved={moved.starts}
+        accounts={accounts}
+        records={records}
+        onMoveStart={onMoveStart}
+        onMoved={(start, message) => setMoved(({ starts }) => ({ starts: [...starts, start], message }))}
+        onError={setError}
+      />
       {file && file.unusedHeaders.length > 0 ? <p className="field-help">{t("import.unused", { fields: file.unusedHeaders.join("、") })}</p> : null}
       {review ? (
         <>

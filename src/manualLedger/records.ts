@@ -57,6 +57,8 @@ export type LocalLedgerRecord = {
   createdAt: string;
   updatedAt: string;
   linkedRecordId?: string;
+  /** The day the user's figure for an account was true, when older entries moved its start to an earlier one. */
+  startKnownOn?: string;
   /** The id this entry had in the file it was imported from, so later files can still refer to it. */
   importedFromId?: string;
   /** The version the cloud had when this entry was brought back from it. */
@@ -104,6 +106,7 @@ export type EditableRecordFields = Pick<
   | "recurrenceChoice"
   | "recurrenceAmountMode"
   | "recurrenceStatus"
+  | "startKnownOn"
 >;
 
 export type UnresolvedExpenseConversion = Pick<

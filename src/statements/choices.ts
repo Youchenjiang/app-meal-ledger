@@ -170,27 +170,3 @@ export function openingFor({ closing, entries }: Pick<StatementReading, "closing
   const date = entries.reduce((first, entry) => entry.date < first ? entry.date : first, closing.date);
   return { kind: "fund-addition", date, account: account.name, amount: missing.toString(), currency: account.currency, source: "Initial funds", source_label: "statement" };
 }
-
-export type EarlierStart = { recordId: string; account: string; from: { localDate: string; amount: string }; to: { localDate: string; amount: string } };
-
-/**
- * An account that says "12,000 on the 26th" has already lost what was spent
- * before that day. When a statement brings those older entries, the start moves
- * to before them, so they are not taken off a second time.
- */
-export function earlierStarts(savedIds: readonly string[], accounts: readonly LocalAccount[], records: readonly LocalLedgerRecord[]): EarlierStart[] {
-  const saved = new Set(savedIds.map((id) => `record-${id}`));
-  return accounts.flatMap((account): EarlierStart[] => {
-    const start = records.find((record) => record.accountId === account.id && record.recordState !== "voided" && isOpeningBalance(record));
-    if (!start) return [];
-    const older = records.filter((record) => saved.has(record.id) && record.recordState !== "voided" && record.localDate < start.localDate
-      && (record.accountId === account.id || record.transferAccountId === account.id));
-    if (older.length === 0) return [];
-    const [{ balance }] = calculateAccountBalances([account], older);
-    const amount = Number((Number(start.amount) - balance).toFixed(2));
-    // An account cannot start with less than nothing; that needs the user's eye.
-    if (!(amount > 0)) return [];
-    const localDate = older.reduce((first, record) => record.localDate < first ? record.localDate : first, start.localDate);
-    return [{ recordId: start.id, account: account.name, from: { localDate: start.localDate, amount: start.amount }, to: { localDate, amount: amount.toString() } }];
-  });
-}

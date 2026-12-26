@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LocalLedgerRecord } from "../manualLedger/records";
-import { choicesFor, earlierStarts, findRecorded, importRowFor, openingFor } from "./choices";
+import { choicesFor, findRecorded, importRowFor, openingFor } from "./choices";
 import type { StatementEntry } from "./readStatement";
 
 const entry = (id: number, patch: Partial<StatementEntry> = {}): StatementEntry => ({ id, date: "2026-11-10", amount: "95", direction: "out", purpose: "purchase", party: "街角咖啡", summary: "金融卡消費", detail: "", ...patch });
@@ -78,22 +78,5 @@ describe("openingFor", () => {
     expect(openingFor(reading, account, [own("o", { kind: "fund-addition", counterparty: "Initial funds", amount: "10" })])).toBeNull();
     expect(openingFor(reading, account, [own("i", { kind: "income", amount: "9000" })])).toBeNull();
     expect(openingFor({ ...reading, closing: null }, account, [])).toBeNull();
-  });
-});
-
-describe("earlierStarts", () => {
-  const start = record("start", { kind: "fund-addition", counterparty: "Initial funds", accountId: "a", localDate: "2026-12-26", amount: "12000" });
-  const saved = (id: string, patch: Partial<LocalLedgerRecord>) => record(`record-${id}`, { accountId: "a", ...patch });
-  const move = (records: LocalLedgerRecord[], ids = ["1", "2", "3"]) => earlierStarts(ids, accounts, records).map(({ recordId, to }) => ({ recordId, ...to }));
-
-  it("moves the start to before older entries, so today's balance stays", () => {
-    const records = [start, saved("1", { localDate: "2026-11-03", amount: "350" }), saved("2", { localDate: "2026-11-05" }), saved("3", { localDate: "2026-12-27", amount: "60" }), record("record-4", { accountId: "a", localDate: "2026-11-01" })];
-    expect(move(records)).toEqual([{ recordId: "start", localDate: "2026-11-03", amount: "12445" }]);
-  });
-
-  it("offers nothing without older entries, without a start, or when the start would be below zero", () => {
-    expect(move([start, saved("1", { localDate: "2026-12-26" })])).toEqual([]);
-    expect(move([saved("1", { localDate: "2026-11-03" })])).toEqual([]);
-    expect(move([start, saved("1", { localDate: "2026-11-03", kind: "income", amount: "50000" })])).toEqual([]);
   });
 });

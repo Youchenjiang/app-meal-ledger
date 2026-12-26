@@ -71,7 +71,7 @@ import { PrivacyPage } from "./appShell/PrivacyPage";
 import { ConfirmActionButton } from "./appShell/ConfirmActionButton";
 import { googleAddress, MailOffer } from "./gmail/MailOffer";
 import { StatementImport, type StatementImportProps } from "./statements/StatementImport";
-import type { EarlierStart } from "./statements/choices";
+import type { EarlierStart } from "./manualLedger/accountStart";
 import { ImportExportPanel, type ImportEntry } from "./importExport/ImportExportPanel";
 import { toImportedTransactionDraft } from "./importExport/recordDraft";
 import { repeatFromRow } from "./importExport/repeatFields";

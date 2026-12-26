@@ -7,12 +7,14 @@ import { MailStatements, type MailOrigin } from "../gmail/MailStatements";
 import { appClientId, markMail, readGmailSettings, writeGmailSettings, type GmailSettings } from "../gmail/connections";
 import { useI18n } from "../i18n/react";
 import type { ImportEntry } from "../importExport/ImportExportPanel";
+import { AccountStartOffer, type MoveStart } from "../manualLedger/AccountStartOffer";
+import type { EarlierStart } from "../manualLedger/accountStart";
 import { accountsToOffer, createLocalAccount, type LocalAccount } from "../manualLedger/accounts";
 import { formatAmountString } from "../manualLedger/money";
 import { recordTitle } from "../manualLedger/recordDisplay";
 import type { LocalLedgerRecord } from "../manualLedger/records";
 import { bankTitle } from "./bankNames";
-import { cashAccount, choicesFor, earlierStarts, importRowFor, namedAs, openingFor, titleOf, type EarlierStart, type StatementChoice } from "./choices";
+import { cashAccount, choicesFor, importRowFor, namedAs, openingFor, titleOf, type StatementChoice } from "./choices";
 import type { StatementLine } from "./lines";
 import { maskLayout } from "./maskLayout";
 import { openStatement } from "./readPdf";
@@ -27,8 +29,7 @@ export type StatementImportProps = Readonly<{
   onImport: (entries: ImportEntry[]) => { imported: string[]; reason: string | null };
   /** Takes the entries back, and gives accounts whose start was moved for them their old one. */
   onUndoImport: (importIds: string[], moved?: readonly EarlierStart[]) => void;
-  /** Changes the day and amount an account starts with, or says why it cannot. */
-  onMoveStart: (recordId: string, start: EarlierStart["to"]) => string | null;
+  onMoveStart: MoveStart;
   onOpenLedger: () => void;
   signInEmail?: string;
 }>;
@@ -280,15 +281,6 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
     if (imported.length > 0) onSaved({ ...saved, ids: [...saved.ids, ...imported], message: t("statement.balanceFits", { name: account.name, balance: formatAmountString(String(reading.closing.balance), account.currency) }) });
   };
 
-  const starts = saved ? earlierStarts(saved.ids, accounts, records) : [];
-  const startText = ({ localDate, amount }: EarlierStart["to"]) => ({ day: friendlyDate(localDate, localToday()), amount: formatAmountString(amount, currency) });
-  const moveStart = (start: EarlierStart) => {
-    if (!saved) return;
-    const reason = onMoveStart(start.recordId, start.to);
-    setError(reason ?? "");
-    if (!reason) onSaved({ ...saved, moved: [...saved.moved ?? [], start], message: t("statement.startMoved", { name: start.account, ...startText(start.to) }) });
-  };
-
   const createAccount = (name: string) => {
     const created = createLocalAccount(name.trim(), "TWD", crypto.randomUUID());
     if (!created || accounts.some((other) => other.name === created.name)) return;
@@ -380,15 +372,17 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
             <button className="secondary-action" type="button" onClick={addOpening}>{t("statement.addOpening")}</button>
           </div>
         ) : null}
-        {starts.map((start) => {
-          const [from, to] = [startText(start.from), startText(start.to)];
-          return (
-            <div className="statement-opening" key={start.recordId}>
-              <p>{t("statement.startHint", { name: start.account, day: from.day, amount: from.amount, newDay: to.day, newAmount: to.amount })}</p>
-              <button className="secondary-action" type="button" onClick={() => moveStart(start)}>{t("statement.moveStart")}</button>
-            </div>
-          );
-        })}
+        {saved ? (
+          <AccountStartOffer
+            importIds={saved.ids}
+            moved={saved.moved ?? []}
+            accounts={accounts}
+            records={records}
+            onMoveStart={onMoveStart}
+            onMoved={(start, message) => onSaved({ ...saved, moved: [...saved.moved ?? [], start], message })}
+            onError={setError}
+          />
+        ) : null}
         {!account ? <p className="field-help">{t("statement.accountFirst")}</p> : null}
         {result && chosen.length === 0 ? null : (
           <button className="primary-action" type="button" disabled={!account || chosen.length === 0} onClick={save}>

@@ -2064,6 +2064,26 @@ describe("ledger days and filters", () => {
     expect(stored()).toEqual([["fund-addition", "400", "2026-07-01"]]);
   });
 
+  test("keeps today's balance when a file brings older entries, and puts the start back on undo", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-wallet", name: "錢包", currency: "TWD" }]));
+    await seedLedger(user, [seedRecord({ id: "fund", kind: "fund-addition", amount: "1000", counterparty: "Initial funds", category: "", localDate: "2026-07-01" })]);
+    const storedRecords = () => JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<Record<string, unknown>>;
+    const start = () => storedRecords().filter(({ id }) => id === "fund").map(({ amount, localDate }) => [amount, localDate]);
+
+    await user.click(screen.getByRole("button", { name: "設定" }));
+    await user.click(screen.getByRole("tab", { name: "資料" }));
+    const lines = ["日期,帳戶,名稱,種類,金額", "2026-06-10,錢包,香蕉,日用,40", "2026-07-02,錢包,咖啡,飲料,60"];
+    await user.upload(screen.getByLabelText("CSV 匯入檔案"), new File([`${lines.join("\n")}\n`], "ledger.csv", { type: "text/csv" }));
+    await user.click(await screen.findByRole("button", { name: "匯入 2 筆" }));
+    expect(start()).toEqual([["1000", "2026-07-01"]]);
+    await user.click(screen.getByRole("button", { name: "改開始的日子，餘額不多扣" }));
+    expect(start()).toEqual([["1040", "2026-06-10"]]);
+    await user.click(screen.getByRole("button", { name: "復原" }));
+    expect(start()).toEqual([["1000", "2026-07-01"]]);
+    expect(storedRecords()).toHaveLength(1);
+  });
+
   test("offers the starting money for an account that never had any", async () => {
     const user = userEvent.setup();
     window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-wallet", name: "錢包", currency: "TWD" }]));
