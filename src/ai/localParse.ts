@@ -513,7 +513,7 @@ function removeAccount(text: string, mention: AccountMention): string {
 
 const LEADING_FILLER = /^(?:我|然後|加上|外加|加(?=飲料|咖啡|湯|甜點)|還有|另外|再來|接著|又|剛剛|剛才|這個月|本月|忘(?:記|了)記(?:的|了)?|漏記的?|補記|去(?=吃|喝|買|看|逛|搭|繳)|花了|付了|繳了?|買(?!.送.)了?|[+/=]|吃(?!到飽)了?|喝了?|點了|叫了|搭了?|坐了|總共|一共|大概|大約|差不多|了|的|是|\s|[,、。．.:：;；-])+/u;
 // 花 is spending after a meal, and part of the name in 爆米花 and 豆花.
-const TRAILING_FILLER = /(?:我?先?(?:花了|付了|付的|出的)|(?<![米豆棉雪鮮蔥椒蓮買送櫻菊桂蘭插])花|(?<=\S)我|總共|一共|共|大概|大約|差不多|不到|將近|(?<!支)付|出了|每個?人|(?<=餐|飯)吃|[+/=]|(?<=\s)都|用了|要|是|的|了|價格|\s|[,、。．.:：;；$-])+$/u;
+const TRAILING_FILLER = /(?:我?先?(?:花了|付了|付的|出的)|(?<![米豆棉雪鮮蔥椒蓮買送櫻菊桂蘭插])花|(?<=\S)我|總共|一共|共|大概|大約|差不多|不到|將近|(?<!支)付|出了|每個?人|(?<=\S)一人|自動(?:扣款|扣繳|轉帳)|(?<=餐|飯)吃|[+/=]|(?<=\s)都|用了|要|是|的|了|價格|\s|[,、。．.:：;；$-])+$/u;
 
 function cleanDescription(text: string): string {
   const collapsed = text.replace(/\s+/gu, " ").trim();
@@ -716,7 +716,8 @@ function clauseEntries(clause: string): Entry[] {
     const text = /^[\s,]*$/u.test(said) ? previous : said;
     previous = text;
     meal = mealIn(text) ?? meal;
-    return { text, amount: amount.value, meal };
+    // 咖啡 45 跟御飯糰 35: the 跟 joins two things, unless something is done with somebody.
+    return { text: index > 0 ? text.replace(/^\s*(?:跟|和|以及)(?!.{1,8}(?:吃|喝|買|看|唱|搭|借|拿|分|付|出|人|半))/u, "") : text, amount: amount.value, meal };
   });
 }
 
@@ -768,12 +769,14 @@ const STORED_VALUE = /儲值|加值/u;
 const WITHDRAWAL = /提款|領錢|提領|(?:(?:^|[^認])領[了出]?(?:現金)?\s*$)/u;
 const PAID_OUT = /發票|獎|薪|津貼|補助|紅包|年金|退休/u;
 
+// 存錢 5000 names no account, and is not spent either.
+const JUST_SAVED = /^[\s\uF000-\uF8FF]*我?(?:去|有)?存(?:錢|款|了|起來)*\s*$/u;
 const TRANSFER_WORDS = /存\s*[到進入款]|存(?=\S{0,6}(?:銀行|郵政|郵局|帳戶))|匯(?!率)|轉(?![角運賣蛋])|提款|領錢|提領/u;
 
 function transferInput(text: string, amount: string, base: AiSuggestionInput, explicit: string[], context: LocalParseContext): AiSuggestionInput | null {
   const card = billedCard(text, context.accounts);
   const withdrawal = WITHDRAWAL.test(text) && !PAID_OUT.test(text);
-  if (!card && !withdrawal && !STORED_VALUE.test(text) && !TRANSFER_WORDS.test(text)) return null;
+  if (!card && !withdrawal && !STORED_VALUE.test(text) && !TRANSFER_WORDS.test(text) && !JUST_SAVED.test(text)) return null;
   const mentions = accountMentions(text, context.accounts, true);
   if (card) {
     const source = mentions.find((mention) => mention.name !== card.name && !isCreditCard(mention.name));
@@ -792,6 +795,7 @@ function transferInput(text: string, amount: string, base: AiSuggestionInput, ex
     ? mentions.find((mention) => /(?:儲值|加值)(?:到|進)?\s*$/u.test(text.slice(0, mention.index)) || /^\s*(?:自動)?(?:儲值|加值)/u.test(text.slice(mention.index + mention.length)))
     : undefined;
   const destination = topped ?? mentions.find((mention) => mention.destination) ?? (mentions.length > 1 ? mentions[1] : undefined);
+  if (!destination && JUST_SAVED.test(text)) return { ...base, kind: "transfer", account: "", transferAccount: "", amount, explicit: ["kind", ...explicit] };
   // Without a known destination this is a payment to somebody, not a move
   // between the user's own accounts.
   if (!destination) return null;
@@ -916,6 +920,58 @@ function lessDiscount(text: string): string {
     Number(off) < Number(full) ? String(Number(full) - Number(off)) : whole);
 }
 
+const WEEK = "(?:週|周|星期|禮拜)";
+const WEEK_RANGE = new RegExp(`((?:上|這|本)個?)?${WEEK}([一二三四五六日天])\\s*(?:到|至|~|-)\\s*(?:(?:上|這|本)個?)?${WEEK}?([一二三四五六日天])`, "u");
+const WHOLE_WEEK = new RegExp(`(上|這|本)個?${WEEK}(?![一二三四五六日天])`, "u");
+const LAST_DAYS = new RegExp(`(?:這|最近|過去)(${NUMBER_WORD})天`, "u");
+const DAILY = /每一?[天日]|天天|各(?=\s*(?:\d|[一二兩三四五六七八九]))/gu;
+const LONGEST_RANGE = 31;
+
+// `spoken` when both ends were named, not only 這禮拜.
+type DayRange = { start: number; end: number; from: string; to: string; spoken?: boolean };
+
+function weekRange(text: string, today: string): DayRange | null {
+  const week = WEEK_RANGE.exec(text);
+  if (week) {
+    const length = (WEEKDAYS[week[3]] - WEEKDAYS[week[2]] + 7) % 7;
+    let from = weekdayToIso(today, week[1] ?? "", week[2]);
+    // Said in the middle of a week, 週一到週五 is the last one that is over.
+    if (!week[1] && shiftDays(from, length) > today) from = shiftDays(from, -7);
+    return { start: week.index, end: week.index + week[0].length, from, to: shiftDays(from, length), spoken: true };
+  }
+  const whole = WHOLE_WEEK.exec(text);
+  if (whole) {
+    const from = weekdayToIso(today, whole[1], "一");
+    return { start: whole.index, end: whole.index + whole[0].length, from, to: shiftDays(from, 6) };
+  }
+  const last = LAST_DAYS.exec(text);
+  return last ? { start: last.index, end: last.index + last[0].length, from: shiftDays(today, 1 - numberWord(last[1])), to: today } : null;
+}
+
+function dateRange(text: string, today: string): DayRange | null {
+  const first = findDate(text, today);
+  const between = first ? /^\s*(?:到|至|~|-)\s*/u.exec(text.slice(first.end)) : null;
+  if (!first || !between) return null;
+  const after = first.end + between[0].length;
+  const second = findDate(text.slice(after), today);
+  return second?.start === 0 && second.date > first.date ? { start: first.start, end: after + second.end, from: first.date, to: second.date, spoken: true } : null;
+}
+
+/** 週一到週五午餐每天 100 is a lunch on each of those days, as far as they have come. */
+function onDaysOfRange(text: string, today: string): string {
+  return text.split(/([,，、。;；\n])/u).map((clause) => {
+    const range = weekRange(clause, today) ?? dateRange(clause, today);
+    if (!range) return clause;
+    const whole = `${clause.slice(0, range.start).replace(/從\s*$/u, "")}${clause.slice(range.end)}`;
+    const rest = whole.replace(DAILY, "");
+    // 週一到週五出差住宿 5000 is one price, on the day it began.
+    if (rest === whole) return range.spoken ? `${range.from} ${whole}` : clause;
+    const days: string[] = [];
+    for (let day = range.from; day <= range.to && day <= today && days.length < LONGEST_RANGE; day = shiftDays(day, 1)) days.push(day);
+    return days.length > 0 ? days.map((day) => `${day} ${rest}`).join("，") : clause;
+  }).join("");
+}
+
 /** 昨天跟今天午餐各 100 is one lunch on each of two days. */
 function onEachDay(text: string): string {
   return text.replace(/([\uF000-\uF8FF])\s*(?:跟|和|與|、|還有)\s*([\uF000-\uF8FF])([^,，、。;；\n]*?)都?各(?=\s*\d|[一二兩三四五六七八九])([^,，、。;；\n]*)/gu, "$1$3$4，$2$3$4");
@@ -936,7 +992,7 @@ export function parseLedgerSentence(sentence: string, context: LocalParseContext
   ];
 
   const { text: safe, restore } = protectNames(normalized, names);
-  const { text, dates } = markDates(safe.replace(GLUED, "$1 $2").replace(/\d{1,2}[:：]\d{2}/gu, " "), context.today);
+  const { text, dates } = markDates(onDaysOfRange(safe, context.today).replace(GLUED, "$1 $2").replace(/\d{1,2}[:：]\d{2}/gu, " "), context.today);
   const entries = onEachDay(lessDiscount(text)).replace(NOT_EATEN, "，").split(CLAUSE_BREAK).flatMap(clauseEntries);
   // 都用現金 at the end is said of everything before it.
   const paidAlike = entries.length > 1 && /(?:都|全部|通通)(?:是)?(?:用|刷|付)[^,，、。;；]*$/u.test(normalized);

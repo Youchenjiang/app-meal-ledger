@@ -34,6 +34,7 @@ export function buildLedgerSystemPrompt(context: AiLedgerContext): string {
     accountRule,
     categoryRule,
     `- date 用 YYYY-MM-DD,今天為 ${context.today}(星期${weekday(context.today)});使用者說「昨天/前天/上禮拜五/上個月20號」請換算。`,
+    '- 說一段日子每天都花,例如「週一到週五午餐每天100」,請每天各寫一筆,最晚到今天;沒說每天的只寫一筆,日期用第一天。只說「存錢5000」是 transfer,不是支出。',
     "- amount 是正整數或小數,不含逗號與貨幣符號。",
     "- currency 用三位代碼(TWD/USD/JPY…),若帳戶已定則填帳戶幣別。",
     "- transfer 需另給 transferAccount(帳戶名)與 transferAmount(轉出金額),transferAmount 也用數字。",

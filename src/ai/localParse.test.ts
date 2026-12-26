@@ -300,6 +300,28 @@ describe("everyday sentences that used to be read wrong", () => {
     expect(first("停車費60一小時共120")).toMatchObject({ amount: "120" });
   });
 
+  test("records one entry for each day of a range", () => {
+    // context.today is used as the last day that can have been paid for.
+    const at = (sentence: string, today: string) => parseLedgerSentence(sentence, { ...context, today }).map(({ date, amount }) => `${String(date).slice(5)} ${String(amount)}`);
+    expect(at("週一到週五午餐每天100", "2026-12-26")).toEqual(["12-21 100", "12-22 100", "12-23 100", "12-24 100", "12-25 100"]);
+    expect(at("從週一到週五午餐每天100", "2026-12-23")).toEqual(["12-14 100", "12-15 100", "12-16 100", "12-17 100", "12-18 100"]);
+    expect(at("這週一到週五午餐每天100", "2026-12-23")).toEqual(["12-21 100", "12-22 100", "12-23 100"]);
+    expect(at("上週一到五每天早餐50午餐100", "2026-12-23")).toHaveLength(10);
+    expect(at("這禮拜每天早餐50", "2026-12-22")).toEqual(["12-21 50", "12-22 50"]);
+    expect(at("12/1到12/3停車每天200", "2026-12-26")).toEqual(["12-01 200", "12-02 200", "12-03 200"]);
+    expect(at("這三天午餐各90", "2026-12-26")).toEqual(["12-24 90", "12-25 90", "12-26 90"]);
+    expect(parseLedgerSentence("週一到週三出差住宿5000", { ...context, today: "2026-12-26" })).toEqual([expect.objectContaining({ date: "2026-12-21", itemName: "出差住宿", amount: "5000" })]);
+    expect(at("這禮拜買菜800", "2026-12-26")).toEqual(["12-26 800"]);
+  });
+
+  test("keeps money put aside out of the spending", () => {
+    for (const sentence of ["存錢5000", "存5000", "昨天存了5000"]) {
+      expect(parseLedgerSentence(sentence, context)).toEqual([expect.objectContaining({ kind: "transfer", amount: "5000", transferAccount: "" })]);
+    }
+    expect(parseLedgerSentence("全家咖啡45跟御飯糰35", context)[1]).toMatchObject({ itemName: "御飯糰", amount: "35" });
+    expect(parseLedgerSentence("保險費12000自動扣款", context)[0]).toMatchObject({ itemName: "保險費" });
+  });
+
   test("writes one lunch on each of two days", () => {
     const entries = parseLedgerSentence("昨天跟今天午餐各100", context);
     expect(entries.map(({ date, itemName, amount }) => [date, itemName, amount])).toEqual([["2026-12-25", "午餐", "100"], ["2026-12-26", "午餐", "100"]]);

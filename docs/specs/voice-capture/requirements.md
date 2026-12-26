@@ -58,6 +58,10 @@ WHEN a sentence names no account or no category
 THE SYSTEM SHALL fill the account last used (or the first account) and a
 guessed category, and mark both as inferred.
 
+WHEN a sentence names a range of days and something paid on each of them
+THE SYSTEM SHALL write one entry for each day up to today, and one entry on the
+first day when the price is not said to be daily.
+
 WHEN the workspace has no account yet
 THE SYSTEM SHALL offer a cash account on the entry, marked as new, and create
 it only as part of the confirmed write.
