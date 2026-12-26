@@ -36,7 +36,7 @@ describe("splitting a sentence into entries", () => {
     ["午餐牛肉麵 180 咖啡 80", ["牛肉麵 180 午餐", "咖啡 80 飲料"]],
     // Speech recognition returns no spaces between items.
     ["晚餐150咖啡80停車費30", ["晚餐 150 晚餐", "咖啡 80 飲料", "停車費 30 交通"]],
-    ["早餐80點心50", ["早餐 80 早餐", "點心 50 午餐"]],
+    ["早餐80點心50", ["早餐 80 早餐", "點心 50 早餐"]],
     ["停車30日用品200", ["停車 30 交通", "日用品 200 日用"]],
     ["今天中午，牛肉麵，180", ["牛肉麵 180 午餐"]],
     ["180買牛肉麵", ["牛肉麵 180 午餐"]],
@@ -169,5 +169,59 @@ describe("every month", () => {
   test("is added to what the model answered, by amount", () => {
     const spoken = parseLedgerSentence("每個月 Netflix 390，午餐 120", context);
     expect(withSpokenRepeats([{ amount: 390 }, { amount: "120" }], spoken).map((entry) => entry.repeats)).toEqual(["prompt-next-cycle", undefined]);
+  });
+});
+
+describe("everyday sentences that used to be read wrong", () => {
+  const kinds = (sentence: string) => parseLedgerSentence(sentence, { ...context, accounts: [...context.accounts, { name: "悠遊卡" }, { name: "台新" }] })
+    .map(({ kind, account, transferAccount, counterparty, itemName, amount }) => [kind, account, transferAccount, counterparty, itemName, amount].filter(Boolean).join(" "));
+
+  test.each([
+    ["小明還我300", "income 小明 還錢 300"],
+    ["還小明500", "expense 小明 還錢 500"],
+    ["借小美一千", "expense 小美 借出 1000"],
+    ["跟媽媽借五千", "income 媽媽 借入 5000"],
+    ["媽媽借我五千", "income 媽媽 借入 5000"],
+    ["蝦皮退款320", "income 蝦皮 退款 320"],
+    ["退貨運費60", "expense 退貨運費 60"],
+    ["還房貸20000", "expense 還房貸 20000"],
+  ])("knows which way the money went: %s", (sentence, expected) => {
+    expect(kinds(sentence)).toEqual([expected]);
+  });
+
+  test.each([
+    ["儲值悠遊卡五百", "transfer 悠遊卡 500"],
+    ["悠遊卡加值500", "transfer 悠遊卡 500"],
+    ["從台新領3000", "transfer 台新 現金 3000"],
+    ["ATM領5000", "transfer 現金 5000"],
+    ["繳信用卡費12000", "transfer 玉山信用卡 12000"],
+    ["用台新繳玉山信用卡費8000", "transfer 台新 玉山信用卡 8000"],
+    ["台新領薪水45000", "income 台新 領薪水 45000"],
+    ["刷台新卡買鞋子2480", "expense 台新 鞋子 2480"],
+  ])("moves money between the user's own accounts without spending it: %s", (sentence, expected) => {
+    expect(kinds(sentence)).toEqual([expected]);
+  });
+
+  test.each([
+    ["買兩杯咖啡一杯60", ["兩杯咖啡 120 飲料"]],
+    ["三個便當各80", ["三個便當 240 午餐"]],
+    ["牛肉麵 35*2", ["牛肉麵 70 午餐"]],
+    ["晚餐1百2", ["晚餐 120 晚餐"]],
+    ["3千五房租", ["房租 3500 居家"]],
+    ["買菜花了三百二十五塊五毛", ["買菜 325.5 日用"]],
+    ["爆米花150", ["爆米花 150 其他"]],
+    ["午餐花100", ["午餐 100 午餐"]],
+  ])("reads the price: %s", (sentence, expected) => {
+    expect(read(sentence)).toEqual(expected);
+  });
+
+  test.each(["飲料50不是60", "飲料60不對是50", "飲料60，不對，是50"])("takes a slip of the tongue back: %s", (sentence) => {
+    expect(read(sentence)).toEqual(["飲料 50 飲料"]);
+  });
+
+  test("keeps money still to come back as a note on what was paid", () => {
+    const entries = parseLedgerSentence("中午跟阿明吃牛肉麵我付了360他之後要還我180", context);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ amount: "360", counterparty: "阿明", itemName: "牛肉麵", note: "他之後要還我 180" });
   });
 });
