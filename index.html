@@ -29,6 +29,35 @@
     <meta name="apple-mobile-web-app-title" content="MealLedger" />
     <title>MealLedger</title>
     <script>
+      // While a deploy spreads, a server can hand out the new page before it has
+      // the page's files. The app would stay blank or without a design, so it
+      // opens again a moment later, three times at most.
+      (function () {
+        var key = "mealledger.reopened";
+        var failed = false;
+        window.addEventListener("error", function (event) {
+          var file = event.target && (event.target.src || event.target.href);
+          if (failed || typeof file !== "string" || file.indexOf("/assets/") < 0) return;
+          failed = true;
+          try {
+            var times = Number(sessionStorage.getItem(key)) || 0;
+            if (times >= 3) return;
+            sessionStorage.setItem(key, String(times + 1));
+            setTimeout(function () { location.reload(); }, 2000 * (times + 1));
+          } catch (error) {
+            // Without storage there is no telling how often it was tried.
+          }
+        }, true);
+        window.addEventListener("load", function () {
+          try {
+            if (!failed) sessionStorage.removeItem(key);
+          } catch (error) {
+            // Nothing was counted.
+          }
+        });
+      })();
+    </script>
+    <script>
       // Apply the persisted theme before first paint so there is no flash of
       // the wrong theme. Default is 深色 per the settings spec; only an
       // explicit "light" choice forces the light palette, and "system" follows
