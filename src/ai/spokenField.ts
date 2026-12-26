@@ -11,7 +11,8 @@ function spokenAmount(said: string): string {
   const alone = chineseNumber(said.replace(/元整|塊錢|元|塊|圓/gu, ""));
   if (alone !== null) return alone > 0 ? String(alone) : "";
   const read = parseLedgerSentence(said, { accounts: [], categories: [], today: "2000-01-01" });
-  return read.length === 1 ? String(read[0].amount ?? "") : "";
+  const amount = read.length === 1 ? read[0].amount : "";
+  return typeof amount === "string" ? amount : "";
 }
 
 /** The one listed name that was said, alone or with words around it. */

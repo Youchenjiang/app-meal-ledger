@@ -661,7 +661,7 @@ function billedCard(text: string, accounts: LocalParseContext["accounts"]): { na
 }
 
 const STORED_VALUE = /儲值|加值/u;
-const WITHDRAWAL = /提款|領錢|提領|(?:^|[^認])領(?:了|出)?(?:現金)?\s*$/u;
+const WITHDRAWAL = /提款|領錢|提領|(?:(?:^|[^認])領[了出]?(?:現金)?\s*$)/u;
 const PAID_OUT = /發票|獎|薪|津貼|補助|紅包|年金|退休/u;
 
 const TRANSFER_WORDS = /存\s*[到進入]|轉(?![角運賣蛋])|提款|領錢|提領/u;
@@ -733,7 +733,7 @@ function entryInput(entry: Entry, inheritedDate: string | null, dates: readonly 
   if (account) explicit.push("account");
 
   const payee = /(?:轉帳|轉)?(?:給|轉給)(.{1,8})$/u.exec(cleanDescription(remaining));
-  const description = cleanDescription(remaining.replace(TIME_WORDS, " ").replace(/收到|進帳|入帳|賺了?|領了?\s*$/gu, " "));
+  const description = cleanDescription(remaining.replace(TIME_WORDS, " ").replace(/收到|進帳|入帳|賺了?|(?:領了?\s*$)/gu, " "));
   const people = betweenPeople(remaining.replace(TIME_WORDS, " "));
   const party = people ?? (payee && !isIncome
     ? { counterparty: cleanDescription(payee[1]), itemName: cleanDescription(description.slice(0, Math.max(0, description.length - payee[0].length))) }
