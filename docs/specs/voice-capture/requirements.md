@@ -164,6 +164,25 @@ THE SYSTEM SHALL forward audio alongside text and photo inputs with a size cap
 and client-side downsampling so payloads stay within the edge-function body
 limit.
 
+## Bank Text Messages
+
+WHEN the submitted text is a notice from a bank or a payment app
+THE SYSTEM SHALL read it on the device, never send it to an AI provider, and
+turn a finished purchase into an entry the user checks before it is saved.
+
+WHEN the notice holds a one-time code
+THE SYSTEM SHALL record nothing, clear the text, and not keep it on the device.
+
+WHEN the notice is about anything other than a finished purchase (a refused or
+refunded payment, a bill, a transfer, a withdrawal, a parcel, an advertisement)
+THE SYSTEM SHALL record nothing and say so.
+
+WHEN the notice names no shop, or its bank fits no single account
+THE SYSTEM SHALL leave the shop empty and mark the account as a guess.
+
+WHEN the notice gives only a foreign price
+THE SYSTEM SHALL keep that price in the note and ask for the amount charged.
+
 ## Offline And Degraded Environments
 
 WHEN the app is offline

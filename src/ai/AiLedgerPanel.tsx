@@ -10,6 +10,7 @@ import { withCaptureDefaults, type UsualEntry } from "./captureDefaults";
 import { CategoryTile } from "../taxonomy/CategoryTile";
 import { isAiConfigured } from "./config";
 import { aiIsResting, noteAiResult } from "./availability";
+import { isOneTimeCode, readBankText } from "./bankText";
 import { requestAiJson } from "./client";
 import { EntryCard, hasInferredField, kindOf } from "./EntryCard";
 import { DEFAULT_AI_ENTITY_POLICY, type AiEntityPolicy } from "./entityPolicy";
@@ -117,7 +118,8 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
   const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  useEffect(() => writePendingCapture(inputText, suggestions), [inputText, suggestions]);
+  // A one-time code pasted by mistake is not kept on the device.
+  useEffect(() => writePendingCapture(isOneTimeCode(inputText) ? "" : inputText, suggestions), [inputText, suggestions]);
 
   const receive = (parsed: AiDraftSuggestion[]) => {
     // New sentences add to what is still waiting, so "還有咖啡 80" said after a
@@ -132,7 +134,7 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
     setOpenId(null);
     setNotice(null);
   };
-  const { loading, submit } = useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, history, receive, setNotice });
+  const { loading, submit } = useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, history, receive, setNotice, forgetText: () => setInputText("") });
 
   const speech = useSentenceSpeech({
     onSentence: (sentence) => {
@@ -280,7 +282,7 @@ function batchTotal(suggestions: AiDraftSuggestion[]): string {
  * it when it can; when it is not set up, not reachable, or too slow, the
  * on-device parser does, and the user is told so. A photo needs the model.
  */
-function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, history, receive, setNotice }: Readonly<{
+function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, history, receive, setNotice, forgetText }: Readonly<{
   accounts: AiLedgerPanelProps["accounts"];
   categories: string[];
   entityPolicy: AiEntityPolicy;
@@ -288,6 +290,7 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
   history?: readonly LocalParseHistoryEntry[];
   receive: (parsed: AiDraftSuggestion[]) => void;
   setNotice: (notice: Notice | null) => void;
+  forgetText: () => void;
 }>) {
   const [loading, setLoading] = useState(false);
   const inFlight = useRef(false);
@@ -308,7 +311,23 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
     // Compute once per submit so the prompt and the parsed drafts always agree
     // on the reference date, even across midnight.
     const today = localToday();
-    const readOnDevice = () => text ? parseLedgerSentence(text, { accounts, categories, today, hour: new Date().getHours(), history }) : [];
+    const context = { accounts, categories, today, hour: new Date().getHours(), history };
+
+    // A text message from the bank is read here and never sent to the model:
+    // it can hold a one-time code, card digits, and a balance.
+    const message = readBankText(text, context);
+    if (message.kind !== "sentence") {
+      if (message.kind === "purchase") {
+        receive(toSuggestions(message.inputs, today));
+        setNotice({ tone: "info", text: message.foreign ? t("ai.messageForeign", { price: message.foreign }) : t("ai.messageRead") });
+        return;
+      }
+      if (message.kind === "code") forgetText();
+      setNotice({ tone: "error", text: message.kind === "code" ? t("ai.messageCode") : t("ai.messageNoPurchase") });
+      return;
+    }
+
+    const readOnDevice = () => text ? parseLedgerSentence(text, context) : [];
     const parseOnDevice = () => toSuggestions(readOnDevice(), today);
 
     if (!isAiConfigured()) {

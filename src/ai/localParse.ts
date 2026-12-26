@@ -262,7 +262,7 @@ function datePatterns(today: string): ReadonlyArray<[RegExp, (match: RegExpExecA
 }
 
 /** The leftmost date in the text; a more specific pattern wins a tie. */
-function findDate(text: string, today: string): FoundDate | null {
+export function findDate(text: string, today: string): FoundDate | null {
   let best: FoundDate | null = null;
   for (const [pattern, resolve] of datePatterns(today)) {
     const match = pattern.exec(text);
@@ -302,7 +302,7 @@ const MEAL_TIME_WORDS: ReadonlyArray<[RegExp, MealSlot]> = [
 ];
 const TIME_WORDS = /早上|上午|今早|早晨|中午|下午|傍晚|晚上|今晚|昨晚|半夜|凌晨|剛剛|剛才/gu;
 
-const KNOWN_SHOPS = [
+export const KNOWN_SHOPS = [
   "全聯福利中心", "全聯", "7-ELEVEN", "7-11", "711", "全家", "萊爾富", "OK超商", "家樂福", "好市多", "Costco", "大潤發", "美廉社",
   "麥當勞", "肯德基", "摩斯漢堡", "漢堡王", "必勝客", "達美樂", "星巴克", "路易莎", "cama", "五十嵐", "清心", "可不可", "85度C",
   "八方雲集", "四海遊龍", "三商巧福", "鼎泰豐", "一蘭", "一風堂", "壽司郎", "藏壽司", "爭鮮", "薩莉亞",
@@ -382,7 +382,7 @@ function historyCategory(context: LocalParseContext, itemName: string, counterpa
 }
 
 /** Guesses a category; `stated` means the user said the category itself. */
-function categorize(text: string, isIncome: boolean, itemName: string, counterparty: string, context: LocalParseContext): { category: string; stated: boolean } {
+export function categorize(text: string, isIncome: boolean, itemName: string, counterparty: string, context: LocalParseContext): { category: string; stated: boolean } {
   const { categories } = context;
   const named = [...categories]
     .filter((category) => category.length >= 2 && text.toLocaleLowerCase().includes(category.toLocaleLowerCase()) && !/^[a-z]+$/iu.test(category))
@@ -412,7 +412,7 @@ type AccountMention = { name: string; index: number; length: number; destination
 
 const PAYMENT_NAME = /卡|現金|錢包|pay|銀行|帳戶|街口/iu;
 
-function accountMentions(text: string, accounts: LocalParseContext["accounts"], transfer: boolean): AccountMention[] {
+export function accountMentions(text: string, accounts: LocalParseContext["accounts"], transfer: boolean): AccountMention[] {
   const mentions: AccountMention[] = [];
   const names = accounts.map((account) => account.name).filter((name) => name.trim().length >= 2).sort((a, b) => b.length - a.length);
   const lower = text.toLocaleLowerCase();

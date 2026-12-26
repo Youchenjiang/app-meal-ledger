@@ -36,6 +36,36 @@ describe("AiLedgerPanel", () => {
     expect(screen.getByLabelText("日期")).toBeInTheDocument();
   });
 
+  test("reads a pasted bank text on the device and never sends it to the model", async () => {
+    const user = userEvent.setup();
+    renderPanel(<AiLedgerPanel accounts={accounts} categories={["午餐", "日用"]} defaultAccount="Daily wallet" onSaveRecord={vi.fn(() => null)} onSaveDraft={vi.fn()} />);
+
+    await user.click(screen.getByLabelText("記帳內容"));
+    await user.paste("您的信用卡末四碼1234於12/26 13:05在全聯消費新臺幣350元，可用餘額 98,765 元");
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
+
+    expect(screen.getByText(/\$350/u)).toBeInTheDocument();
+    expect(screen.getByText(/沒有傳出去/u)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "存入" })).toBeEnabled();
+    expect(requestAiJson).not.toHaveBeenCalled();
+  });
+
+  test("records nothing from a one-time code, and forgets it", async () => {
+    const user = userEvent.setup();
+    renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} defaultAccount="Daily wallet" onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} />);
+
+    const box = screen.getByLabelText("記帳內容");
+    await user.click(box);
+    await user.paste("您正在全聯消費350元，驗證碼123456");
+    expect(window.localStorage.getItem("mealledger.capture.pending")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "整理成記錄" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("沒有記帳");
+    expect(box).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "存入" })).toBeNull();
+    expect(requestAiJson).not.toHaveBeenCalled();
+  });
+
   test("turns typed text into a confirmable draft and saves it", async () => {
     vi.mocked(requestAiJson).mockResolvedValue({
       ok: true,
