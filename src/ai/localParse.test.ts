@@ -228,6 +228,13 @@ describe("everyday sentences that used to be read wrong", () => {
     ["電影票兩張各320", ["電影票兩張 640 娛樂"]],
     ["停車100元找零20", ["停車 80 交通"]],
     ["衣服原價1000特價790", ["衣服 790 服飾"]],
+    ["花了300買菜", ["買菜 300 日用"]],
+    ["大概花了三百塊吃飯", ["吃飯 300 午餐"]],
+    ["早上買菜五百多", ["買菜 500 日用"]],
+    ["午餐便當一百塊有找", ["便當 100 午餐"]],
+    ["買多肉植物150", ["多肉植物 150 其他"]],
+    ["晚餐四個人共2400我付我的600", ["晚餐 600 晚餐"]],
+    ["這個月網路費699", ["網路費 699 居家"]],
     ["午餐100+20", ["午餐 120 午餐"]],
     ["飲料 30 45", ["飲料 30 飲料", "飲料 45 飲料"]],
     ["加油95無鉛1200", ["加油95無鉛 1200 交通"]],
@@ -240,6 +247,26 @@ describe("everyday sentences that used to be read wrong", () => {
 
   test.each(["飲料50不是60", "飲料60不對是50", "飲料60，不對，是50"])("takes a slip of the tongue back: %s", (sentence) => {
     expect(read(sentence)).toEqual(["飲料 50 飲料"]);
+  });
+
+  test("reads the day of the month that was named", () => {
+    expect(first("上個月20號房租15000")).toMatchObject({ date: "2026-11-20", itemName: "房租" });
+    expect(first("上個月28號房租15000")).toMatchObject({ date: "2026-11-28" });
+    expect(first("20號房租15000")).toMatchObject({ date: "2026-12-20" });
+    expect(first("這個月5號房租15000")).toMatchObject({ date: "2026-12-05" });
+    expect(first("昨天忘記記的午餐110")).toMatchObject({ date: "2026-12-25", itemName: "午餐", amount: "110" });
+  });
+
+  test("puts one way of paying on everything it was said of", () => {
+    expect(parseLedgerSentence("牛肉麵180小菜50湯30都用現金", context).map(({ account, itemName }) => [account, itemName])).toEqual([["現金", "牛肉麵"], ["現金", "小菜"], ["現金", "湯"]]);
+    expect(parseLedgerSentence("牛肉麵180小菜50用現金", context)[0].account).toBe("");
+  });
+
+  test("keeps a way to pay that is no account out of what was bought", () => {
+    expect(first("用LINE Pay買飲料65")).toMatchObject({ itemName: "飲料", account: "", note: "LINE Pay" });
+    expect(first("晚餐320 Apple Pay付的")).toMatchObject({ itemName: "晚餐", note: "Apple Pay" });
+    expect(first("藥局買口罩99")).toMatchObject({ counterparty: "藥局", itemName: "口罩" });
+    expect(first("小孩零用錢500")).toMatchObject({ kind: "expense", amount: "500" });
   });
 
   test("does not take the number of a battery for a day", () => {
