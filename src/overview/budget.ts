@@ -40,6 +40,8 @@ export type BudgetLeft = {
   days: number;
   /** What is left for each of those days once the monthly bills are paid, rounded down. */
   perDay: number;
+  /** How far the bills still to come go past what is left, or 0 when they fit or the budget is already gone. */
+  short: number;
   /** How much of the budget is spent, from 0 to 1. */
   used: number;
 };
@@ -68,6 +70,7 @@ export function budgetLeft(budget: MonthlyBudget, spent: number, today: string, 
     left: minorUnitsToMajorNumber(left, currency),
     days,
     perDay: free > 0n ? minorUnitsToMajorNumber(free / BigInt(days), currency) : 0,
+    short: left >= 0n && free < 0n ? minorUnitsToMajorNumber(-free, currency) : 0,
     // More money came back than went out: nothing of the budget is used.
     used: Math.min(1, Math.max(0, Number(gone) / Number(planned))),
   };

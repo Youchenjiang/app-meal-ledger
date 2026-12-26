@@ -2238,6 +2238,7 @@ h2 {
   margin: -12px -8px -12px 0;
 }
 
+.monthly-budget .budget-short,
 .monthly-budget.over strong {
   color: var(--danger-text);
 }
@@ -3048,20 +3049,26 @@ button.spending-category-name:focus-visible::after {
   font-weight: 600;
 }
 
-/* 記錄行為 label spans both columns on top; the select and the
-   amount-may-vary checkbox share the row below, so their text baselines
-   align without stacking the label above the select. */
+/* What to do next time takes the whole row, label above select. */
 .recurrence-behavior-label {
   grid-column: 1 / -1;
 }
 
+.recurrence-behavior {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+/* How often, with the amount question beside it on the same line as the select. */
 .repeat-every {
   display: grid;
   gap: 6px;
+  min-width: 0;
 }
 
-.recurrence-behavior {
-  min-width: 0;
+.repeat-every + .inline-checkbox {
+  align-self: end;
+  min-height: 44px;
 }
 
 .recurrence-control > .recurrence-summary,

@@ -190,6 +190,8 @@ export const enUS: Record<string, string> = {
   "budget.perDay": "{days} days to go, {amount} a day",
   "budget.coming": "Repeating bills of {amount} are still to be recorded",
   "budget.comingTaken": "Repeating bills of {amount} are still to be recorded, and the daily figure already leaves them out",
+  "budget.comingOver": "Repeating bills of {amount} are still to be recorded and will go {over} over the budget",
+  "budget.noteShort": "{amount} of this month’s budget left, less than the {coming} of repeating bills still to come",
   "budget.noteLeft": "{amount} of this month’s budget left",
   "budget.noteOver": "{amount} over this month’s budget",
   "budget.lastDay": "last day of the month",

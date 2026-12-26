@@ -3411,7 +3411,7 @@ function RecordEditor({
               <label htmlFor="record-editor-recurrence-choice" className="recurrence-behavior-label">
                 <span>{t("capture.recordBehavior")}</span>
               </label>
-              <div className={`recurrence-behavior${recurrenceChoice === "current-cycle-only" ? " full-span" : ""}`}>
+              <div className="recurrence-behavior">
                 <select
                   id="record-editor-recurrence-choice"
                   value={recurrenceChoice}
@@ -4435,7 +4435,7 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                   <label htmlFor="entry-recurrence-choice" className="recurrence-behavior-label">
                     <span>{t("capture.recordBehavior")}</span>
                   </label>
-                  <div className={`recurrence-behavior${form.recurrenceChoice === "current-cycle-only" ? " full-span" : ""}`}>
+                  <div className="recurrence-behavior">
                     <select
                       id="entry-recurrence-choice"
                       disabled={!hasSelectedAccount}

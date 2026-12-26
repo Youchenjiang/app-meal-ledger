@@ -59,8 +59,10 @@ export function MonthlyBudget({ currency, spentIn, comingIn, today, lastMonth }:
   if (!budget) return <button className="quiet-action monthly-budget-start" type="button" onClick={() => setTyped("")}>{t("budget.set")}</button>;
 
   const coming = comingIn(budget.currency);
-  const { left, days, perDay, used } = budgetLeft(budget, spentIn(budget.currency), today, coming);
+  const { left, days, perDay, short, used } = budgetLeft(budget, spentIn(budget.currency), today, coming);
   const over = left < 0;
+  const still = { amount: formatAccountBalance(coming, budget.currency), over: formatAccountBalance(short, budget.currency) };
+  const comingText = perDay > 0 && days > 1 ? "budget.comingTaken" : "budget.coming";
   return (
     <div className={`monthly-budget${over ? " over" : ""}`}>
       <p className="monthly-budget-left">
@@ -73,7 +75,7 @@ export function MonthlyBudget({ currency, spentIn, comingIn, today, lastMonth }:
         {t("budget.of", { total: formatAccountBalance(Number(budget.amount), budget.currency) })}
         {perDay > 0 ? ` · ${t(days === 1 ? "budget.lastDay" : "budget.perDay", { days, amount: formatAccountBalance(perDay, budget.currency) })}` : ""}
       </p>
-      {coming > 0 ? <p className="field-help">{t(perDay > 0 && days > 1 ? "budget.comingTaken" : "budget.coming", { amount: formatAccountBalance(coming, budget.currency) })}</p> : null}
+      {coming > 0 ? <p className={`field-help${short > 0 ? " budget-short" : ""}`}>{t(short > 0 ? "budget.comingOver" : comingText, still)}</p> : null}
     </div>
   );
 }

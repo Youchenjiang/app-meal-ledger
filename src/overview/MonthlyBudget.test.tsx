@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { LanguageProvider } from "../i18n/react";
 import type { LocalLedgerRecord } from "../manualLedger/records";
+import { BudgetNote } from "./BudgetNote";
 import { billsToCome, budgetFrom, budgetLeft, readBudget, writeBudget } from "./budget";
 import { SpendingOverview } from "./SpendingOverview";
 
@@ -16,9 +17,9 @@ beforeEach(() => window.localStorage.clear());
 
 test("counts what is left, and spreads it over the days still to come", () => {
   const budget = { amount: "10000", currency: "TWD" };
-  expect(budgetLeft(budget, 4000, "2026-12-26")).toEqual({ left: 6000, days: 6, perDay: 1000, used: 0.4 });
+  expect(budgetLeft(budget, 4000, "2026-12-26")).toEqual({ left: 6000, days: 6, perDay: 1000, short: 0, used: 0.4 });
   expect(budgetLeft(budget, 9999, "2026-12-31")).toMatchObject({ left: 1, days: 1, perDay: 1 });
-  expect(budgetLeft(budget, 12500, "2026-02-10")).toEqual({ left: -2500, days: 19, perDay: 0, used: 1 });
+  expect(budgetLeft(budget, 12500, "2026-02-10")).toEqual({ left: -2500, days: 19, perDay: 0, short: 0, used: 1 });
   expect(budgetLeft(budget, -300, "2028-02-29")).toMatchObject({ left: 10300, days: 1, used: 0 });
   expect(budgetLeft({ amount: "10.5", currency: "USD" }, 0.25, "2026-12-30")).toMatchObject({ left: 10.25, perDay: 5.12 });
 });
@@ -72,6 +73,17 @@ test("sets aside the monthly bills that are not written down yet", () => {
   expect(screen.getByText("$3,000")).toBeInTheDocument();
   expect(screen.getByText("預算 $5,000 · 還有 6 天，平均一天 $300")).toBeInTheDocument();
   expect(screen.getByText("固定的帳還有 $1,200 沒記，平均裡已經先扣掉")).toBeInTheDocument();
+});
+
+test("says so when the bills still to come will not fit in what is left", () => {
+  const records = [record(1, { amount: "2000" }), record(2, { localDate: "2026-11-28", recurrenceStatus: "active", repeatNext: "2026-12-28", amount: "12000" })];
+  writeBudget({ amount: "8000", currency: "TWD" });
+  show(records);
+  expect(screen.getByText("固定的帳還有 $12,000 沒記，記下去會超過預算 $6,000")).toBeInTheDocument();
+  vi.useFakeTimers({ now: new Date("2026-12-26T12:00:00"), toFake: ["Date"] });
+  render(<LanguageProvider><BudgetNote records={records} /></LanguageProvider>);
+  vi.useRealTimers();
+  expect(screen.getByText("這個月預算還剩 $6,000，不夠付還沒記的固定的帳 $12,000")).toBeInTheDocument();
 });
 
 test("holds the budget against its own currency only", () => {
