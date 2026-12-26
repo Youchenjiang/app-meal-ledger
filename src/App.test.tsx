@@ -637,7 +637,7 @@ describe("App shell draft flow", () => {
 
     await user.click(screen.getByRole("button", { name: "取消輸入" }));
     await user.click(screen.getByRole("button", { name: "保留為草稿" }));
-    expect(screen.getByText("已取消輸入。")).toBeInTheDocument();
+    expect(screen.getByText("已存成草稿，可以到明細繼續。")).toBeInTheDocument();
     expect(JSON.parse(window.localStorage.getItem("mealledger.app-shell.drafts") ?? "[]")).toHaveLength(1);
 
     await user.click(screen.getByRole("button", { name: /^明細/u }));
@@ -652,6 +652,43 @@ describe("App shell draft flow", () => {
     await user.click(screen.getByRole("button", { name: "儲存記錄" }));
     expect(screen.getByText("已存入明細。")).toBeInTheDocument();
     expect(JSON.parse(window.localStorage.getItem("mealledger.app-shell.drafts") ?? "[]")).toHaveLength(0);
+  });
+
+  test("a draft opened and left alone stays a draft, and kept changes replace it", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    const drafts = () => JSON.parse(window.localStorage.getItem("mealledger.app-shell.drafts") ?? "[]") as Array<{ counterparty: string }>;
+    const cancelWith = async (choice: string) => {
+      await user.click(screen.getByRole("button", { name: "取消輸入" }));
+      await user.click(screen.getByRole("button", { name: choice }));
+    };
+    const continueDraft = async () => {
+      await user.click(screen.getByRole("button", { name: /^明細/u }));
+      await user.click(screen.getByRole("button", { name: "繼續填" }));
+    };
+
+    await openWorkspace(user);
+    await addAccount(user, "Daily wallet");
+    await goToCapture(user);
+    await user.type(screen.getByLabelText("商家"), "全聯");
+    await cancelWith("保留為草稿");
+
+    // Whoever opens a draft has chosen what to record already.
+    await continueDraft();
+    expect(screen.queryByRole("toolbar", { name: "記錄類型" })).not.toBeInTheDocument();
+
+    // Going elsewhere lets go of it: the form is empty the next time.
+    await user.click(screen.getByRole("button", { name: /^明細/u }));
+    await goToCapture(user);
+    expect(screen.getByRole("toolbar", { name: "記錄類型" })).toBeInTheDocument();
+    expect(screen.getByLabelText("商家")).toHaveValue("");
+    expect(drafts()).toHaveLength(1);
+
+    await continueDraft();
+    await user.type(screen.getByLabelText("商家"), "福利中心");
+    await cancelWith("保留為草稿");
+    expect(drafts().map((draft) => draft.counterparty)).toEqual(["全聯福利中心"]);
+    expect(screen.getByRole("toolbar", { name: "記錄類型" })).toBeInTheDocument();
   });
 
   test("discarding a manual entry clears the changed form without creating a record", async () => {

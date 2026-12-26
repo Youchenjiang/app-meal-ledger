@@ -1261,6 +1261,8 @@ function AuthenticatedApp() {
   const [ledgerFilter, setLedgerFilter] = useState<LedgerPreset | null>(null);
   const navigate = (item: NavItem) => {
     setLedgerFilter(null);
+    // Leaving the form leaves the draft it was opened for; it stays in the queue.
+    setDraftToEdit(null);
     window.history.pushState(null, "", item.path);
     setLocation({ route: item.route, params: {} });
   };
@@ -1823,13 +1825,13 @@ function renderRoute({
           onEditDraft={(draft) => {
             // Draft completion needs the manual ledger form, which now lives
             // on the Zone page; 新增 is the voice-capture flow.
-            setDraftToEdit(draft);
             navigate(navItemFor("zone"));
+            setDraftToEdit(draft);
           }}
           onRestoreRecord={restoreRecord}
           onRefund={(record) => {
-            setDraftToEdit(refundDraftFor(record, records));
             navigate(navItemFor("zone"));
+            setDraftToEdit(refundDraftFor(record, records));
           }}
           onConfirmDraft={(draft) => {
             if (saveOfficialRecord(draft, accounts, `draft:${draft.id}`) !== null) {
@@ -4307,6 +4309,7 @@ function CapturePage({
     const empty = createEmptyDraftForm();
     return account ? { ...empty, account: account.name, currency: account.currency } : empty;
   };
+  const [cameWithDraft] = useState(draftToEdit !== null);
   const initialForm: DraftForm = draftToEdit ? { ...draftToEdit } : emptyForm();
   const [form, setForm] = useState<DraftForm>(initialForm);
   const [cleanForm, setCleanForm] = useState<DraftForm>(initialForm);
@@ -4661,11 +4664,15 @@ function CapturePage({
     setSavedMessage(t("ledger.cancelledMessage"));
     setLastSaved(null);
     setShowCancelChoices(false);
+    if (draftToEdit) onFinishDraftEdit();
   };
 
   const keepEntryAsDraft = () => {
+    // Kept changes replace the draft they were made to.
+    if (draftToEdit) onDiscardDraft(draftToEdit.id);
     onSaveDraft({ ...normalizeDraftForm(form), id: draftId() });
     resetEntry();
+    setSavedMessage(t("ai.savedToQueue"));
   };
 
   const addQuickAccount = () => {
@@ -4830,13 +4837,16 @@ function CapturePage({
 
   return (
     <section className="capture-layout">
-      <CaptureStartPanel
-        captureIntent={captureIntent}
-        selectedCaptureAction={selectedCaptureAction}
-        actionIcons={actionIcons}
-        onSelectIntent={setCaptureIntent}
-        waiting={{ "scan-invoice": waitingScans("scan-invoice"), "scan-receipt": waitingScans("scan-receipt") }}
-      />
+      {/* Someone who came to finish a draft or a refund has already chosen. */}
+      {draftToEdit || (cameWithDraft && lastSaved && savedMessage) ? null : (
+        <CaptureStartPanel
+          captureIntent={captureIntent}
+          selectedCaptureAction={selectedCaptureAction}
+          actionIcons={actionIcons}
+          onSelectIntent={setCaptureIntent}
+          waiting={{ "scan-invoice": waitingScans("scan-invoice"), "scan-receipt": waitingScans("scan-receipt") }}
+        />
+      )}
       {captureIntent === "manual-ledger" && referenceScan ? <ReferencePhoto scan={referenceScan} url={mediaPreviewUrls[referenceScan.id]} onClose={() => setReferenceScanId(null)} /> : null}
       <CaptureIntentPanel
         captureIntent={captureIntent}
