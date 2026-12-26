@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LocalLedgerRecord } from "../manualLedger/records";
-import { choicesFor, findRecorded, importRowFor, openingFor } from "./choices";
+import { choicesFor, earlierStarts, findRecorded, importRowFor, openingFor } from "./choices";
 import type { StatementEntry } from "./readStatement";
 
 const entry = (id: number, patch: Partial<StatementEntry> = {}): StatementEntry => ({ id, date: "2026-11-10", amount: "95", direction: "out", purpose: "purchase", party: "街角咖啡", summary: "金融卡消費", detail: "", ...patch });
@@ -19,6 +19,17 @@ describe("findRecorded", () => {
 
   it("lets one entry answer for one row, the closest one", () => {
     expect(ids([entry(0, { date: "2026-11-09" }), entry(1), entry(2, { date: "2026-11-11" })], [record("r")])).toEqual([[1, "r"]]);
+  });
+
+  it("keeps the same price at the same shop on the next statement, but not a day this one covers too", () => {
+    const paid = (patch: Partial<LocalLedgerRecord>) => record("r", { sourceLabel: "statement", accountName: "郵局", counterparty: "街口支付", ...patch });
+    const recorded = (paidBefore: LocalLedgerRecord, account = "郵局") => choicesFor({ ...base, account: { name: account, currency: "TWD" }, records: [paidBefore], entries: [entry(0, { date: "2026-12-01", party: "街口支付扣款" }), entry(1, { date: "2026-12-20", amount: "7" })] })[0].recorded?.id;
+    expect(recorded(paid({ localDate: "2026-11-29" }))).toBeUndefined();
+    // Written by hand, from another account, or on a day of this statement.
+    expect(recorded(paid({ localDate: "2026-11-29", sourceLabel: "ai" }))).toBe("r");
+    expect(recorded(paid({ localDate: "2026-11-29" }), "台新銀行")).toBe("r");
+    expect(recorded(paid({ localDate: "2026-12-01" }))).toBe("r");
+    expect(recorded(paid({ localDate: "2026-12-02" }))).toBe("r");
   });
 
   it("ignores deleted entries, other amounts, other currencies, and money that went the other way", () => {
@@ -67,5 +78,22 @@ describe("openingFor", () => {
     expect(openingFor(reading, account, [own("o", { kind: "fund-addition", counterparty: "Initial funds", amount: "10" })])).toBeNull();
     expect(openingFor(reading, account, [own("i", { kind: "income", amount: "9000" })])).toBeNull();
     expect(openingFor({ ...reading, closing: null }, account, [])).toBeNull();
+  });
+});
+
+describe("earlierStarts", () => {
+  const start = record("start", { kind: "fund-addition", counterparty: "Initial funds", accountId: "a", localDate: "2026-12-26", amount: "12000" });
+  const saved = (id: string, patch: Partial<LocalLedgerRecord>) => record(`record-${id}`, { accountId: "a", ...patch });
+  const move = (records: LocalLedgerRecord[], ids = ["1", "2", "3"]) => earlierStarts(ids, accounts, records).map(({ recordId, to }) => ({ recordId, ...to }));
+
+  it("moves the start to before older entries, so today's balance stays", () => {
+    const records = [start, saved("1", { localDate: "2026-11-03", amount: "350" }), saved("2", { localDate: "2026-11-05" }), saved("3", { localDate: "2026-12-27", amount: "60" }), record("record-4", { accountId: "a", localDate: "2026-11-01" })];
+    expect(move(records)).toEqual([{ recordId: "start", localDate: "2026-11-03", amount: "12445" }]);
+  });
+
+  it("offers nothing without older entries, without a start, or when the start would be below zero", () => {
+    expect(move([start, saved("1", { localDate: "2026-12-26" })])).toEqual([]);
+    expect(move([saved("1", { localDate: "2026-11-03" })])).toEqual([]);
+    expect(move([start, saved("1", { localDate: "2026-11-03", kind: "income", amount: "50000" })])).toEqual([]);
   });
 });

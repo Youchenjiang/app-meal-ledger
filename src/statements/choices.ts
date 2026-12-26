@@ -37,12 +37,26 @@ function sameWay(entry: StatementEntry, record: LocalLedgerRecord): boolean {
   return entry.direction === "out" ? record.kind === "expense" : record.kind === "income" || record.kind === "refund" || record.kind === "fund-addition";
 }
 
+const nameOf = (party: string, item: string) => (party || item).toLocaleLowerCase();
+
+/**
+ * The same price at the same shop on the last days of one statement and the
+ * first days of the next was paid twice. What a statement says has the bank's
+ * own date, so it is only the same money when this one covers that day too.
+ */
+function fromNextStatement(entry: StatementEntry, record: LocalLedgerRecord, account: string, days: readonly string[]): boolean {
+  return record.sourceLabel === "statement" && record.accountName === account
+    && nameOf(record.counterparty, record.itemName) === nameOf(entry.party, itemOf(entry))
+    && !(record.localDate >= days[0] && record.localDate <= days[days.length - 1]);
+}
+
 /**
  * Finds the ledger entry each row most likely repeats: the same amount within a
  * few days. An entry answers for one row only, so three coffees at the same
  * price against one written coffee leave two to add.
  */
-export function findRecorded(entries: readonly StatementEntry[], records: readonly LocalLedgerRecord[], currency: string): Map<number, LocalLedgerRecord> {
+export function findRecorded(entries: readonly StatementEntry[], records: readonly LocalLedgerRecord[], currency: string, account = ""): Map<number, LocalLedgerRecord> {
+  const days = entries.map(({ date }) => date).sort((a, b) => a.localeCompare(b));
   const byAmount = new Map<number, LocalLedgerRecord[]>();
   for (const record of records) {
     if (record.recordState === "voided" || record.currency !== currency) continue;
@@ -51,7 +65,7 @@ export function findRecorded(entries: readonly StatementEntry[], records: readon
   }
   const pairs = entries.flatMap((entry) => (byAmount.get(Number(entry.amount)) ?? []).flatMap((record) => {
     const late = daysFrom(record.localDate, entry.date);
-    if (!sameWay(entry, record) || !(late <= BOOKED_LATER_DAYS && late >= -WRITTEN_LATER_DAYS)) return [];
+    if (!sameWay(entry, record) || fromNextStatement(entry, record, account, days) || !(late <= BOOKED_LATER_DAYS && late >= -WRITTEN_LATER_DAYS)) return [];
     const sameShop = Boolean(entry.party) && record.counterparty.toLocaleLowerCase() === entry.party.toLocaleLowerCase();
     return [{ entry, record, distance: Math.abs(late) - (sameShop ? 0.5 : 0) }];
   })).sort((a, b) => a.distance - b.distance);
@@ -85,14 +99,14 @@ export function choicesFor({ entries, records, accounts, account, categories, hi
   history: LocalParseContext["history"];
   today: string;
 }): StatementChoice[] {
-  const recorded = findRecorded(entries, records, account.currency);
   // What one wallet payment was for says nothing about the next.
   const learned = (history ?? []).filter(({ counterparty }) => !walletIn(counterparty));
   const used = learned.map(({ counterparty }) => counterparty).filter((name) => name.length >= 2);
   const hasCash = cashAccount(accounts, account.name)?.currency === account.currency;
-  return entries.map((read) => {
-    const wallet = walletIn(read.party);
-    const entry = { ...read, party: wallet || (knownShop(read.party, used) ?? knownShop(read.party, KNOWN_SHOPS) ?? read.party) };
+  const named = entries.map((read) => ({ ...read, party: walletIn(read.party) || (knownShop(read.party, used) ?? knownShop(read.party, KNOWN_SHOPS) ?? read.party) }));
+  const recorded = findRecorded(named, records, account.currency, account.name);
+  return named.map((entry) => {
+    const wallet = walletIn(entry.party);
     const text = [entry.party, entry.summary].filter(Boolean).join(" ");
     const income = entry.direction === "in";
     const guess = categorize(entry.purpose === "refund" ? "退款" : text, income, itemOf(entry), entry.party, { accounts: [], categories, today, history: learned });
@@ -155,4 +169,28 @@ export function openingFor({ closing, entries }: Pick<StatementReading, "closing
   if (!(missing > 0)) return null;
   const date = entries.reduce((first, entry) => entry.date < first ? entry.date : first, closing.date);
   return { kind: "fund-addition", date, account: account.name, amount: missing.toString(), currency: account.currency, source: "Initial funds", source_label: "statement" };
+}
+
+export type EarlierStart = { recordId: string; account: string; from: { localDate: string; amount: string }; to: { localDate: string; amount: string } };
+
+/**
+ * An account that says "12,000 on the 26th" has already lost what was spent
+ * before that day. When a statement brings those older entries, the start moves
+ * to before them, so they are not taken off a second time.
+ */
+export function earlierStarts(savedIds: readonly string[], accounts: readonly LocalAccount[], records: readonly LocalLedgerRecord[]): EarlierStart[] {
+  const saved = new Set(savedIds.map((id) => `record-${id}`));
+  return accounts.flatMap((account): EarlierStart[] => {
+    const start = records.find((record) => record.accountId === account.id && record.recordState !== "voided" && isOpeningBalance(record));
+    if (!start) return [];
+    const older = records.filter((record) => saved.has(record.id) && record.recordState !== "voided" && record.localDate < start.localDate
+      && (record.accountId === account.id || record.transferAccountId === account.id));
+    if (older.length === 0) return [];
+    const [{ balance }] = calculateAccountBalances([account], older);
+    const amount = Number((Number(start.amount) - balance).toFixed(2));
+    // An account cannot start with less than nothing; that needs the user's eye.
+    if (!(amount > 0)) return [];
+    const localDate = older.reduce((first, record) => record.localDate < first ? record.localDate : first, start.localDate);
+    return [{ recordId: start.id, account: account.name, from: { localDate: start.localDate, amount: start.amount }, to: { localDate, amount: amount.toString() } }];
+  });
 }

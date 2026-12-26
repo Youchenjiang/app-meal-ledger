@@ -7,7 +7,7 @@ import type { ManualRecordKind } from "../manualLedger/kinds";
 import { formatAmountString } from "../manualLedger/money";
 import { kindLabel, recordTitle } from "../manualLedger/recordDisplay";
 import type { LocalLedgerRecord } from "../manualLedger/records";
-import { StatementImport } from "../statements/StatementImport";
+import { StatementImport, type StatementImportProps } from "../statements/StatementImport";
 import { backedUp, download, saveCopy } from "./backupFile";
 import { validateCsvBytes } from "./csv";
 import { toImportedTransactionDraft } from "./recordDraft";
@@ -24,7 +24,8 @@ type ImportExportPanelProps = Readonly<{
   onAddAccount: (account: LocalAccount) => void;
   /** Writes the entries together, or none of them and says why. */
   onImport: (entries: ImportEntry[]) => { imported: string[]; reason: string | null };
-  onUndoImport: (importIds: string[]) => void;
+  onUndoImport: StatementImportProps["onUndoImport"];
+  onMoveStart: StatementImportProps["onMoveStart"];
   onDraft: (entry: ImportEntry) => boolean;
   onOpenLedger: () => void;
 }>;

@@ -12,7 +12,7 @@ import { formatAmountString } from "../manualLedger/money";
 import { recordTitle } from "../manualLedger/recordDisplay";
 import type { LocalLedgerRecord } from "../manualLedger/records";
 import { bankTitle } from "./bankNames";
-import { cashAccount, choicesFor, importRowFor, namedAs, openingFor, titleOf, type StatementChoice } from "./choices";
+import { cashAccount, choicesFor, earlierStarts, importRowFor, namedAs, openingFor, titleOf, type EarlierStart, type StatementChoice } from "./choices";
 import type { StatementLine } from "./lines";
 import { maskLayout } from "./maskLayout";
 import { openStatement } from "./readPdf";
@@ -25,7 +25,10 @@ export type StatementImportProps = Readonly<{
   onAddAccount: (account: LocalAccount) => void;
   /** Writes the entries together, or none of them and says why. */
   onImport: (entries: ImportEntry[]) => { imported: string[]; reason: string | null };
-  onUndoImport: (importIds: string[]) => void;
+  /** Takes the entries back, and gives accounts whose start was moved for them their old one. */
+  onUndoImport: (importIds: string[], moved?: readonly EarlierStart[]) => void;
+  /** Changes the day and amount an account starts with, or says why it cannot. */
+  onMoveStart: (recordId: string, start: EarlierStart["to"]) => string | null;
   onOpenLedger: () => void;
   signInEmail?: string;
 }>;
@@ -33,7 +36,7 @@ export type StatementImportProps = Readonly<{
 const MAX_BYTES = 20 * 1024 * 1024;
 
 type Opened = { name: string; mail?: MailOrigin; lines: StatementLine[]; reading: StatementReading };
-type Saved = { ids: string[]; message: string };
+type Saved = { ids: string[]; message: string; moved?: EarlierStart[] };
 type Locked = { name: string; bytes: Uint8Array; mail?: MailOrigin };
 
 /**
@@ -41,7 +44,7 @@ type Locked = { name: string; bytes: Uint8Array; mail?: MailOrigin };
  * The file, its text, and its password live in this component only: nothing is
  * stored or sent, and what the user ticks goes into the ledger like any import.
  */
-export function StatementImport({ accounts, records, categories, onAddAccount, onImport, onUndoImport, onOpenLedger, signInEmail }: StatementImportProps) {
+export function StatementImport({ accounts, records, categories, onAddAccount, onImport, onUndoImport, onMoveStart, onOpenLedger, signInEmail }: StatementImportProps) {
   const { t } = useI18n();
   const [locked, setLocked] = useState<Locked | null>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -110,7 +113,8 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
 
   const undo = () => {
     if (saved) {
-      onUndoImport(saved.ids);
+      if (saved.moved) onUndoImport(saved.ids, saved.moved);
+      else onUndoImport(saved.ids);
       markDone(opened?.mail, false);
     }
     setSaved(null);
@@ -149,6 +153,7 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
           categories={categories}
           onAddAccount={onAddAccount}
           onImport={onImport}
+          onMoveStart={onMoveStart}
           onSaved={(next) => { setSaved(next); markDone(opened.mail, true); }}
           saved={saved}
           result={saved ? (
@@ -197,13 +202,14 @@ function likelyAccount(heading: string, accounts: readonly LocalAccount[]): { ac
   return { account: same.length === 1 ? same[0].name : "", bank: banks.length === 1 ? bankTitle(banks[0]) : "" };
 }
 
-function StatementReview({ opened, accounts, records, categories, onAddAccount, onImport, onSaved, saved, result }: Readonly<{
+function StatementReview({ opened, accounts, records, categories, onAddAccount, onImport, onMoveStart, onSaved, saved, result }: Readonly<{
   opened: Opened;
   accounts: LocalAccount[];
   records: LocalLedgerRecord[];
   categories: string[];
   onAddAccount: (account: LocalAccount) => void;
   onImport: StatementImportProps["onImport"];
+  onMoveStart: StatementImportProps["onMoveStart"];
   onSaved: (saved: Saved) => void;
   saved: Saved | null;
   /** What was just saved, shown where the save button is, so it is seen on a long list too. */
@@ -271,7 +277,16 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
     if (!saved || !account || !opening || !reading.closing) return;
     const { imported, reason } = onImport([{ importId: `statement-${crypto.randomUUID()}`, sourceId: "", row: opening }]);
     setError(reason ?? "");
-    if (imported.length > 0) onSaved({ ids: [...saved.ids, ...imported], message: t("statement.balanceFits", { name: account.name, balance: formatAmountString(String(reading.closing.balance), account.currency) }) });
+    if (imported.length > 0) onSaved({ ...saved, ids: [...saved.ids, ...imported], message: t("statement.balanceFits", { name: account.name, balance: formatAmountString(String(reading.closing.balance), account.currency) }) });
+  };
+
+  const starts = saved ? earlierStarts(saved.ids, accounts, records) : [];
+  const startText = ({ localDate, amount }: EarlierStart["to"]) => ({ day: friendlyDate(localDate, localToday()), amount: formatAmountString(amount, currency) });
+  const moveStart = (start: EarlierStart) => {
+    if (!saved) return;
+    const reason = onMoveStart(start.recordId, start.to);
+    setError(reason ?? "");
+    if (!reason) onSaved({ ...saved, moved: [...saved.moved ?? [], start], message: t("statement.startMoved", { name: start.account, ...startText(start.to) }) });
   };
 
   const createAccount = (name: string) => {
@@ -365,6 +380,15 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
             <button className="secondary-action" type="button" onClick={addOpening}>{t("statement.addOpening")}</button>
           </div>
         ) : null}
+        {starts.map((start) => {
+          const [from, to] = [startText(start.from), startText(start.to)];
+          return (
+            <div className="statement-opening" key={start.recordId}>
+              <p>{t("statement.startHint", { name: start.account, day: from.day, amount: from.amount, newDay: to.day, newAmount: to.amount })}</p>
+              <button className="secondary-action" type="button" onClick={() => moveStart(start)}>{t("statement.moveStart")}</button>
+            </div>
+          );
+        })}
         {!account ? <p className="field-help">{t("statement.accountFirst")}</p> : null}
         {result && chosen.length === 0 ? null : (
           <button className="primary-action" type="button" disabled={!account || chosen.length === 0} onClick={save}>

@@ -8,6 +8,7 @@ import { LanguageProvider } from "./i18n/react";
 import type { LocalLedgerRecord } from "./manualLedger/records";
 
 vi.mock("./ai/client", () => ({ requestAiJson: vi.fn() }));
+vi.mock("./statements/readPdf", () => ({ openStatement: vi.fn() }));
 
 // happy-dom has no IndexedDB, so the photo store is a map that outlives a render
 // the way the browser's database outlives a page.
@@ -19,6 +20,7 @@ vi.mock("./captureMedia/mediaStore", () => ({
 }));
 
 import { requestAiJson } from "./ai/client";
+import { openStatement } from "./statements/readPdf";
 
 function renderWorkspace(path = "/") {
   window.history.pushState(null, "", path);
@@ -2036,6 +2038,30 @@ describe("ledger days and filters", () => {
     await check("950");
     await user.click(screen.getByRole("button", { name: "只把餘額改對" }));
     expect(stored()[3]).toMatchObject({ kind: "adjustment", amount: "50", reason: "核對餘額" });
+  });
+
+  test("keeps today's balance when an older statement comes in, and puts it back on undo", async () => {
+    const line = (top: number, ...cells: Array<[string, number]>) => ({ page: 1, top, height: 10, cells: cells.map(([text, left]) => ({ text, left, right: left + text.length * 8 })) });
+    vi.mocked(openStatement).mockResolvedValue({ kind: "lines", lines: [
+      line(20, ["郵局 對帳單 115年6月", 40]),
+      line(50, ["日期", 40], ["摘要", 120], ["支出", 260], ["餘額", 420], ["備註", 500]),
+      line(70, ["115/06/03", 40], ["金融卡消費", 120], ["350", 252], ["650", 412], ["全聯", 500]),
+    ] });
+    const user = userEvent.setup();
+    window.localStorage.setItem("mealledger.settings.negative-balance-policy", "reject");
+    window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-post", name: "郵局", currency: "TWD" }]));
+    await seedLedger(user, [seedRecord({ id: "fund", kind: "fund-addition", amount: "400", counterparty: "Initial funds", category: "", accountId: "acc-post", accountName: "郵局", localDate: "2026-07-01" })]);
+    const stored = () => (JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<Record<string, string>>).map(({ kind, amount, localDate }) => [kind, amount, localDate]);
+
+    await user.click(screen.getByRole("button", { name: "新增" }));
+    await user.click(screen.getByRole("button", { name: "匯入銀行帳單" }));
+    fireEvent.change(screen.getByLabelText("選擇銀行帳單 PDF"), { target: { files: [new File(["%PDF-"], "june.pdf")] } });
+    await user.click(await screen.findByRole("button", { name: "存入 1 筆 · 支出 $350" }));
+    await user.click(screen.getByRole("button", { name: "改開始的日子，餘額不多扣" }));
+    expect(stored()).toEqual([["fund-addition", "750", "2026-06-03"], ["expense", "350", "2026-06-03"]]);
+    expect(screen.queryByRole("button", { name: "改開始的日子，餘額不多扣" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "復原" }));
+    expect(stored()).toEqual([["fund-addition", "400", "2026-07-01"]]);
   });
 
   test("offers the starting money for an account that never had any", async () => {

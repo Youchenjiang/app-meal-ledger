@@ -71,6 +71,7 @@ import { PrivacyPage } from "./appShell/PrivacyPage";
 import { ConfirmActionButton } from "./appShell/ConfirmActionButton";
 import { googleAddress, MailOffer } from "./gmail/MailOffer";
 import { StatementImport, type StatementImportProps } from "./statements/StatementImport";
+import type { EarlierStart } from "./statements/choices";
 import { ImportExportPanel, type ImportEntry } from "./importExport/ImportExportPanel";
 import { toImportedTransactionDraft } from "./importExport/recordDraft";
 import { repeatFromRow } from "./importExport/repeatFields";
@@ -1819,16 +1820,18 @@ function renderRoute({
 
   // Taking back an import removes what it wrote. A record the cloud already has
   // is voided instead, so both sides agree that it no longer counts.
-  const undoImport = (importIds: string[]) => {
+  const undoImport = (importIds: string[], moved: readonly EarlierStart[] = []) => {
     const ids = new Set(importIds.flatMap((id) => [`record-${id}`, `record-${id}-fee`]));
     const now = new Date().toISOString();
     const voidedResults = records
       .filter((record) => ids.has(record.id) && record.status !== "local-only" && record.recordState !== "voided")
       .map((record) => voidOfficialRecord(record, now));
     const voided = new Map(voidedResults.map((result) => [result.record.id, result.record]));
+    const startResults = moved.flatMap(({ recordId, from }) => records.filter(({ id }) => id === recordId).map((record) => updateOfficialRecord(record, from, now)));
+    const changed = new Map([...voided, ...startResults.map((result) => [result.record.id, result.record] as const)]);
     const removed = (id: string) => ids.has(id) && !voided.has(id);
-    setRecords((current) => current.filter((record) => !removed(record.id)).map((record) => voided.get(record.id) ?? record));
-    setAuditEvents((current) => [...current.filter((event) => !removed(event.targetId)), ...voidedResults.map((result) => result.auditEvent)]);
+    setRecords((current) => current.filter((record) => !removed(record.id)).map((record) => changed.get(record.id) ?? record));
+    setAuditEvents((current) => [...current.filter((event) => !removed(event.targetId)), ...[...voidedResults, ...startResults].map((result) => result.auditEvent)]);
     setCloudSyncQueue((current) => current.filter((item) => item.target !== "record" || !removed(item.targetId)));
   };
 
@@ -1842,6 +1845,34 @@ function renderRoute({
     const changed = new Map(results.map((result) => [result.record.id, result.record]));
     setRecords((current) => current.map((item) => changed.get(item.id) ?? item));
     setAuditEvents((current) => [...current, ...results.map((result) => result.auditEvent)]);
+  };
+
+  // Changes an entry of the ledger, unless the rule on balances forbids it.
+  const updateRecord = (id: string, patch: Parameters<typeof updateOfficialRecord>[1]): string | null => {
+    const record = records.find((item) => item.id === id);
+    if (!record || record.recordState === "voided") {
+      return null;
+    }
+
+    const now = new Date().toISOString();
+    // A transfer's fee is its own record, written on the same day; it
+    // moves with the transfer it belongs to.
+    const changed = updateOfficialRecord(record, patch, now);
+    const results = [
+      { ...changed, record: withRepeatDate(changed.record, record, localToday()) },
+      ...(patch.localDate && patch.localDate !== record.localDate
+        ? records
+          .filter((item) => item.linkedRecordId === id && item.recordState !== "voided" && item.localDate === record.localDate)
+          .map((item) => updateOfficialRecord(item, { localDate: patch.localDate }, now))
+        : []),
+    ];
+    const updated = new Map(results.map((result) => [result.record.id, result.record]));
+    const applied = (current: LocalLedgerRecord[]) => current.map((item) => updated.get(item.id) ?? item);
+    const reason = negativeBalancePolicy === "reject" ? belowZeroReason(accounts, records, applied(records)) : null;
+    if (reason) return reason;
+    setRecords(applied);
+    setAuditEvents((current) => [...current, ...results.map((result) => result.auditEvent)]);
+    return null;
   };
 
   // Voids or removes a record, whichever the user chose in Settings (ADR 0007).
@@ -1930,32 +1961,7 @@ function renderRoute({
             return true;
           }}
           onSetCategories={setCategories}
-          onUpdateRecord={(id, patch) => {
-            const record = records.find((item) => item.id === id);
-            if (!record || record.recordState === "voided") {
-              return null;
-            }
-
-            const now = new Date().toISOString();
-            // A transfer's fee is its own record, written on the same day; it
-            // moves with the transfer it belongs to.
-            const changed = updateOfficialRecord(record, patch, now);
-            const results = [
-              { ...changed, record: withRepeatDate(changed.record, record, localToday()) },
-              ...(patch.localDate && patch.localDate !== record.localDate
-                ? records
-                  .filter((item) => item.linkedRecordId === id && item.recordState !== "voided" && item.localDate === record.localDate)
-                  .map((item) => updateOfficialRecord(item, { localDate: patch.localDate }, now))
-                : []),
-            ];
-            const updated = new Map(results.map((result) => [result.record.id, result.record]));
-            const applied = (current: LocalLedgerRecord[]) => current.map((item) => updated.get(item.id) ?? item);
-            const reason = negativeBalancePolicy === "reject" ? belowZeroReason(accounts, records, applied(records)) : null;
-            if (reason) return reason;
-            setRecords(applied);
-            setAuditEvents((current) => [...current, ...results.map((result) => result.auditEvent)]);
-            return null;
-          }}
+          onUpdateRecord={updateRecord}
           onConvertUnresolved={(id, fields) => {
             const record = records.find((item) => item.id === id);
             if (!record) {
@@ -1993,6 +1999,7 @@ function renderRoute({
           onSaveDraft={(draft) => setDrafts((current) => [...current, draft])}
           onImport={importEntries}
           onUndoImport={undoImport}
+          onMoveStart={updateRecord}
         />
       );
     case "zone":
@@ -2086,6 +2093,7 @@ function renderRoute({
           onReopenOnboarding={onReopenOnboarding}
           onImport={importEntries}
           onUndoImport={undoImport}
+          onMoveStart={updateRecord}
           onDraft={({ row, importId }) => {
             const draft = toImportedTransactionDraft(row, importId);
             if (!draft) {
@@ -4387,11 +4395,13 @@ function VoiceCapturePage({
   onSaveDraft,
   onImport,
   onUndoImport,
+  onMoveStart,
 }: Readonly<{
   accounts: LocalAccount[];
   records: LocalLedgerRecord[];
   onImport: StatementImportProps["onImport"];
   onUndoImport: StatementImportProps["onUndoImport"];
+  onMoveStart: StatementImportProps["onMoveStart"];
   onOpenLedger: () => void;
   entityPolicy: AiEntityPolicy;
   mode: "a" | "b";
@@ -4423,7 +4433,7 @@ function VoiceCapturePage({
     return (
       <section className="capture-layout">
         <button className="quiet-action statement-back" type="button" onClick={() => { window.history.replaceState(null, "", window.location.pathname); setWithStatement(false); }}>{t("statement.back")}</button>
-        <StatementImport accounts={accounts} records={records} categories={categories} onAddAccount={onAddAccount} onImport={onImport} onUndoImport={onUndoImport} onOpenLedger={onOpenLedger} signInEmail={authState === "signed-in" ? googleAddress(identities) : ""} />
+        <StatementImport accounts={accounts} records={records} categories={categories} onAddAccount={onAddAccount} onImport={onImport} onUndoImport={onUndoImport} onMoveStart={onMoveStart} onOpenLedger={onOpenLedger} signInEmail={authState === "signed-in" ? googleAddress(identities) : ""} />
       </section>
     );
   }
@@ -5392,7 +5402,8 @@ type SettingsPageProps = AccountPageProps & AccountEditProps & {
   onSaveInitialFunding: (account: LocalAccount, draft: TransactionDraft) => boolean;
   onReopenOnboarding: () => void;
   onImport: ComponentProps<typeof ImportExportPanel>["onImport"];
-  onUndoImport: (importIds: string[]) => void;
+  onUndoImport: StatementImportProps["onUndoImport"];
+  onMoveStart: StatementImportProps["onMoveStart"];
   onDraft: (entry: ImportEntry) => boolean;
   onOpenLedger: () => void;
 };
@@ -5437,6 +5448,7 @@ function SettingsPage({
   onReopenOnboarding,
   onImport,
   onUndoImport,
+  onMoveStart,
   onDraft,
   onOpenLedger,
   ...accountProps
@@ -5514,6 +5526,7 @@ function SettingsPage({
         onAddAccount={onAddAccount}
         onImport={onImport}
         onUndoImport={onUndoImport}
+        onMoveStart={onMoveStart}
         onDraft={onDraft}
         onOpenLedger={onOpenLedger}
       />

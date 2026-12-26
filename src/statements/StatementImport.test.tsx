@@ -22,7 +22,7 @@ const coffee = { id: "r", kind: "expense", recordState: "active", localDate: "20
 function show(patch: Partial<StatementImportProps> = {}) {
   const props: StatementImportProps = {
     accounts: accounts as never, records: [coffee], categories: ["日用", "早餐", "其他"], onAddAccount: vi.fn(),
-    onImport: vi.fn<StatementImportProps["onImport"]>((entries) => ({ imported: entries.map(({ importId }) => importId), reason: null })), onUndoImport: vi.fn(), onOpenLedger: vi.fn(), ...patch,
+    onImport: vi.fn<StatementImportProps["onImport"]>((entries) => ({ imported: entries.map(({ importId }) => importId), reason: null })), onUndoImport: vi.fn(), onMoveStart: vi.fn(() => null), onOpenLedger: vi.fn(), ...patch,
   };
   render(<LanguageProvider><StatementImport {...props} /></LanguageProvider>);
   return props;
