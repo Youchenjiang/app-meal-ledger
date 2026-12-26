@@ -286,6 +286,12 @@ export const zhTW: Record<string, string> = {
   // --- ledger page ---
   "ledger.startRecord": "開始一筆記錄",
   "ledger.voidedCount": "已作廢的 {count} 筆",
+  "ledger.wasTransferOut": "其實是轉到自己的帳戶",
+  "ledger.wasTransferIn": "其實是從自己的帳戶轉來",
+  "ledger.transferWentTo": "轉到哪個帳戶",
+  "ledger.transferCameFrom": "從哪個帳戶轉來",
+  "ledger.turnIntoTransfer": "改成轉帳",
+  "ledger.turnedIntoTransfer": "「{name}」改成從{from}轉到{to}，不算花費或收入。",
   "ledger.recordAgain": "今天再記一筆一樣的",
   "ledger.recordedAgain": "今天又記了一筆「{name}」。",
   "ledger.voidedMessage": "「{name}」已作廢。",

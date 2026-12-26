@@ -101,6 +101,9 @@ THE SYSTEM SHALL persist the transfer and a linked fee expense.
 WHEN a transfer is saved
 THE SYSTEM SHALL not count it as income or expense.
 
+WHEN an expense or income was money moved between the user's own accounts
+THE SYSTEM SHALL offer to turn it into a transfer in one step, keep its date, names, note and repeat, void the original, and offer one undo.
+
 ## Refund And Payback
 
 WHEN creating a refund

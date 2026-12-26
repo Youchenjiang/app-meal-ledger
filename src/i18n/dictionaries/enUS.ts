@@ -285,6 +285,12 @@ export const enUS: Record<string, string> = {
   // --- ledger page ---
   "ledger.startRecord": "Start a record",
   "ledger.voidedCount": "{count} voided",
+  "ledger.wasTransferOut": "This went to another account of mine",
+  "ledger.wasTransferIn": "This came from another account of mine",
+  "ledger.transferWentTo": "Which account it went to",
+  "ledger.transferCameFrom": "Which account it came from",
+  "ledger.turnIntoTransfer": "Turn into a transfer",
+  "ledger.turnedIntoTransfer": "“{name}” is now a transfer from {from} to {to}, not spending or income.",
   "ledger.recordAgain": "Record the same again today",
   "ledger.recordedAgain": "Recorded “{name}” again today.",
   "ledger.voidedMessage": "“{name}” is voided.",

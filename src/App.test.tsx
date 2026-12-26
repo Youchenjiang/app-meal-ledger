@@ -2140,6 +2140,22 @@ describe("ledger days and filters", () => {
     expect(document.querySelector(".account-overview-metrics")?.textContent?.replace(/\u00A0/g, " ")).toContain("餘額未繳 $130");
   });
 
+  test("turns a card bill written down as spending into a transfer, and back", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-wallet", name: "臺灣銀行", currency: "TWD" }, { id: "acc-card", name: "台新信用卡", currency: "TWD" }]));
+    await seedLedger(user, [seedRecord({ id: "r1", itemName: "卡費", amount: "8800", accountName: "臺灣銀行" })]);
+    const read = () => (JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<Record<string, string>>).filter((record) => record.recordState === "active");
+    await user.click(screen.getByRole("button", { name: /^編輯/u }));
+    await user.click(screen.getByRole("button", { name: "其實是轉到自己的帳戶" }));
+    expect(screen.getByLabelText("轉到哪個帳戶")).toHaveDisplayValue("台新信用卡");
+    await user.click(screen.getByRole("button", { name: "改成轉帳" }));
+
+    expect(screen.getByText("「卡費」改成從臺灣銀行轉到台新信用卡，不算花費或收入。")).toBeInTheDocument();
+    expect(read()).toEqual([expect.objectContaining({ kind: "transfer", amount: "8800", accountName: "臺灣銀行", transferAccountName: "台新信用卡" })]);
+    await user.click(within(screen.getByText(/不算花費或收入/u).closest("output") as HTMLElement).getByRole("button", { name: "復原" }));
+    expect(read()).toEqual([expect.objectContaining({ id: "r1", kind: "expense", amount: "8800" })]);
+  });
+
   test("starts the form with cash in one tap", async () => {
     const user = userEvent.setup();
     renderWorkspace("/zone");

@@ -53,6 +53,7 @@ import { calculateAccountReports, type AccountReport } from "./manualLedger/repo
 import { ledgerDateKey } from "./manualLedger/ledgerGroups";
 import { currencyMark, formatAmountString } from "./manualLedger/money";
 import { RefundPicker } from "./manualLedger/RefundPicker";
+import { draftAsTransfer, otherSides, sameRepeat } from "./manualLedger/asTransfer";
 import { leftToRefund } from "./manualLedger/refunds";
 import { keepStorage } from "./pwa/install";
 import { FlowSummary, LedgerRecordList, VoidedRecords } from "./manualLedger/LedgerRecordList";
@@ -1943,6 +1944,41 @@ function renderRoute({
     return null;
   };
 
+  // Money moved between the user's own accounts was written down as spent or
+  // received: the entry is voided and a transfer takes its place.
+  const turnIntoTransfer = (id: string, otherId: string, patch: Partial<EditableRecordFields>, transferId: string): string | null => {
+    const record = records.find((item) => item.id === id);
+    if (!record) return null;
+    const now = new Date().toISOString();
+    const edited = updateOfficialRecord(record, patch, now).record;
+    const other = otherSides(edited, accounts, records).find((account) => account.id === otherId);
+    const bundle = other && createOfficialRecordBundle(draftAsTransfer(edited, other, transferId, records, accounts), accounts, {
+      userId: recordOwner, recordId: `record-${transferId}`, idempotencyKey: `manual:${transferId}`, createdAt: now,
+    });
+    if (!bundle) return t("ledger.cannotSave");
+    const transfer = { ...bundle.records[0], ...sameRepeat(edited) };
+    const { record: voided, auditEvent } = voidOfficialRecord(record, now);
+    const applied = (current: LocalLedgerRecord[]) => [...current.map((item) => item.id === id ? voided : item), transfer];
+    const reason = negativeBalancePolicy === "reject" ? belowZeroReason(accounts, records, applied(records)) : null;
+    if (reason) return reason;
+    setRecords(applied);
+    setAuditEvents((current) => [...current, auditEvent, ...bundle.auditEvents]);
+    queueRecordBundle([transfer]);
+    return null;
+  };
+  const undoTransfer = (id: string, transferId: string): string | null => {
+    const record = records.find((item) => item.id === id);
+    if (record?.recordState !== "voided") return null;
+    const { record: restored, auditEvent } = restoreOfficialRecord(record, new Date().toISOString());
+    const back = records.filter((item) => item.id !== `record-${transferId}`).map((item) => item.id === id ? restored : item);
+    const reason = negativeBalancePolicy === "reject" ? belowZeroReason(accounts, records, back) : null;
+    if (reason) return reason;
+    deleteRecord(`record-${transferId}`);
+    setRecords((current) => current.map((item) => item.id === id ? restored : item));
+    setAuditEvents((current) => [...current, auditEvent]);
+    return null;
+  };
+
   switch (route) {
     case "overview":
       return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} onImportStatement={() => { navigate(navItemFor("capture")); window.history.replaceState(null, "", "/capture#statement"); }} onSignIn={isSupabaseConfigured && authState !== "signed-in" ? () => navigate(navItemFor("settings")) : undefined} accountReports={calculateAccountReports(accounts, records)} closedAccountIds={new Set(accounts.filter((account) => account.closedAt).map((account) => account.id))} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} readCloudVersion={readCloudVersion} onKeepVersion={onKeepVersion} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} repeats={repeats} onUndoRepeats={(ids) => ids.forEach(deleteRecord)} />;
@@ -1973,6 +2009,8 @@ function renderRoute({
           }}
           onRecordAgain={(record, id) => saveOfficialRecord(draftAgain(record, id, localToday(), records, accounts), accounts, `manual:${id}`)}
           onUndoAgain={(id) => deleteRecord(`record-${id}`)}
+          onTurnIntoTransfer={turnIntoTransfer}
+          onUndoTransfer={undoTransfer}
           onConfirmDraft={(draft) => {
             if (saveOfficialRecord(draft, accounts, `draft:${draft.id}`) !== null) {
               return false;
@@ -2618,6 +2656,8 @@ function LedgerPage({
   onRestoreRecord,
   onRefund,
   onRecordAgain,
+  onTurnIntoTransfer,
+  onUndoTransfer,
   onUndoAgain,
   onSetCategories,
   deleteAction,
@@ -2640,6 +2680,8 @@ function LedgerPage({
   onRefund: (record: LocalLedgerRecord) => void;
   // Returns why the entry cannot be recorded again, or null once it is.
   onRecordAgain: (record: LocalLedgerRecord, id: string) => string | null;
+  onTurnIntoTransfer: (id: string, otherId: string, patch: Partial<EditableRecordFields>, transferId: string) => string | null;
+  onUndoTransfer: (id: string, transferId: string) => string | null;
   onUndoAgain: (id: string) => void;
   // The new category of each record named by its id.
   onSetCategories: (categories: ReadonlyMap<string, string>) => void;
@@ -2668,6 +2710,7 @@ function LedgerPage({
     setLastVoidedId(null);
     setRestoreProblem(null);
     setAgain(null);
+    setTurned(null);
   };
   const undoCategories = ({ category, before }: NonNullable<typeof recategorized>) => {
     // An entry changed again since then keeps the later choice.
@@ -2687,6 +2730,22 @@ function LedgerPage({
     setLastVoidedId(null);
     setRestoreProblem(null);
     setRecategorized(null);
+    setTurned(null);
+    return null;
+  };
+  // The entry that just became a transfer, and the transfer that took its place.
+  const [turned, setTurned] = useState<{ id: string; transferId: string; name: string; from: string; to: string } | null>(null);
+  const turnIntoTransfer = (record: LocalLedgerRecord, other: LocalAccount, patch: Partial<EditableRecordFields>): string | null => {
+    const transferId = `transfer-${crypto.randomUUID()}`;
+    const reason = onTurnIntoTransfer(record.id, other.id, patch, transferId);
+    if (reason !== null) return reason;
+    const own = patch.accountName ?? record.accountName;
+    setEditingRecordId(null);
+    setAgain(null);
+    setLastVoidedId(null);
+    setRestoreProblem(null);
+    setRecategorized(null);
+    setTurned({ id: record.id, transferId, name: recordTitle(record), ...(record.kind === "income" ? { from: other.name, to: own } : { from: own, to: other.name }) });
     return null;
   };
   const lastVoided = records.find((item) => item.id === lastVoidedId && item.recordState === "voided");
@@ -2696,6 +2755,7 @@ function LedgerPage({
     setRestoreProblem(null);
     setRecategorized(null);
     setAgain(null);
+    setTurned(null);
   };
   const restore = (id: string) => {
     setRestoreProblem(onRestoreRecord(id));
@@ -2731,6 +2791,13 @@ function LedgerPage({
           <span>{t("ledger.recordedAgain", { name: again.name })}<BudgetNote records={records} /></span>
           <button className="quiet-action" type="button" onClick={() => { onUndoAgain(again.id); setAgain(null); }}>{t("ai.undo")}</button>
           <button className="icon-button" type="button" aria-label={t("common.close")} onClick={() => setAgain(null)}><X size={18} aria-hidden="true" /></button>
+        </output>
+      ) : null}
+      {turned ? (
+        <output className="undo-toast">
+          <span>{t("ledger.turnedIntoTransfer", { name: turned.name, from: turned.from, to: turned.to })}</span>
+          <button className="quiet-action" type="button" onClick={() => { setRestoreProblem(onUndoTransfer(turned.id, turned.transferId)); setTurned(null); }}>{t("ai.undo")}</button>
+          <button className="icon-button" type="button" aria-label={t("common.close")} onClick={() => setTurned(null)}><X size={18} aria-hidden="true" /></button>
         </output>
       ) : null}
       {lastVoided || restoreProblem ? (
@@ -2770,6 +2837,8 @@ function LedgerPage({
             onUpdate={(patch) => onUpdateRecord(editingRecord.id, patch)}
             onRefund={editingRecord.kind === "expense" ? () => onRefund(editingRecord) : undefined}
             onAgain={canRepeat(editingRecord) && !accounts.find((account) => account.id === editingRecord.accountId)?.closedAt ? () => recordAgain(editingRecord) : undefined}
+            otherSides={otherSides(editingRecord, accounts, records)}
+            onTransfer={(other, patch) => turnIntoTransfer(editingRecord, other, patch)}
           />
         </EditorDialog>
       ) : null}
@@ -3154,6 +3223,8 @@ function RecordEditor({
   onUpdate,
   onRefund,
   onAgain,
+  otherSides: transferChoices = [],
+  onTransfer,
 }: Readonly<{
   record: LocalLedgerRecord;
   accounts: LocalAccount[];
@@ -3167,6 +3238,9 @@ function RecordEditor({
   onRefund?: () => void;
   // Returns why it cannot be recorded again, or null once it is.
   onAgain?: () => string | null;
+  // The accounts it could have moved money to or from, and what makes it a transfer.
+  otherSides?: LocalAccount[];
+  onTransfer?: (other: LocalAccount, patch: Partial<EditableRecordFields>) => string | null;
 }>) {
   const [amount, setAmount] = useState(record.amount);
   const [category, setCategory] = useState(record.category);
@@ -3204,32 +3278,41 @@ function RecordEditor({
       : t("capture.currentCycleOnly");
   const amountModeLabel = recurrenceAmountMode === "variable" ? t("ledger.variableAmount") : t("ledger.fixedAmount");
 
+  // What the form holds now, as changes to the entry.
+  const editedFields = (): Partial<EditableRecordFields> => {
+    const patch: Partial<EditableRecordFields> = { amount, category, reason, note };
+    // An unknown name left blank stays exactly as it was stored.
+    if (counterparty || !record.counterpartyMissing) patch.counterparty = counterparty;
+    if (itemName || !record.itemNameMissing) patch.itemName = itemName;
+    if (hasDay && localDate) patch.localDate = localDate;
+    const account = accountChoices.find((choice) => choice.id === accountId);
+    if (account && account.id !== record.accountId) {
+      patch.accountId = account.id;
+      patch.accountName = account.name;
+    }
+    if (supportsRecurrence && (
+      recurrenceChoice !== record.recurrenceChoice
+      || recurrenceAmountMode !== record.recurrenceAmountMode
+      // Switched on again after it was stopped, with the same choice as then.
+      || (recurrenceExpanded && !isRecurring && recurrenceChoice !== "current-cycle-only")
+    )) {
+      patch.recurrenceChoice = recurrenceChoice;
+      patch.recurrenceAmountMode = recurrenceAmountMode;
+      // Choosing a next-cycle intent marks the record as recurring; going
+      // back to current-cycle-only turns the recurrence off again.
+      patch.recurrenceStatus = recurrenceChoice === "current-cycle-only" ? "inactive" : "active";
+    }
+    return patch;
+  };
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [otherId, setOtherId] = useState("");
+  const otherAccounts = transferChoices.filter((account) => account.id !== accountId);
+  const otherAccount = otherAccounts.find((account) => account.id === otherId) ?? otherAccounts[0];
+
   return (
     <form className="record-editor" aria-label={t("ledger.editRecordTitle", { name: recordTitle(record) })} onSubmit={(event) => {
       event.preventDefault();
-      const patch: Partial<EditableRecordFields> = { amount, category, reason, note };
-      // An unknown name left blank stays exactly as it was stored.
-      if (counterparty || !record.counterpartyMissing) patch.counterparty = counterparty;
-      if (itemName || !record.itemNameMissing) patch.itemName = itemName;
-      if (hasDay && localDate) patch.localDate = localDate;
-      const account = accountChoices.find((choice) => choice.id === accountId);
-      if (account && account.id !== record.accountId) {
-        patch.accountId = account.id;
-        patch.accountName = account.name;
-      }
-      if (supportsRecurrence && (
-        recurrenceChoice !== record.recurrenceChoice
-        || recurrenceAmountMode !== record.recurrenceAmountMode
-        // Switched on again after it was stopped, with the same choice as then.
-        || (recurrenceExpanded && !isRecurring && recurrenceChoice !== "current-cycle-only")
-      )) {
-        patch.recurrenceChoice = recurrenceChoice;
-        patch.recurrenceAmountMode = recurrenceAmountMode;
-        // Choosing a next-cycle intent marks the record as recurring; going
-        // back to current-cycle-only turns the recurrence off again.
-        patch.recurrenceStatus = recurrenceChoice === "current-cycle-only" ? "inactive" : "active";
-      }
-      setProblem(onSave(patch));
+      setProblem(onSave(editedFields()));
     }}>
       <div className="record-editor-fields">
       <label className="full-span">
@@ -3391,6 +3474,23 @@ function RecordEditor({
         <button className="set-recurrence-toggle" type="button" onClick={() => setProblem(onAgain())}>
           {t("ledger.recordAgain")}
         </button>
+      ) : null}
+      {otherAccounts.length > 0 && onTransfer && !transferOpen ? (
+        <button className="set-recurrence-toggle" type="button" onClick={() => setTransferOpen(true)}>
+          {t(record.kind === "income" ? "ledger.wasTransferIn" : "ledger.wasTransferOut")}
+        </button>
+      ) : null}
+      {otherAccounts.length > 0 && onTransfer && transferOpen ? (
+        <fieldset className="turn-into-transfer full-span">
+          <legend>{t(record.kind === "income" ? "ledger.wasTransferIn" : "ledger.wasTransferOut")}</legend>
+          <label>
+            <span>{t(record.kind === "income" ? "ledger.transferCameFrom" : "ledger.transferWentTo")}</span>
+            <select value={otherAccount?.id ?? ""} onChange={(event) => setOtherId(event.target.value)}>
+              {otherAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+            </select>
+          </label>
+          <button className="secondary-action" type="button" onClick={() => { if (otherAccount) setProblem(onTransfer(otherAccount, editedFields())); }}>{t("ledger.turnIntoTransfer")}</button>
+        </fieldset>
       ) : null}
       {onRefund ? (
         <button className="set-recurrence-toggle" type="button" onClick={onRefund}>
