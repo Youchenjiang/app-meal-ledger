@@ -88,12 +88,14 @@ function matchAccounts(backup: CloudBackup, local: Workspace, userId: string) {
 
 /**
  * What the cloud has and this device does not. Entries already here are left
- * alone, whichever side is newer: what the user sees is never replaced.
+ * alone, whichever side is newer: what the user sees is never replaced. Entries
+ * deleted here for good, but still in the cloud, stay away.
  */
-export function missingFromDevice(backup: CloudBackup, local: Workspace, userId: string): Workspace {
+export function missingFromDevice(backup: CloudBackup, local: Workspace, userId: string, removedIds: readonly string[] = []): Workspace {
   const { added, accountOf } = matchAccounts(backup, local, userId);
   const localIds = new Map(local.records.map((record) => [cloudRecordId(record.id, userId), record.id]));
   const localId = (cloudId: string) => localIds.get(cloudId) ?? cloudId;
+  const removed = new Set(removedIds.map((id) => cloudRecordId(id, userId)));
   const rows = new Map(backup.records.map((row) => [text(row.id), row]));
 
   const categories = namesById(backup.categories);
@@ -151,7 +153,7 @@ export function missingFromDevice(backup: CloudBackup, local: Workspace, userId:
   const records = backup.records.flatMap((row): LocalLedgerRecord[] => {
     const id = text(row.id);
     const account = accountOf.get(text(row.account_id));
-    if (localIds.has(id) || row.deleted_at || !account) return [];
+    if (localIds.has(id) || removed.has(id) || row.deleted_at || !account) return [];
 
     const kind = row.kind as LocalLedgerRecord["kind"];
     const currency = text(row.currency);

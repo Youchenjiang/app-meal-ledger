@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { ReferenceBootstrapClient } from "./bootstrap";
 import type { CloudPersistenceClient, CloudRow } from "./contracts";
 import { enqueueLocalChanges, mergeSyncedItems, mergeSyncedQueue, mergeSyncedRecords, mergeSyncedScans, syncLocalChanges } from "./syncService";
-import { enqueueRecordSync, type CloudSyncQueueItem } from "./syncQueue";
+import { enqueueRecordRemoval, enqueueRecordSync, type CloudSyncQueueItem } from "./syncQueue";
 import type { LocalAccount } from "../manualLedger/accounts";
 import type { LocalLedgerRecord } from "../manualLedger/records";
 import type { MealEntry } from "../captureMedia/meals";
@@ -123,6 +123,10 @@ function persistenceClient(failTable?: string): CloudPersistenceClient & { calls
     }),
     from(table: string) {
       return {
+        remove: (column: string, value: unknown) => {
+          calls.push(`remove ${table} ${column} ${String(value)}`);
+          return Promise.resolve({ error: null });
+        },
         select() {
           const filter = { eq: () => filter, maybeSingle: () => Promise.resolve({ data: null, error: null }) };
           return filter;
@@ -201,7 +205,7 @@ function versionedCloud(version: number, requestHash: string) {
           return Promise.resolve({ data: asked.includes("last-write") ? { request_hash: requestHash } : null, error: null });
         },
       };
-      return { select: () => filter, upsert: () => Promise.resolve({ error: null }) };
+      return { select: () => filter, upsert: () => Promise.resolve({ error: null }), remove: () => Promise.resolve({ error: null }) };
     },
   };
   return { client, sent };
@@ -229,6 +233,23 @@ describe("an entry edited more than once since the last sync", () => {
     const cloud = versionedCloud(2, "record-1:2:2026-07-13T09:00:00.000Z");
     expect((await sync(cloud.client, edited)).queue[0].state).toBe("conflict");
     expect(cloud.sent).toEqual([]);
+  });
+});
+
+describe("an entry deleted for good", () => {
+  const sent = { ...baseRecord, id: "30000000-0000-4000-8000-000000000003", status: "synced" } as LocalLedgerRecord;
+
+  test("is taken out of the cloud too, with the refund link that points at it", async () => {
+    const client = persistenceClient();
+    const queue = enqueueRecordRemoval(enqueue({ records: [baseRecord] }), [sent], syncNow);
+    const result = await syncLocalChanges(input({ client, records: [baseRecord], queue }));
+
+    expect(client.calls.filter((call) => call.startsWith("remove"))).toEqual([`remove refund_links original_record_id ${sent.id}`, `remove ledger_records id ${sent.id}`]);
+    expect(result.queue.map((item) => item.target)).toEqual(["record"]);
+  });
+
+  test("leaves no trace when the cloud never had it", () => {
+    expect(enqueueRecordRemoval(enqueue({ records: [baseRecord] }), [baseRecord], syncNow)).toEqual([]);
   });
 });
 

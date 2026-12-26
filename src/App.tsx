@@ -77,7 +77,7 @@ import { ConflictChoice } from "./cloudPersistence/ConflictChoice";
 import { keepCloudVersion, keepDeviceVersion, readCloudVersion, type CloudVersion } from "./cloudPersistence/conflicts";
 import { useCloudRestore, type CloudRestore } from "./cloudPersistence/useCloudRestore";
 import { createSupabasePersistenceClient, createSupabaseReader, createSupabaseReferenceBootstrapClient, type RawSupabaseClient } from "./cloudPersistence/supabaseClient";
-import { enqueueRecordSync, nextCloudSyncIn, retryCloudSyncItem, type CloudSyncQueueItem } from "./cloudPersistence/syncQueue";
+import { enqueueRecordRemoval, enqueueRecordSync, nextCloudSyncIn, retryCloudSyncItem, type CloudSyncQueueItem } from "./cloudPersistence/syncQueue";
 import { enqueueLocalChanges, mergeSyncedItems, mergeSyncedQueue, mergeSyncedRecords, mergeSyncedScans, syncLocalChanges } from "./cloudPersistence/syncService";
 import { rebindLocalWorkspace } from "./cloudPersistence/workspaceHandoff";
 import { AiLedgerPanel, AiModeSwitch } from "./ai/AiLedgerPanel";
@@ -446,6 +446,8 @@ function syncTargetLabel(target: CloudSyncQueueItem["target"]): string {
       return t("status.syncTargetMeal");
     case "media":
       return t("status.syncTargetMedia");
+    case "removal":
+      return t("status.syncTargetRemoval");
     default:
       return t("status.syncTargetScan");
   }
@@ -1220,6 +1222,7 @@ function AuthenticatedApp() {
     userId,
     accounts,
     records,
+    removedIds: cloudSyncQueue.filter((item) => item.target === "removal").map((item) => item.targetId),
     onRestored: (missing) => {
       setAccounts((current) => [...current, ...missing.accounts]);
       setRecords((current) => [...current, ...missing.records]);
@@ -1816,12 +1819,11 @@ function renderRoute({
 
     if (deleteAction === "hard-delete") {
       // 真正刪除 removes the record and its bundle children (ADR 0007).
-      const deletedIds = new Set(records.filter((item) => item.id === id || item.linkedRecordId === id).map((item) => item.id));
+      const deleted = records.filter((item) => item.id === id || item.linkedRecordId === id);
+      const deletedIds = new Set(deleted.map((item) => item.id));
       setRecords((current) => current.filter((item) => !deletedIds.has(item.id)));
       setAuditEvents((current) => current.filter((event) => !deletedIds.has(event.targetId)));
-      // Drop pending/failed sync entries for the removed records so the
-      // queue does not keep failing on records that no longer exist.
-      setCloudSyncQueue((current) => current.filter((item) => item.target !== "record" || !deletedIds.has(item.targetId)));
+      setCloudSyncQueue((current) => enqueueRecordRemoval(current, deleted, new Date().toISOString()));
       return;
     }
 

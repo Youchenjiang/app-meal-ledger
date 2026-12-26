@@ -16,15 +16,17 @@ export type CloudRestore = { state: CloudRestoreState; restore: () => void };
  * Brings back what the cloud has and this device lacks. A ledger with no
  * entries yet is a new phone, so there it starts by itself.
  */
-export function useCloudRestore({ reader, userId, accounts, records, onRestored }: Workspace & {
+export function useCloudRestore({ reader, userId, accounts, records, removedIds, onRestored }: Workspace & {
   /** Null while there is no cloud account to read from. */
   reader: CloudReader | null;
   userId: string;
+  /** Entries deleted here for good that the cloud may still have. */
+  removedIds: string[];
   onRestored: (missing: Workspace) => void;
 }): CloudRestore {
   const [state, setState] = useState<CloudRestoreState>({ step: "idle" });
-  const latest = useRef({ accounts, records, userId, onRestored });
-  useEffect(() => { latest.current = { accounts, records, userId, onRestored }; });
+  const latest = useRef({ accounts, records, removedIds, userId, onRestored });
+  useEffect(() => { latest.current = { accounts, records, removedIds, userId, onRestored }; });
   const busy = useRef(false);
   const startedFor = useRef("");
 
@@ -36,7 +38,7 @@ export function useCloudRestore({ reader, userId, accounts, records, onRestored 
       // Signing out or switching accounts meanwhile makes the answer someone else's.
       if (latest.current.userId !== userId) return setState({ step: "idle" });
       if (!backup) return setState({ step: "failed" });
-      const missing = missingFromDevice(backup, latest.current, userId);
+      const missing = missingFromDevice(backup, latest.current, userId, latest.current.removedIds);
       latest.current.onRestored(missing);
       return setState({ step: "done", added: missing.records.length });
     }).catch(() => setState({ step: "failed" })).finally(() => { busy.current = false; });

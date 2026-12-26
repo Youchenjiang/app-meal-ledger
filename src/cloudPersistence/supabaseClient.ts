@@ -23,6 +23,7 @@ type RawUpsertBuilder = {
 type RawTable = {
   upsert(values: CloudRow | CloudRow[], options?: { onConflict?: string; ignoreDuplicates?: boolean }): RawUpsertBuilder;
   select(columns: string): RawFilterBuilder;
+  delete(): { eq(column: string, value: unknown): PromiseLike<RawResult> };
 };
 
 export type RawSupabaseClient = {
@@ -52,6 +53,7 @@ export function createSupabasePersistenceClient(raw: RawSupabaseClient): CloudPe
     from(table: string) {
       return {
         upsert: async (values, options) => normalizeResult(await raw.from(table).upsert(values, options)),
+        remove: async (column, value) => normalizeResult(await raw.from(table).delete().eq(column, value)),
         select(columns = "*") {
           let query = raw.from(table).select(columns);
           const filter: CloudFilter = {

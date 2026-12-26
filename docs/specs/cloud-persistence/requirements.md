@@ -79,6 +79,8 @@ included, and add those this device does not have.
   account found neither way is added.
 - A table that cannot be read stops the whole restore, since part of a ledger
   shows wrong balances.
+- An entry deleted for good (ADR 0007) is also taken out of the cloud, and does
+  not come back while that is still waiting to be sent. Void ones stay.
 - Restored entries keep their cloud ids, so asking again adds nothing twice.
 
 ## Write Order

@@ -71,6 +71,11 @@ describe("bringing the ledger back from the cloud", () => {
     expect(records.get(ids.payback)?.refundLinkedRecordId).toBe("record-dinner");
   });
 
+  test("an entry deleted here for good does not come back while the cloud still has it", () => {
+    const missing = missingFromDevice(backup, { accounts: [], records: [] }, user, ["record-dinner"]);
+    expect([...byId(missing.records).keys()]).toEqual([ids.moved, ids.fee, ids.payback]);
+  });
+
   test("a table that cannot be read leaves nothing half restored", async () => {
     const reader = {
       rows: (table: string) => Promise.resolve(table === "transfer_details" ? { data: [], error: { message: "offline" } } : { data: [], error: null }),

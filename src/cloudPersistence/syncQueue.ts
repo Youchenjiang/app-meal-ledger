@@ -6,7 +6,7 @@ import type { TemporaryScan } from "../captureMedia/media";
 import type { UploadQueueItem } from "../captureMedia/upload";
 import { nextRetryAt } from "./retry";
 
-export type CloudSyncTarget = "account" | "record" | "draft" | "meal" | "media" | "scan";
+export type CloudSyncTarget = "account" | "record" | "draft" | "meal" | "media" | "scan" | "removal";
 export type CloudSyncState = "pending" | "syncing" | "retryable-error" | "failed" | "conflict" | "synced";
 
 export type CloudSyncQueueItem = {
@@ -106,6 +106,40 @@ export function enqueueRecordSync(
     createdAt: now,
     updatedAt: now,
   }];
+}
+
+/**
+ * Stops sending entries the user deleted for good. One the cloud may already
+ * have is taken out there too; otherwise it would come back with the backup.
+ */
+export function enqueueRecordRemoval(
+  current: CloudSyncQueueItem[],
+  records: readonly LocalLedgerRecord[],
+  now: string,
+): CloudSyncQueueItem[] {
+  const ids = new Set(records.map((record) => record.id));
+  const mayBeThere = (record: LocalLedgerRecord) => {
+    const prior = existing(current, "record", record.id);
+    return record.status === "synced" || record.restoredVersion !== undefined
+      || (prior !== undefined && (prior.attempts > 0 || record.version > 1));
+  };
+  return [
+    ...current.filter((item) => item.target !== "record" || !ids.has(item.targetId)),
+    ...records.filter(mayBeThere).map((record): CloudSyncQueueItem => ({
+      id: queueId("removal", record.id),
+      target: "removal",
+      targetId: record.id,
+      actionType: "record-removal",
+      idempotencyKey: `removal:${record.id}`,
+      requestHash: `removal:${record.id}`,
+      state: "pending",
+      attempts: 0,
+      nextAttemptAt: now,
+      lastError: "",
+      createdAt: now,
+      updatedAt: now,
+    })),
+  ];
 }
 
 export function enqueueDraftSync(

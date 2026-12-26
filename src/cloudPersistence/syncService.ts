@@ -2,7 +2,7 @@ import { t } from "../i18n";
 import type { ReferenceBootstrapClient } from "./bootstrap";
 import { bootstrapReferences } from "./bootstrap";
 import type { CloudPersistenceClient, CloudRecordBundle, CloudReferenceMap } from "./contracts";
-import { mapDraft, mapLedgerRecord, mapMealEntry, mapMediaAsset, mapTemporaryScan, mapTemporaryScanMediaLink, stableCloudUuid } from "./mappers";
+import { cloudRecordId, mapDraft, mapLedgerRecord, mapMealEntry, mapMediaAsset, mapTemporaryScan, mapTemporaryScanMediaLink, stableCloudUuid } from "./mappers";
 import { persistDraft, persistMealBundle, persistMediaAsset, persistProfile, persistRecordBundle, persistSourcePayload, type CloudPersistenceResult, type IdempotencyRequest } from "./repository";
 import {
   enqueueDraftSync,
@@ -354,12 +354,25 @@ async function syncRecordItem(item: CloudSyncQueueItem, context: SyncContext, st
   return { ...state, records: nextRecords, queue: applyPersistenceResult(state.queue, item, result, input.now) };
 }
 
+// The link of a refund goes first, because the cloud keeps an entry while a
+// refund points at it. The refund itself stays, as it does on the device.
+async function syncRemovalItem(item: CloudSyncQueueItem, context: SyncContext, state: SyncLocalChangesResult): Promise<SyncLocalChangesResult> {
+  const { client, userId, now } = context.input;
+  const cloudId = cloudRecordId(item.targetId, userId);
+  for (const [table, column] of [["refund_links", "original_record_id"], ["ledger_records", "id"]] as const) {
+    const result = await client.from(table).remove(column, cloudId);
+    if (result.error) return { ...state, queue: applyPersistenceResult(state.queue, item, { ok: false, failure: classifyCloudError(result.error, table) }, now) };
+  }
+  return dropQueueItem(state, item);
+}
+
 async function syncItem(item: CloudSyncQueueItem, context: SyncContext, state: SyncLocalChangesResult): Promise<SyncLocalChangesResult> {
   if (item.target === "account") return syncAccountItem(item, context, state);
   if (item.target === "draft") return await syncDraftItem(item, context, state);
   if (item.target === "media") return await syncMediaItem(item, context, state);
   if (item.target === "scan") return await syncScanItem(item, context, state);
   if (item.target === "meal") return await syncMealItem(item, context, state);
+  if (item.target === "removal") return await syncRemovalItem(item, context, state);
   return await syncRecordItem(item, context, state);
 }
 
