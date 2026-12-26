@@ -2540,7 +2540,7 @@ function LedgerRecordsView({
             <p className="table-empty">{t("ledger.filterEmpty")}</p>
           ) : null}
           {isFiltered && visibleRecords.length > 0 ? (
-            <p className="ledger-result" role="status"><strong>{t("ledger.filterResult", { count: visibleRecords.length })}</strong><span><FlowSummary records={visibleRecords} /></span></p>
+            <output className="ledger-result"><strong>{t("ledger.filterResult", { count: visibleRecords.length })}</strong><span><FlowSummary records={visibleRecords} /></span></output>
           ) : null}
           <LedgerRecordList
             records={visibleRecords}
@@ -3948,7 +3948,7 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
               ) : null}
               {formError ? <p className="form-error full-span" role="alert">{formError}</p> : null}
               {savedMessage ? (
-                <div className="form-success full-span" role="status">
+                <output className="form-success full-span">
                   <span>{savedMessage}</span>
                   {onUndoSaved ? (
                     <>
@@ -3956,7 +3956,7 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                       <button className="quiet-action" type="button" onClick={onOpenLedger}>{t("capture.openLedger")}</button>
                     </>
                   ) : null}
-                </div>
+                </output>
               ) : null}
               {hasSelectedAccount ? (
                 <>

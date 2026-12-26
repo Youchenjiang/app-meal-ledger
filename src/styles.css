@@ -1846,6 +1846,7 @@ h2 {
 }
 
 .spending-categories li {
+  position: relative;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
 }
@@ -1864,10 +1865,6 @@ h2 {
 }
 
 /* The whole row opens the entries behind the figure. */
-.spending-categories li {
-  position: relative;
-}
-
 button.spending-category-name {
   padding: 0;
   border: 0;
@@ -4144,6 +4141,10 @@ button.action-card.unavailable {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .capture-mic {
+    transition: none;
+  }
+
   .capture-mic.listening {
     animation: none;
     box-shadow: 0 0 0 8px rgb(207 60 60 / 0.25);

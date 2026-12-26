@@ -418,7 +418,6 @@ export const zhTW: Record<string, string> = {
   "scan.deletedAfterSave": "記好之後,這張照片會自動刪掉。",
   "scan.stopReference": "先不用這張",
   "scan.previewAlt": "{name} 的預覽",
-  "scan.referenceAria": "對照的照片，可以上下捲動",
   "scan.waitingCount": "{count} 張還沒記",
   "scan.noPreview": "無法顯示預覽",
   "scan.tempStatus": "24 小時後自動刪除",

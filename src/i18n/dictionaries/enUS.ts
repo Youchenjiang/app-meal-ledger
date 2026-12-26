@@ -417,7 +417,6 @@ export const enUS: Record<string, string> = {
   "scan.deletedAfterSave": "This photo is deleted once the record is saved.",
   "scan.stopReference": "Not this one",
   "scan.previewAlt": "Preview of {name}",
-  "scan.referenceAria": "Photo to copy from, scrolls up and down",
   "scan.waitingCount": "{count} not recorded yet",
   "scan.noPreview": "Preview unavailable",
   "scan.tempStatus": "Deleted after 24 hours",

@@ -214,9 +214,7 @@ export function ReferencePhoto({ scan, url, onClose }: Readonly<{ scan: Temporar
   return (
     <figure className="reference-photo">
       {url
-        // Focusable, so a keyboard can scroll it too.
-
-        ? <div className="reference-photo-view" tabIndex={0} role="group" aria-label={t("scan.referenceAria")}><img src={url} alt={t("scan.previewAlt", { name: scan.fileName })} /></div>
+        ? <div className="reference-photo-view"><img src={url} alt={t("scan.previewAlt", { name: scan.fileName })} /></div>
         : <p className="field-help">{t("scan.noPreview")}</p>}
       <figcaption>
         <span>{scan.state === "temporary" ? t("scan.deletedAfterSave") : scan.fileName}</span>

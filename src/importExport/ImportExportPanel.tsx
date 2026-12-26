@@ -185,11 +185,11 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
       </div>
       {error ? <p className="quick-account-error" role="alert">{error}</p> : null}
       {lastImport.length > 0 ? (
-        <div className="import-result" role="status">
+        <output className="import-result">
           <span>{t("import.imported", { count: lastImport.length })}</span>
           <button className="quiet-action" type="button" onClick={undo}>{t("ai.undo")}</button>
           <button className="quiet-action" type="button" onClick={onOpenLedger}>{t("capture.openLedger")}</button>
-        </div>
+        </output>
       ) : null}
       {file && file.unusedHeaders.length > 0 ? <p className="field-help">{t("import.unused", { fields: file.unusedHeaders.join("、") })}</p> : null}
       {review ? (
