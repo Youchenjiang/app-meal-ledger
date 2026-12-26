@@ -33,7 +33,7 @@ export function addMonthsClamped(date: string, months: number, wantedDay?: numbe
   return `${target.getUTCFullYear()}-${String(target.getUTCMonth() + 1).padStart(2, "0")}-${String(Math.min(wantedDay ?? day, lastDay)).padStart(2, "0")}`;
 }
 
-function canRepeat(record: LocalLedgerRecord): boolean {
+export function canRepeat(record: LocalLedgerRecord): boolean {
   return (record.kind === "expense" || record.kind === "income" || record.kind === "transfer") && Boolean(record.localDate);
 }
 
@@ -196,6 +196,11 @@ function namesOf(record: LocalLedgerRecord): string {
   const item = record.itemNameMissing ? "" : record.itemName.trim();
   const shop = record.counterpartyMissing ? "" : record.counterparty.trim();
   return item || shop ? `${item}\n${shop}`.toLocaleLowerCase() : "";
+}
+
+/** Whether two entries are the same monthly thing, such as the rent paid from one account. */
+export function repeatsSameEntry(a: LocalLedgerRecord, b: LocalLedgerRecord): boolean {
+  return a.kind === b.kind && a.accountId === b.accountId && a.category === b.category && namesOf(a) === namesOf(b);
 }
 
 // The user may already have written this month's one down by hand.

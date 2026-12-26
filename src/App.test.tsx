@@ -544,7 +544,7 @@ describe("App shell draft flow", () => {
     await user.click(screen.getByRole("button", { name: "設定" }));
     await user.click(screen.getByRole("tab", { name: "資料" }));
 
-    expect(screen.getByText("共 1 筆明細，不含照片。")).toBeInTheDocument();
+    expect(screen.getByText("共 1 筆明細，包含每個月重複的設定，不含照片。")).toBeInTheDocument();
     expect(screen.getByLabelText("匯出格式")).toHaveValue("csv");
     const downloaded = (format: string) => `已下載 mealledger-${testLocalDate()}.${format}。`;
     await user.click(screen.getByRole("button", { name: "匯出" }));
@@ -611,6 +611,22 @@ describe("App shell draft flow", () => {
     expect(storedRecords()).toHaveLength(before);
     await user.click(screen.getByRole("button", { name: "匯入 1 筆" }));
     expect(storedRecords()).toHaveLength(before + 1);
+  });
+
+  test("brings the monthly repeat of an exported entry to another device", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await openWorkspace(user);
+    await addAccount(user, "Daily wallet");
+    const next = `${shiftMonth(localToday().slice(0, 7), 1)}-05`;
+    await importCsv(user, [
+      "id,date,kind,account,amount,merchant,item_name,category,recurrence_choice,recurrence_amount_mode,recurrence_status,recurrence_day,recurrence_next",
+      `rent-from-another-phone,${testLocalDate()},expense,Daily wallet,12000,房東,房租,居住,auto-record-next-cycle,fixed,active,5,${next}`,
+    ]);
+    await user.click(await screen.findByRole("button", { name: "匯入 1 筆" }));
+    expect(storedRecords().slice(-1)[0]).toMatchObject({ recurrenceStatus: "active", repeatDay: 5, repeatNext: next });
+    expect(storedRecords().filter((record) => record.itemName === "房租")).toHaveLength(1);
   });
 
   test("connects an imported refund to its expense and shows both sides", async () => {

@@ -49,6 +49,8 @@ For the existing expense layout, `種類` maps to the expense `category`, while 
 
 A missing merchant or item name on an expense is recorded as 不詳, the same as in manual entry.
 
+A clean export writes whether an entry carries a running or paused monthly repeat (`recurrence_status`), its day (`recurrence_day`), and when it comes back (`recurrence_next`). An import brings that repeat along, so a user can move to another device. A file without `recurrence_status` brings none, and neither does an entry whose repeat the ledger already has. A due day that passed since the export is asked about once instead of filled in.
+
 Accounts the file names but the user does not have are listed once each, with a button that creates the account. Creating it re-validates every row that was waiting for it.
 
 Saving custom import mappings is post-V1 unless it is simple to keep as local browser preference.

@@ -67,6 +67,7 @@ import { readList, writeList } from "./appShell/listStorage";
 import { ConfirmActionButton } from "./appShell/ConfirmActionButton";
 import { ImportExportPanel, type ImportEntry } from "./importExport/ImportExportPanel";
 import { toImportedTransactionDraft } from "./importExport/recordDraft";
+import { repeatFromRow } from "./importExport/repeatFields";
 import { createInitialFundingDraft } from "./onboarding/initialFunding";
 import { applyDefaultTaxonomy, type TaxonomyAliasSeed } from "./taxonomy/defaults";
 import { captureIntents, type CaptureIntent } from "./captureMedia/intents";
@@ -1773,6 +1774,7 @@ function renderRoute({
   // row on the way, and a refusal leaves the ledger as it was.
   const importEntries = (entries: ImportEntry[]): { imported: string[]; reason: string | null } => {
     const createdAt = new Date().toISOString();
+    const today = localToday();
     const bundles = entries.flatMap(({ importId, sourceId, row }) => {
       const draft = toImportedTransactionDraft(row, importId);
       const bundle = draft && createOfficialRecordBundle(draft, accounts, {
@@ -1784,7 +1786,8 @@ function renderRoute({
       });
       if (!bundle) return [];
       const [record, ...rest] = bundle.records;
-      return [{ importId, bundle: { ...bundle, records: [sourceId ? { ...record, importedFromId: sourceId } : record, ...rest] } }];
+      const imported = { ...record, ...repeatFromRow(row, record, records, today), ...(sourceId ? { importedFromId: sourceId } : {}) };
+      return [{ importId, bundle: { ...bundle, records: [imported, ...rest] } }];
     });
     const added = bundles.flatMap(({ bundle }) => bundle.records);
     const reason = negativeBalancePolicy === "reject" ? belowZeroReason(accounts, records, [...records, ...added]) : null;

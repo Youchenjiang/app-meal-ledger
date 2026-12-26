@@ -693,7 +693,7 @@ export const enUS: Record<string, string> = {
   "export.csv": "CSV (Excel and Sheets)",
   "export.zip": "ZIP (one table per kind, with account totals)",
   "export.json": "JSON (for programs)",
-  "export.scope": "{count} entries, without photos.",
+  "export.scope": "{count} entries with their monthly repeats, without photos.",
   "export.nothing": "No entries to export yet.",
   "export.done": "{file} downloaded.",
   "export.failed": "The export failed. Try again.",

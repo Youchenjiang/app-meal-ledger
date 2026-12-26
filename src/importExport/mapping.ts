@@ -28,6 +28,11 @@ export const normalizedImportFields = [
   "event",
   "source_label",
   "notes",
+  "recurrence_choice",
+  "recurrence_amount_mode",
+  "recurrence_status",
+  "recurrence_day",
+  "recurrence_next",
 ] as const;
 
 export type NormalizedImportField = (typeof normalizedImportFields)[number];
@@ -62,6 +67,12 @@ const aliases: Record<NormalizedImportField, string[]> = {
   event: ["event", "事件"],
   source_label: ["source_label", "來源標籤"],
   notes: ["notes", "note", "備註"],
+  // Only our own export writes these, so they have no other names.
+  recurrence_choice: ["recurrence_choice"],
+  recurrence_amount_mode: ["recurrence_amount_mode"],
+  recurrence_status: ["recurrence_status"],
+  recurrence_day: ["recurrence_day"],
+  recurrence_next: ["recurrence_next"],
 };
 
 export type HeaderMappingResult = {

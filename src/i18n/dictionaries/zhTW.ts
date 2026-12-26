@@ -694,7 +694,7 @@ export const zhTW: Record<string, string> = {
   "export.csv": "CSV（Excel 和試算表）",
   "export.zip": "ZIP（分類成多張表，含帳戶總表）",
   "export.json": "JSON（給程式用）",
-  "export.scope": "共 {count} 筆明細，不含照片。",
+  "export.scope": "共 {count} 筆明細，包含每個月重複的設定，不含照片。",
   "export.nothing": "還沒有明細可以匯出。",
   "export.done": "已下載 {file}。",
   "export.failed": "匯出沒有成功，請再試一次。",
