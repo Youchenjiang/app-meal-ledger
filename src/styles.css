@@ -1573,9 +1573,7 @@ h2 {
   grid-row: 2;
   grid-column: 1;
   min-width: 0;
-  min-height: 36px;
   margin-left: 34px;
-  padding: 4px 10px;
 }
 
 .statement-wallet header {
@@ -1611,6 +1609,30 @@ h2 {
 
 .panel .statement-save {
   background: var(--bg-surface);
+}
+
+.mail-setup input,
+.statement-new-account input,
+.statement-rows > li.unnamed > input {
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  font: inherit;
+  font-size: 15px;
+}
+
+.mail-setup input::placeholder,
+.statement-new-account input::placeholder,
+.statement-rows > li.unnamed > input::placeholder {
+  color: var(--text-muted);
+}
+
+.mail-setup .field-help {
+  margin: 6px 0 10px;
+  overflow-wrap: anywhere;
 }
 
 .mail-statements {
