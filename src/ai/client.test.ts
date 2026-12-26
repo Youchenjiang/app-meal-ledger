@@ -129,6 +129,17 @@ describe("requestAiJson", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    test("asks for a sign-in when a signed-out request gets no answer, unless the device is offline", async () => {
+      authMock.hasSession = false;
+      vi.stubEnv("AI_EDGE_FUNCTION_URL", EDGE_FUNCTION_URL);
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+
+      expect(await requestAiJson({ system: "s", user: "u" })).toMatchObject({ ok: false, signedOut: true });
+      const offline = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+      expect(await requestAiJson({ system: "s", user: "u" })).not.toHaveProperty("signedOut");
+      offline.mockRestore();
+    });
+
     test("lets a signed-out request through when the proxy allows anonymous use", async () => {
       authMock.hasSession = false;
       vi.stubEnv("AI_EDGE_FUNCTION_URL", EDGE_FUNCTION_URL);

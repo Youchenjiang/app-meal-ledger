@@ -77,6 +77,9 @@ async function requestAiViaEdgeFunction(edgeFunctionUrl: string, request: AiRequ
     // dropped an error response before the browser could read it (which is
     // how a provider overload surfaces here after the proxy's retries). The
     // client cannot distinguish these, so stay honest and actionable.
+    // The gateway turns a request without a session away in the same silent
+    // way, and then signing in is what helps.
+    if (!token && navigator.onLine) throw new SignInNeeded(t("ai.loginRequired"));
     throw new Error(t("ai.unavailable"));
   }
   if (!response.ok) {
