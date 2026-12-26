@@ -433,7 +433,7 @@ export function categorize(text: string, isIncome: boolean, itemName: string, co
 
 type AccountMention = { name: string; index: number; length: number; destination: boolean };
 
-const CREDIT_CARD = /信用卡|visa|master|jcb|(?<!悠遊|金融)卡$/iu;
+const CREDIT_CARD = /信用卡|visa|master|jcb|(?:(?<!悠遊|金融)卡$)/iu;
 const PAYMENT_NAME = /卡|現金|錢包|pay|銀行|帳戶|街口/iu;
 
 export function accountMentions(text: string, accounts: LocalParseContext["accounts"], transfer: boolean): AccountMention[] {
@@ -653,7 +653,7 @@ function billedCard(text: string, accounts: LocalParseContext["accounts"]): { na
   if (before === undefined) return null;
   const cards = accounts.filter(({ name }) => CREDIT_CARD.test(name));
   const named = cards.find(({ name }) => {
-    const bank = name.replace(/信用卡|卡$/u, "").trim().toLocaleLowerCase();
+    const bank = name.replace(/(?:信用)?卡$/u, "").trim().toLocaleLowerCase();
     return bank && before.endsWith(bank);
   });
   if (named) return { name: named.name, named: true };
@@ -664,7 +664,7 @@ const STORED_VALUE = /儲值|加值/u;
 const WITHDRAWAL = /提款|領錢|提領|(?:^|[^認])領(?:了|出)?(?:現金)?\s*$/u;
 const PAID_OUT = /發票|獎|薪|津貼|補助|紅包|年金|退休/u;
 
-const TRANSFER_WORDS = /存\s+(?:到|進|入)|轉(?!角|運|賣|蛋)|轉帳|轉到|轉給|轉入|轉出|轉去|轉存|存到|存入|存進|提款|領錢|提領|儲值到|加值到|(?:從|由).+轉/u;
+const TRANSFER_WORDS = /存\s*[到進入]|轉(?![角運賣蛋])|提款|領錢|提領/u;
 
 function transferInput(text: string, amount: string, base: AiSuggestionInput, explicit: string[], context: LocalParseContext): AiSuggestionInput | null {
   const card = billedCard(text, context.accounts);

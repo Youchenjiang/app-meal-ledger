@@ -29,7 +29,7 @@ function spokenName(said: string, names: readonly string[]): string {
  * day. Empty when it is not sure, and then the model may be asked.
  */
 export function readSpokenField(field: ModeBField, raw: string, { accounts, categories, today }: Pick<ModeBCorrectionContext, "accounts" | "categories" | "today">): string {
-  const said = raw.normalize("NFKC").replace(/臺/gu, "台").replace(/[\s，。、！？!?]+$/gu, "").trim();
+  const said = raw.normalize("NFKC").replace(/臺/gu, "台").replace(/[。、!?]/gu, " ").replace(/,$/u, "").trim();
   if (field === "amount") return spokenAmount(said);
   if (field === "date") return parseSpokenDate(said, today) ?? findDate(said, today)?.date ?? "";
   if (field === "kind") return KIND_WORDS.find(([words]) => words.test(said))?.[1] ?? "";
