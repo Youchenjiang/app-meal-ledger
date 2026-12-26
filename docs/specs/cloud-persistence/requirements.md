@@ -77,6 +77,8 @@ included, and add those this device does not have.
   not in the cloud and start as one-time.
 - An account is matched by its cloud id, then by its exact name; only an
   account found neither way is added.
+- A device that already has entries looks once per account and says how many
+  entries the cloud has that it lacks; it adds them only when the user asks.
 - A table that cannot be read stops the whole restore, since part of a ledger
   shows wrong balances.
 - An entry deleted for good (ADR 0007) is also taken out of the cloud, and does

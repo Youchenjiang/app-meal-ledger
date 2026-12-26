@@ -585,6 +585,7 @@ export const zhTW: Record<string, string> = {
   "restore.working": "正在拿回來…",
   "restore.added": "拿回 {count} 筆記錄了。每個月重複的，要在那筆記錄裡重新設定。",
   "restore.nothing": "雲端的記錄，這台都有了。",
+  "restore.found": "雲端有 {count} 筆這台沒有的記錄。要的話，按「拿回記錄」。",
   "restore.failed": "現在連不上雲端，所以拿不回來。這台的記錄都還在，晚點再試。",
   "overview.signInToRestore": "以前備份過？登入把記錄拿回來",
   "auth.optionalCloudSync": "雲端備份",

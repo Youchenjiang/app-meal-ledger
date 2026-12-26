@@ -8,13 +8,19 @@ type Workspace = { accounts: LocalAccount[]; records: LocalLedgerRecord[] };
 
 export type CloudRestoreState =
   | { step: "idle" | "working" | "failed" }
+  /** The cloud has this many entries that this device lacks. */
+  | { step: "found"; count: number }
   | { step: "done"; added: number };
+
+const LOOKED = "mealledger.cloud-looked";
 
 export type CloudRestore = { state: CloudRestoreState; restore: () => void };
 
 /**
  * Brings back what the cloud has and this device lacks. A ledger with no
- * entries yet is a new phone, so there it starts by itself.
+ * entries yet is a new phone, so there it starts by itself. One that already
+ * has some looks once per account and only says what the cloud holds, since
+ * nobody wants entries they did not expect mixed into theirs.
  */
 export function useCloudRestore({ reader, userId, accounts, records, removedIds, onRestored }: Workspace & {
   /** Null while there is no cloud account to read from. */
@@ -44,12 +50,25 @@ export function useCloudRestore({ reader, userId, accounts, records, removedIds,
     }).catch(() => setState({ step: "failed" })).finally(() => { busy.current = false; });
   }, [reader, userId]);
 
+  const look = useCallback(() => {
+    if (!reader || busy.current) return;
+    busy.current = true;
+    readCloudBackup(reader).then((backup) => {
+      if (!backup || latest.current.userId !== userId) return;
+      window.localStorage.setItem(LOOKED, userId);
+      const count = missingFromDevice(backup, latest.current, userId, latest.current.removedIds).records.length;
+      if (count > 0) setState({ step: "found", count });
+    }).catch(() => undefined).finally(() => { busy.current = false; });
+  }, [reader, userId]);
+
   const isEmpty = records.length === 0;
   useEffect(() => {
-    if (!reader || !isEmpty || startedFor.current === userId) return;
+    if (!reader || startedFor.current === userId) return;
+    if (!isEmpty && window.localStorage.getItem(LOOKED) === userId) return;
     startedFor.current = userId;
-    restore();
-  }, [isEmpty, reader, restore, userId]);
+    if (isEmpty) restore();
+    else look();
+  }, [isEmpty, look, reader, restore, userId]);
 
   return { state, restore };
 }

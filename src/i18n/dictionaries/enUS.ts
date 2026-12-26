@@ -584,6 +584,7 @@ export const enUS: Record<string, string> = {
   "restore.working": "Bringing them back…",
   "restore.added": "{count} entries are back. Set monthly repeats again in the entries that had one.",
   "restore.nothing": "Everything in the cloud is already on this device.",
+  "restore.found": "The cloud has {count} entries that this device lacks. Press “Bring entries back” if you want them.",
   "restore.failed": "The cloud cannot be reached right now, so nothing came back. The entries on this device are safe. Try again later.",
   "overview.signInToRestore": "Backed up before? Sign in to bring your entries back",
   "auth.optionalCloudSync": "Cloud backup",

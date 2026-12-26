@@ -146,6 +146,37 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     expect(await screen.findByText("牛肉麵")).toBeInTheDocument();
   });
 
+  test("a device with entries of its own says what the cloud holds, and adds it only when asked", async () => {
+    const row = (id: number, item: string) => ({
+      id: `10000000-0000-4000-8000-00000000000${id}`, kind: "expense", record_state: "active", local_date: "2026-12-26", time_precision: "day", account_id: "a1",
+      amount_minor: 120, currency: "TWD", merchant_text: "", item_name: item, version: 1, created_at: "2026-12-26T01:00:00Z", updated_at: "2026-12-26T01:00:00Z",
+    });
+    const tables = { accounts: [{ id: "a1", name: "現金", currency: "TWD", account_type: "cash", allow_negative_balance: true }], ledger_records: [row(1, "牛肉麵")] };
+    const records = () => JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as { itemName: string }[];
+    const user = userEvent.setup();
+    const signIn = async () => {
+      await openAccountPage(user);
+      await user.type(screen.getByLabelText("電子郵件"), "user@example.com");
+      await user.type(screen.getByLabelText("密碼"), "secret");
+      await user.click(screen.getByRole("button", { name: "繼續" }));
+    };
+    // The first phone's entry, as another device would have it before signing in.
+    const { view } = await renderRemoteApp(createAuthMock(), cloudWith(tables));
+    await signIn();
+    await screen.findByText(/拿回 1 筆記錄了。/);
+    view.unmount();
+    window.localStorage.setItem("mealledger.local-data-owner", "local-user");
+
+    await renderRemoteApp(createAuthMock(), cloudWith({ ...tables, ledger_records: [row(1, "牛肉麵"), row(2, "咖啡")] }));
+    await signIn();
+    await user.click(await screen.findByRole("button", { name: "放進這個帳號" }));
+    expect(await screen.findByText(/雲端有 1 筆這台沒有的記錄/)).toBeInTheDocument();
+    expect(records()).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "拿回記錄" }));
+    expect(await screen.findByText(/拿回 1 筆記錄了。/)).toBeInTheDocument();
+    expect(records().map(({ itemName }) => itemName).sort()).toEqual(["咖啡", "牛肉麵"].sort());
+  });
+
   test("an entry changed on two devices is settled by choosing a side", async () => {
     const id = "10000000-0000-4000-8000-000000000001";
     const row = {
