@@ -33,6 +33,7 @@ export const normalizedImportFields = [
   "recurrence_status",
   "recurrence_day",
   "recurrence_next",
+  "recurrence_every",
 ] as const;
 
 export type NormalizedImportField = (typeof normalizedImportFields)[number];
@@ -73,6 +74,7 @@ const aliases: Record<NormalizedImportField, string[]> = {
   recurrence_status: ["recurrence_status"],
   recurrence_day: ["recurrence_day"],
   recurrence_next: ["recurrence_next"],
+  recurrence_every: ["recurrence_every"],
 };
 
 export type HeaderMappingResult = {

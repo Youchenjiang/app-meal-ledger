@@ -40,7 +40,8 @@ import { alreadyRegisteredMessage, type LinkedIdentity, type OAuthProvider } fro
 import googleG from "./assets/google-g.svg";
 import facebookF from "./assets/facebook-f.svg";
 import type { AppLocation, AppRoute, AuthState, NavItem } from "./types";
-import { canAutoRecordNextCycle, createTransactionDraft, draftKinds, monthToPeriodRange, normalizeDraftForm, withBlankNames, type DraftForm, type RecurrenceAmountMode, type RecurrenceChoice, type TransactionDraft } from "./appShell/drafts";
+import { canAutoRecordNextCycle, createTransactionDraft, draftKinds, monthToPeriodRange, normalizeDraftForm, withBlankNames, type DraftForm, type RecurrenceAmountMode, type RecurrenceChoice, type RepeatEvery, type TransactionDraft } from "./appShell/drafts";
+import { RepeatEveryOptions } from "./manualLedger/RepeatEveryOptions";
 import { applyResolvedTheme, readStoredTheme, resolveTheme, writeStoredTheme, type ThemeMode } from "./appShell/theme";
 import { t } from "./i18n";
 import { useI18n } from "./i18n/react";
@@ -437,7 +438,7 @@ function nextRepeatText(record: LocalLedgerRecord, localDate: string): string {
   const today = localToday();
   const next = isRepeating(record)
     ? nextRepeatDate(withRepeatDate({ ...record, localDate }, record, today), today)
-    : firstRepeatDate(localDate, today);
+    : firstRepeatDate(localDate, today, undefined, record.repeatEvery);
   return t("repeat.next", { date: friendlyDate(next, today) });
 }
 
@@ -3261,6 +3262,7 @@ function RecordEditor({
   const [problem, setProblem] = useState<string | null>(null);
   const [recurrenceChoice, setRecurrenceChoice] = useState<RecurrenceChoice>(record.recurrenceChoice);
   const [recurrenceAmountMode, setRecurrenceAmountMode] = useState<RecurrenceAmountMode>(record.recurrenceAmountMode);
+  const [repeatEvery, setRepeatEvery] = useState<RepeatEvery>(record.repeatEvery ?? "month");
   const { t } = useI18n();
   // The amount stays in the record's own currency, so an entry can only move
   // to an account that holds the same one. A transfer cannot end where it began.
@@ -3301,11 +3303,13 @@ function RecordEditor({
     if (supportsRecurrence && (
       recurrenceChoice !== record.recurrenceChoice
       || recurrenceAmountMode !== record.recurrenceAmountMode
+      || repeatEvery !== (record.repeatEvery ?? "month")
       // Switched on again after it was stopped, with the same choice as then.
       || (recurrenceExpanded && !isRecurring && recurrenceChoice !== "current-cycle-only")
     )) {
       patch.recurrenceChoice = recurrenceChoice;
       patch.recurrenceAmountMode = recurrenceAmountMode;
+      patch.repeatEvery = repeatEvery;
       // Choosing a next-cycle intent marks the record as recurring; going
       // back to current-cycle-only turns the recurrence off again.
       patch.recurrenceStatus = recurrenceChoice === "current-cycle-only" ? "inactive" : "active";
@@ -3374,18 +3378,18 @@ function RecordEditor({
             {t("capture.nextCycleLegend")}
             {recurrenceExpanded && recurrenceChoice !== "current-cycle-only" ? (
               <span className="recurrence-legend-date">
-                {" · "}{nextRepeatText(record, localDate)}
+                {" · "}{nextRepeatText({ ...record, repeatEvery }, localDate)}
               </span>
             ) : null}
           </legend>
           {isRecurring && !recurrenceExpanded ? (
             <div className="recurrence-summary">
               <div className="recurrence-summary-schedule">
-                <strong>{nextRepeatText(record, localDate)}</strong>
+                <strong>{nextRepeatText({ ...record, repeatEvery }, localDate)}</strong>
                 {record.recurrenceStatus === "paused" ? <span className="recurrence-paused-badge">{t("ledger.pausedBadge")}</span> : null}
               </div>
               <span className="recurrence-summary-text">
-                {behaviorLabel}
+                {t(`repeat.every.${repeatEvery}`)} · {behaviorLabel}
                 {recurrenceAmountMode === "variable" || !amount.trim() ? ` · ${amountModeLabel}` : ` · ${formatAmountString(amount, record.currency)}`}
               </span>
               <div className="recurrence-summary-actions">
@@ -3422,6 +3426,10 @@ function RecordEditor({
                 <p className="field-help">{t("ledger.currentCycleOnlyHint")}</p>
               ) : (
                 <>
+                  <label className="repeat-every">
+                    <span>{t("repeat.howOften")}</span>
+                    <select value={repeatEvery} onChange={(event) => setRepeatEvery(event.target.value as RepeatEvery)}><RepeatEveryOptions /></select>
+                  </label>
                   <label className="checkbox-field inline-checkbox">
                     <input
                       type="checkbox"
@@ -3448,6 +3456,7 @@ function RecordEditor({
                   if (!isRecurring) {
                     setRecurrenceChoice(record.recurrenceChoice);
                     setRecurrenceAmountMode(record.recurrenceAmountMode);
+                    setRepeatEvery(record.repeatEvery ?? "month");
                   }
                   setRecurrenceExpanded(false);
                 }}
@@ -4419,7 +4428,7 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                     {t("capture.nextCycleLegend")}
                     {form.recurrenceChoice !== "current-cycle-only" && form.date ? (
                       <span className="recurrence-legend-date">
-                        {" · "}{t("repeat.next", { date: friendlyDate(firstRepeatDate(form.date, localToday()), localToday()) })}
+                        {" · "}{t("repeat.next", { date: friendlyDate(firstRepeatDate(form.date, localToday(), undefined, form.repeatEvery), localToday()) })}
                       </span>
                     ) : null}
                   </legend>
@@ -4442,6 +4451,10 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                     <p className="field-help">{t("ledger.currentCycleOnlyHint")}</p>
                   ) : (
                     <>
+                      <label className="repeat-every">
+                        <span>{t("repeat.howOften")}</span>
+                        <select value={form.repeatEvery ?? "month"} onChange={(event) => updateForm("repeatEvery", event.target.value as RepeatEvery)}><RepeatEveryOptions /></select>
+                      </label>
                       <label className="checkbox-field inline-checkbox">
                         <input
                           type="checkbox"

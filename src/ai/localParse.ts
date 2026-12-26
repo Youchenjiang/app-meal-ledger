@@ -599,7 +599,13 @@ function mealIn(text: string): MealSlot | undefined {
 
 // 每個月 says when, not what. The app asks before it records the next one,
 // because a sentence about a habit is not an order to write entries unseen.
-const MONTHLY_WORDS = /每(?:個|一)?月(?:都要|都會|都|固定|會|要)?|every month|monthly/iu;
+const REPEAT_WORDS = /每(?:個|一)?(月|年|週|周|星期|禮拜)(?:都要|都會|都|固定|會|要)?|every (month|year|week)|(monthly|yearly|weekly)/iu;
+
+function repeatEveryOf(said: RegExpExecArray): "week" | "month" | "year" {
+  const word = (said[1] ?? said[2] ?? said[3]).toLowerCase();
+  if (/^(?:年|year)/u.test(word)) return "year";
+  return /^(?:月|month)/u.test(word) ? "month" : "week";
+}
 
 const CLAUSE_BREAK = /[,，、。;；\n]+|然後|還有|另外|再來是?/u;
 const TOTAL_ONLY = /^(?:總共|一共|共|合計|總計|加起來)+$/u;
@@ -857,7 +863,7 @@ function entryInput(entry: Entry, inheritedDate: string | null, dates: readonly 
   const heard = restore(entry.text.replace(/[\uF000-\uF8FF]/gu, " "));
   const foreign = foreignPrice(heard);
   const abroad = foreign ? context.accounts.find(({ currency }) => currency === foreign.currency) : undefined;
-  const spoken = (foreign ? heard.replace(foreign.word, " ") : heard).replace(MONTHLY_WORDS, " ").replace(PAID_IN, " ");
+  const spoken = (foreign ? heard.replace(foreign.word, " ") : heard).replace(REPEAT_WORDS, " ").replace(PAID_IN, " ");
   if (foreign && !abroad) {
     base.note = [base.note, `${foreign.word} ${entry.amount}`].filter(Boolean).join("；");
     base.amount = "";
@@ -865,7 +871,12 @@ function entryInput(entry: Entry, inheritedDate: string | null, dates: readonly 
   }
   const terms = PAID_IN.exec(heard);
   if (terms) base.note = [base.note, terms[0].trim()].filter(Boolean).join("；");
-  if (MONTHLY_WORDS.test(heard)) base.repeats = "prompt-next-cycle";
+  const repeat = REPEAT_WORDS.exec(heard);
+  if (repeat) {
+    base.repeats = "prompt-next-cycle";
+    const every = repeatEveryOf(repeat);
+    if (every !== "month") base.repeatEvery = every;
+  }
 
   const transfer = transferInput(spoken, entry.amount, base, explicit, context);
   if (transfer) return { input: transfer, date };
@@ -924,7 +935,7 @@ export function withSpokenRepeats(inputs: AiSuggestionInput[], spoken: readonly 
   const repeating = spoken.filter((entry) => entry.repeats && Number(entry.amount) > 0);
   return inputs.map((input) => {
     const said = repeating.find((entry) => Number(entry.amount) === Number(input.amount || input.transferAmount));
-    return said ? { ...input, repeats: said.repeats } : input;
+    return said ? { ...input, repeats: said.repeats, ...(said.repeatEvery ? { repeatEvery: said.repeatEvery } : {}) } : input;
   });
 }
 
@@ -981,7 +992,7 @@ function onDaysOfRange(text: string, today: string): string {
   return text.split(/([,，、。;；\n])/u).map((clause) => {
     const range = weekRange(clause, today) ?? dateRange(clause, today);
     if (!range) return clause;
-    const whole = `${clause.slice(0, range.start).replace(/從\s*$/u, "")}${clause.slice(range.end)}`;
+    const whole = `${clause.slice(0, range.start).replace(/(?:每週|從)\s*$/u, "")}${clause.slice(range.end)}`;
     const rest = whole.replace(DAILY, "");
     // 週一到週五出差住宿 5000 is one price, on the day it began.
     if (rest === whole) return range.spoken ? `${range.from} ${whole}` : clause;
@@ -1010,8 +1021,8 @@ export function parseLedgerSentence(sentence: string, context: LocalParseContext
     ...(context.history ?? []).map((entry) => entry.itemName).filter((name) => name.length >= 2 && !/^\d+$/.test(name)),
   ];
 
-  // 每週三鋼琴課 was on the last Wednesday.
-  const { text: safe, restore } = protectNames(normalized.replace(/每個?(?=(?:週|周|星期|禮拜)[一二三四五六日天])/gu, ""), names);
+  // 每週三鋼琴課 is on Wednesday, and every week.
+  const { text: safe, restore } = protectNames(normalized.replace(/每個?(?:週|周|星期|禮拜)(?=[一二三四五六日天])/gu, "每週 週"), names);
   const { text, dates } = markDates(onDaysOfRange(safe, context.today).replace(GLUED, "$1 $2").replace(/\d{1,2}[:：]\d{2}/gu, " "), context.today);
   const entries = onEachDay(lessDiscount(text)).replace(NOT_EATEN, "，").split(CLAUSE_BREAK).flatMap(clauseEntries);
   // 都用現金 at the end is said of everything before it.

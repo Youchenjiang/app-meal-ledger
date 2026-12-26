@@ -329,7 +329,10 @@ describe("everyday sentences that used to be read wrong", () => {
     expect(first("午餐80元半糖綠茶")).toMatchObject({ amount: "80" });
     expect(first("水果一斤60買兩斤")).toMatchObject({ itemName: "水果兩斤", amount: "120" });
     expect(first("去加油站加了95加滿共1350")).toMatchObject({ itemName: "加油", amount: "1350" });
-    expect(first("每週三鋼琴課800")).toMatchObject({ itemName: "鋼琴課", amount: "800" });
+    expect(first("每週三鋼琴課800")).toMatchObject({ date: "2026-12-23", itemName: "鋼琴課", amount: "800", repeats: "prompt-next-cycle", repeatEvery: "week" });
+    expect(first("每年保險費12000")).toMatchObject({ itemName: "保險費", repeats: "prompt-next-cycle", repeatEvery: "year" });
+    expect(first("每個月房租12000")).not.toHaveProperty("repeatEvery");
+    expect(first("每週一到週五午餐每天100")).not.toHaveProperty("repeats");
   });
 
   test("keeps money put aside out of the spending", () => {

@@ -66,11 +66,12 @@ test("sets aside the monthly bills that are not written down yet", () => {
   const bill = (id: number, patch: Partial<LocalLedgerRecord>) => record(id, { localDate: "2026-11-28", recurrenceStatus: "active", repeatNext: "2026-12-28", amount: "1200", ...patch });
   const records = [record(1, { amount: "2000" }), bill(2, {}), bill(3, { repeatNext: "2027-01-05" }), bill(4, { recurrenceStatus: "paused" }), bill(5, { kind: "income" }), bill(6, { currency: "JPY" }), bill(7, { recordState: "voided" })];
   expect(billsToCome(records, "TWD", "2026-12-26")).toBe(1200);
+  expect(billsToCome([bill(8, { repeatEvery: "week", repeatNext: "2026-12-16", localDate: "2026-12-09", amount: "100" })], "TWD", "2026-12-14")).toBe(300);
   writeBudget({ amount: "5000", currency: "TWD" });
   show(records);
   expect(screen.getByText("$3,000")).toBeInTheDocument();
   expect(screen.getByText("預算 $5,000 · 還有 6 天，平均一天 $300")).toBeInTheDocument();
-  expect(screen.getByText("每月的帳還有 $1,200 沒記，平均裡已經先扣掉")).toBeInTheDocument();
+  expect(screen.getByText("固定的帳還有 $1,200 沒記，平均裡已經先扣掉")).toBeInTheDocument();
 });
 
 test("holds the budget against its own currency only", () => {

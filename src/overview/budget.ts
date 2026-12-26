@@ -1,6 +1,6 @@
 import { minorUnitsToMajorNumber, parseMinorUnits } from "../manualLedger/money";
 import type { LocalLedgerRecord } from "../manualLedger/records";
-import { isRepeating, nextRepeatDate } from "../manualLedger/repeats";
+import { isRepeating, nextRepeatDate, repeatAfter } from "../manualLedger/repeats";
 
 /** What someone means to spend in a month, in one currency. */
 export type MonthlyBudget = { amount: string; currency: string };
@@ -44,13 +44,14 @@ export type BudgetLeft = {
   used: number;
 };
 
-/** Monthly spending that is due before this month ends and is not written down yet, by its latest amount. */
+/** Repeating spending that is due before this month ends and is not written down yet, by its latest amount. */
 export function billsToCome(records: readonly LocalLedgerRecord[], currency: string, today: string): number {
   const month = today.slice(0, 7);
   let units = 0n;
   for (const record of records) {
     if (record.kind !== "expense" || record.currency !== currency || !isRepeating(record) || record.recurrenceStatus !== "active") continue;
-    if (nextRepeatDate(record, today).startsWith(month)) units += parseMinorUnits(record.amount, currency) ?? 0n;
+    // A weekly one can fall due several times before the month ends.
+    for (let date = nextRepeatDate(record, today); date.startsWith(month); date = repeatAfter(record, date)) units += parseMinorUnits(record.amount, currency) ?? 0n;
   }
   return minorUnitsToMajorNumber(units, currency);
 }

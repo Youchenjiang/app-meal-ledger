@@ -51,6 +51,29 @@ describe("monthly dates", () => {
   });
 });
 
+describe("every week and every year", () => {
+  test("a week later is the same weekday, and a year later the same day", () => {
+    expect(firstRepeatDate("2026-12-23", "2026-12-26", undefined, "week")).toBe("2026-12-30");
+    expect(firstRepeatDate("2026-12-02", "2026-12-26", undefined, "week")).toBe("2026-12-30");
+    expect(firstRepeatDate("2024-02-29", "2026-12-26", undefined, "year")).toBe("2027-02-28");
+  });
+
+  test("changing how often sets the next day anew", () => {
+    const monthly = entry({ localDate: "2026-12-23", repeatDay: 23, repeatNext: "2027-01-23" });
+    expect(withRepeatDate({ ...monthly, repeatEvery: "week" }, monthly, "2026-12-26").repeatNext).toBe("2026-12-30");
+    expect(withRepeatDate({ ...monthly, repeatEvery: "month" }, monthly, "2026-12-26").repeatNext).toBe("2027-01-23");
+  });
+
+  test("records every missed week, takes a lesson written by hand for its own week only, and skips one", () => {
+    const lesson = entry({ id: "piano", itemName: "鋼琴課", amount: "800", localDate: "2026-12-02", repeatDay: 2, repeatEvery: "week", repeatNext: "2026-12-09" });
+    const byHand = entry({ id: "hand", itemName: "鋼琴課", amount: "800", localDate: "2026-12-16", recurrenceStatus: "inactive", recurrenceChoice: "current-cycle-only", repeatNext: undefined, repeatDay: undefined });
+    const plan = planRepeats([lesson, byHand], accounts, "2026-12-26", options());
+    expect(plan.created.map(({ localDate }) => localDate)).toEqual(["2026-12-09", "2026-12-23"]);
+    expect(plan.records.find(({ id }) => id === plan.created[1].id)).toMatchObject({ repeatEvery: "week", repeatNext: "2026-12-30" });
+    expect(skipRepeat([lesson], "piano", "2026-12-09")[0].repeatNext).toBe("2026-12-16");
+  });
+});
+
 describe("what came due", () => {
   test("records every missed month by itself, and the last one carries the repeat", () => {
     const plan = planRepeats([entry()], accounts, "2026-12-26", options());

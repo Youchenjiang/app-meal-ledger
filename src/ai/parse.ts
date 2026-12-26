@@ -19,6 +19,7 @@ export type AiSuggestionInput = {
   note?: unknown;
   // Whether it comes back every month: a RecurrenceChoice, or absent when nobody said so.
   repeats?: unknown;
+  repeatEvery?: unknown;
   // The id of the expense this money came back for. Empty when the user said it
   // is not, absent when nobody looked.
   refunds?: unknown;
@@ -138,6 +139,7 @@ function buildForm(input: AiSuggestionInput, account: { name: string; currency: 
     refundLinkedRecordId: "",
     refundExcessHandling: "unclassified",
     recurrenceChoice: repeatChoice(input.repeats),
+    ...(input.repeatEvery === "week" || input.repeatEvery === "year" ? { repeatEvery: input.repeatEvery } : {}),
     recurrenceAmountMode: "fixed",
     reason: "",
     timePrecision: "day",

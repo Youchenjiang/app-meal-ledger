@@ -217,7 +217,7 @@ describe("AiLedgerPanel", () => {
     expect(await screen.findByText("每個月，到時候先問你")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /便當月費/u, expanded: false }));
-    await user.selectOptions(screen.getByLabelText("每個月重複"), "到時候自動記");
+    await user.selectOptions(screen.getByLabelText("固定重複"), "到時候自動記");
     await user.click(screen.getByRole("button", { name: "存入" }));
     expect(onSaveRecord).toHaveBeenCalledWith(expect.objectContaining({ recurrenceChoice: "auto-record-next-cycle", amount: "900" }), expect.anything());
   });

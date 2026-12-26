@@ -8,6 +8,8 @@ export type TransferMode = "same-currency" | "cross-currency";
 export type TimePrecision = "day" | "month" | "period";
 export type RefundSubtype = "refund" | "payback";
 export type RefundExcessHandling = "unclassified" | "income" | "negative-expense" | "exchange_difference";
+/** How often a repeat comes back; left out it is every month. */
+export type RepeatEvery = "week" | "month" | "year";
 export type RecurrenceChoice = "current-cycle-only" | "prompt-next-cycle" | "auto-record-next-cycle";
 export type RecurrenceAmountMode = "fixed" | "variable";
 export const missingCounterpartyLabel = "商家不詳";
@@ -39,6 +41,7 @@ export type DraftForm = {
   refundLinkedRecordIds?: string[];
   refundExcessHandling: RefundExcessHandling;
   recurrenceChoice: RecurrenceChoice;
+  repeatEvery?: RepeatEvery;
   recurrenceAmountMode: RecurrenceAmountMode;
   reason: string;
   timePrecision: TimePrecision;

@@ -3,7 +3,8 @@ import { useId } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { useI18n } from "../i18n/react";
 import { friendlyDate } from "../appShell/dates";
-import { missingCounterpartyLabel, missingItemNameLabel } from "../appShell/drafts";
+import { missingCounterpartyLabel, missingItemNameLabel, type RepeatEvery } from "../appShell/drafts";
+import { RepeatEveryOptions } from "../manualLedger/RepeatEveryOptions";
 import { accountsToOffer } from "../manualLedger/accounts";
 import { formatAmountString } from "../manualLedger/money";
 import { CategoryTile } from "../taxonomy/CategoryTile";
@@ -70,6 +71,11 @@ function valuesOf(suggestion: AiDraftSuggestion): EntryValues {
   };
 }
 
+function everyOf({ draft, input }: AiDraftSuggestion): RepeatEvery {
+  const every = draft?.repeatEvery ?? input.repeatEvery;
+  return every === "week" || every === "year" ? every : "month";
+}
+
 function repeatsOf({ draft, input }: AiDraftSuggestion): string {
   return draft?.recurrenceChoice ?? (text(input.repeats) || "current-cycle-only");
 }
@@ -107,6 +113,7 @@ export function EntryCard({ suggestion, today, open, accounts, categories, warni
   const currency = suggestion.draft?.currency ?? (text(input.currency) || "TWD");
   const expanded = open || !suggestion.ok;
   const repeats = repeatsOf(suggestion);
+  const every = everyOf(suggestion);
 
   const details: Array<{ key: string; value: string; inferred: boolean; badge?: string }> = [
     { key: "date", value: friendlyDate(values.date || today, today), inferred: false },
@@ -121,7 +128,7 @@ export function EntryCard({ suggestion, today, open, accounts, categories, warni
         { key: "category", value: values.category, inferred: isInferred(input, "category"), badge: suggestion.newCategory ? t("ai.categoryNotExist") : undefined },
         { key: "account", value: values.account, inferred: isInferred(input, "account"), badge: suggestion.newAccount ? t("ai.accountNotExist") : undefined },
       ]),
-    ...(repeats === "current-cycle-only" ? [] : [{ key: "repeats", value: t(repeats === "auto-record-next-cycle" ? "ai.repeatsAuto" : "ai.repeatsAsk"), inferred: false }]),
+    ...(repeats === "current-cycle-only" ? [] : [{ key: "repeats", value: t(repeats === "auto-record-next-cycle" ? "ai.repeatsAuto" : "ai.repeatsAsk", { every: t(`repeat.every.${every}`) }), inferred: false }]),
     ...(values.itemName && values.counterparty ? [{ key: "counterparty", value: values.counterparty, inferred: false }] : []),
     { key: "note", value: text(input.note), inferred: false },
   ].filter((detail) => detail.value);
@@ -175,6 +182,7 @@ export function EntryCard({ suggestion, today, open, accounts, categories, warni
           kind={kind}
           values={values}
           repeats={repeats}
+          every={every}
           accounts={accounts}
           categories={categories}
           onEdit={onEdit}
@@ -185,11 +193,12 @@ export function EntryCard({ suggestion, today, open, accounts, categories, warni
   );
 }
 
-function EntryEditor({ id, kind, values, repeats, accounts, categories, onEdit, onApplyToForm }: Readonly<{
+function EntryEditor({ id, kind, values, repeats, every, accounts, categories, onEdit, onApplyToForm }: Readonly<{
   id: string;
   kind: Kind | null;
   values: EntryValues;
   repeats: string;
+  every: RepeatEvery;
   accounts: ReadonlyArray<{ name: string; closedAt?: string }>;
   categories: readonly string[];
   onEdit: (patch: Partial<AiSuggestionInput>) => void;
@@ -241,6 +250,13 @@ function EntryEditor({ id, kind, values, repeats, accounts, categories, onEdit, 
           <option value="auto-record-next-cycle">{t("capture.autoRecordNextCycle")}</option>
         </select>
       </EntryField>
+      {repeats === "current-cycle-only" ? null : (
+        <EntryField id={`${id}-every`} label={t("repeat.howOften")}>
+          <select id={`${id}-every`} value={every} onChange={(event) => onEdit({ repeatEvery: event.target.value })}>
+            <RepeatEveryOptions />
+          </select>
+        </EntryField>
+      )}
       {onApplyToForm ? (
         <button className="entry-editor-form text-action" type="button" onClick={onApplyToForm}>{t("ai.applyToForm")}</button>
       ) : null}

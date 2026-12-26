@@ -1,14 +1,14 @@
-import type { TransactionDraft } from "../appShell/drafts";
+import type { RepeatEvery, TransactionDraft } from "../appShell/drafts";
 import type { LocalAccount } from "./accounts";
 import { parseMinorUnits } from "./money";
 import { createOfficialRecordBundle, type LocalAuditEvent, type LocalLedgerRecord } from "./records";
 
-// An entry that comes back every month is carried by its latest occurrence: once
+// An entry that comes back every month, week or year is carried by its latest occurrence: once
 // the next one is recorded it takes the repeat over. A new price or account is
 // then what the following month starts from, and older entries stay as they were.
 
-/** An entry this close to the due day, with the same names, is that month's one. */
-const SAME_OCCURRENCE_DAYS = 10;
+/** An entry this close to the due day, with the same names, is that time's one. */
+const SAME_OCCURRENCE_DAYS: Record<RepeatEvery, number> = { week: 3, month: 10, year: 30 };
 /** Three years of an app nobody opened; past that something else is wrong. */
 const MOST_AT_ONCE = 36;
 
@@ -33,11 +33,18 @@ export function addMonthsClamped(date: string, months: number, wantedDay?: numbe
   return `${target.getUTCFullYear()}-${String(target.getUTCMonth() + 1).padStart(2, "0")}-${String(Math.min(wantedDay ?? day, lastDay)).padStart(2, "0")}`;
 }
 
+/** The day a repeat falls on some times later. */
+function repeatDate(date: string, every: RepeatEvery | undefined, times: number, day?: number): string {
+  if (every !== "week") return addMonthsClamped(date, every === "year" ? times * 12 : times, day);
+  const [year, month, start] = date.split("-").map(Number);
+  return year && month && start ? new Date(Date.UTC(year, month - 1, start + times * 7)).toISOString().slice(0, 10) : date;
+}
+
 export function canRepeat(record: LocalLedgerRecord): boolean {
   return (record.kind === "expense" || record.kind === "income" || record.kind === "transfer") && Boolean(record.localDate);
 }
 
-/** Whether this entry is the one that carries a monthly repeat, paused or not. */
+/** Whether this entry is the one that carries a repeat, paused or not. */
 export function isRepeating(record: LocalLedgerRecord): boolean {
   return record.recordState === "active" && canRepeat(record)
     && (record.recurrenceStatus === "active" || record.recurrenceStatus === "paused");
@@ -47,11 +54,12 @@ function dayOf(date: string): number {
   return Number(date.slice(8, 10));
 }
 
-/** The first monthly day after the entry that has not gone by yet. */
-export function firstRepeatDate(date: string, today: string, day = dayOf(date)): string {
-  let months = 1;
-  while (addMonthsClamped(date, months, day) < today) months += 1;
-  return addMonthsClamped(date, months, day);
+/** The first day of the repeat after the entry that has not gone by yet. */
+export function firstRepeatDate(date: string, today: string, day = dayOf(date), every?: RepeatEvery): string {
+  if (!date) return date;
+  let times = 1;
+  while (repeatDate(date, every, times, day) < today) times += 1;
+  return repeatDate(date, every, times, day);
 }
 
 /**
@@ -60,9 +68,15 @@ export function firstRepeatDate(date: string, today: string, day = dayOf(date)):
  */
 export function nextRepeatDate(record: LocalLedgerRecord, today: string): string {
   if (record.repeatNext) return record.repeatNext;
-  let next = addMonthsClamped(record.localDate, 1);
-  for (let months = 2; addMonthsClamped(record.localDate, months) <= today; months += 1) next = addMonthsClamped(record.localDate, months);
+  const { localDate, repeatEvery } = record;
+  let next = repeatDate(localDate, repeatEvery, 1);
+  for (let times = 2; repeatDate(localDate, repeatEvery, times) <= today; times += 1) next = repeatDate(localDate, repeatEvery, times);
   return next;
+}
+
+/** The time after this one. */
+export function repeatAfter(record: LocalLedgerRecord, date: string): string {
+  return repeatDate(date, record.repeatEvery, 1, record.repeatDay ?? dayOf(record.localDate));
 }
 
 /**
@@ -74,12 +88,13 @@ export function withRepeatDate(record: LocalLedgerRecord, before: LocalLedgerRec
   const started = before?.recurrenceStatus !== "active";
   // Paying a little late moves that entry, not the day the repeat is due.
   const moved = before !== null && before.localDate !== record.localDate && !record.repeatOf;
-  if (!started && !moved) return record;
+  const otherwise = (before?.repeatEvery ?? "month") !== (record.repeatEvery ?? "month");
+  if (!started && !moved && !otherwise) return record;
   const day = moved ? dayOf(record.localDate) : record.repeatDay ?? dayOf(record.localDate);
-  return { ...record, repeatDay: day, repeatNext: firstRepeatDate(record.localDate, today, day) };
+  return { ...record, repeatDay: day, repeatNext: firstRepeatDate(record.localDate, today, day, record.repeatEvery) };
 }
 
-function follow(source: LocalLedgerRecord, date: string): Pick<LocalLedgerRecord, "recurrenceChoice" | "recurrenceAmountMode" | "recurrenceStatus" | "repeatOf" | "repeatDay" | "repeatNext"> {
+function follow(source: LocalLedgerRecord, date: string): Pick<LocalLedgerRecord, "recurrenceChoice" | "recurrenceAmountMode" | "recurrenceStatus" | "repeatOf" | "repeatDay" | "repeatNext" | "repeatEvery"> {
   const repeatDay = source.repeatDay ?? dayOf(source.localDate);
   return {
     recurrenceChoice: source.recurrenceChoice,
@@ -87,7 +102,8 @@ function follow(source: LocalLedgerRecord, date: string): Pick<LocalLedgerRecord
     recurrenceStatus: "active",
     repeatOf: source.id,
     repeatDay,
-    repeatNext: addMonthsClamped(date, 1, repeatDay),
+    repeatNext: repeatAfter(source, date),
+    ...(source.repeatEvery ? { repeatEvery: source.repeatEvery } : {}),
   };
 }
 
@@ -165,12 +181,12 @@ export function recordRepeat(
   return { records: [...handOver(records, source.id), ...created], created, auditEvents: bundle.auditEvents };
 }
 
-/** Passes over one month and keeps the repeat. */
+/** Passes over one time and keeps the repeat. */
 export function skipRepeat(records: LocalLedgerRecord[], sourceId: string, date: string): LocalLedgerRecord[] {
   return records.map((record) => {
     if (record.id !== sourceId) return record;
     const repeatDay = record.repeatDay ?? dayOf(record.localDate);
-    return { ...record, repeatDay, repeatNext: addMonthsClamped(date, 1, repeatDay) };
+    return { ...record, repeatDay, repeatNext: repeatAfter(record, date) };
   });
 }
 
@@ -188,7 +204,7 @@ export function returnRepeat(records: LocalLedgerRecord[], deletedId: string): L
   return records.map((record) => {
     if (record.id === deleted.id) return { ...record, recurrenceStatus: "inactive" };
     if (record.id !== source.id) return record;
-    return { ...record, recurrenceChoice: deleted.recurrenceChoice, recurrenceAmountMode: deleted.recurrenceAmountMode, recurrenceStatus: deleted.recurrenceStatus, repeatDay: deleted.repeatDay, repeatNext };
+    return { ...record, recurrenceChoice: deleted.recurrenceChoice, recurrenceAmountMode: deleted.recurrenceAmountMode, recurrenceStatus: deleted.recurrenceStatus, repeatDay: deleted.repeatDay, repeatEvery: deleted.repeatEvery, repeatNext };
   });
 }
 
@@ -203,7 +219,7 @@ function namesOf(record: LocalLedgerRecord): string {
   return item || shop ? `${item}\n${shop}`.toLocaleLowerCase() : "";
 }
 
-/** Whether two entries are the same monthly thing, such as the rent paid from one account. */
+/** Whether two entries are the same repeating thing, such as the rent paid from one account. */
 export function repeatsSameEntry(a: LocalLedgerRecord, b: LocalLedgerRecord): boolean {
   return a.kind === b.kind && a.accountId === b.accountId && a.category === b.category && namesOf(a) === namesOf(b);
 }
@@ -218,13 +234,13 @@ function alreadyRecorded(records: readonly LocalLedgerRecord[], source: LocalLed
     && record.kind === source.kind
     && record.accountId === source.accountId
     && record.localDate > source.localDate
-    && daysBetween(record.localDate, date) <= SAME_OCCURRENCE_DAYS
+    && daysBetween(record.localDate, date) <= SAME_OCCURRENCE_DAYS[source.repeatEvery ?? "month"]
     && namesOf(record) === names
     && (source.recurrenceAmountMode === "variable" || parseMinorUnits(record.amount, record.currency) === parseMinorUnits(source.amount, source.currency)));
 }
 
 /**
- * Everything monthly that has come due: what the user asked to have recorded is
+ * Everything repeating that has come due: what the user asked to have recorded is
  * recorded, the rest is listed to ask about. Returns the same list when there is
  * nothing to write.
  */

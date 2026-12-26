@@ -33,6 +33,6 @@ export function draftAsTransfer(record: LocalLedgerRecord, other: LocalAccount, 
 }
 
 /** What a repeating entry hands to the one that takes its place. */
-export function sameRepeat({ recurrenceChoice, recurrenceAmountMode, recurrenceStatus, repeatNext, repeatDay, repeatOf }: LocalLedgerRecord): Partial<LocalLedgerRecord> {
-  return { recurrenceChoice, recurrenceAmountMode, recurrenceStatus, repeatNext, repeatDay, repeatOf };
+export function sameRepeat({ recurrenceChoice, recurrenceAmountMode, recurrenceStatus, repeatNext, repeatDay, repeatEvery, repeatOf }: LocalLedgerRecord): Partial<LocalLedgerRecord> {
+  return { recurrenceChoice, recurrenceAmountMode, recurrenceStatus, repeatNext, repeatDay, repeatEvery, repeatOf };
 }

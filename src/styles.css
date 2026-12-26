@@ -3055,6 +3055,11 @@ button.spending-category-name:focus-visible::after {
   grid-column: 1 / -1;
 }
 
+.repeat-every {
+  display: grid;
+  gap: 6px;
+}
+
 .recurrence-behavior {
   min-width: 0;
 }
