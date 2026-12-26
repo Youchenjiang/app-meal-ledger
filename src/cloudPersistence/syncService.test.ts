@@ -504,7 +504,7 @@ describe("cloud sync service", () => {
     }));
 
     expect(result.records[0].status).toBe("local-only");
-    expect(result.queue[0]).toMatchObject({ state: "retryable-error", lastError: expect.stringContaining("缺少") });
+    expect(result.queue[0]).toMatchObject({ state: "retryable-error", lastError: expect.stringContaining("還沒準備好") });
   });
 
   test("syncs meal, media metadata, and temporary scan source rows independently", async () => {

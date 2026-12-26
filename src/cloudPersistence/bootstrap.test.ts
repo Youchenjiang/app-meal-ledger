@@ -82,7 +82,7 @@ describe("cloud reference bootstrap", () => {
       tags: ["Subscription"],
     });
 
-    expect(result).toEqual({ ok: false, table: "categories", message: "雲端參照回應缺少：Daily。" });
+    expect(result).toEqual({ ok: false, table: "categories", message: "雲端還沒準備好，先留在這台裝置（Daily）。" });
     expect(mock.calls).toEqual(["accounts", "categories"]);
   });
 
