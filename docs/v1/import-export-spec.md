@@ -95,6 +95,10 @@ Refunds should compare date, account, amount, linked expense ids when present, m
 
 A clean export lists a transfer fee both on the transfer and as its own expense. The expense row counts as a duplicate of the transfer row, because importing the transfer writes the fee.
 
+A row whose exported `id` belongs to an entry already in the ledger is also a duplicate, even when the entry was edited after the export. The ledger keeps the id each imported entry had in its file (`importedFromId`, local only), so later files can refer to it. Ids shorter than 16 characters are treated as row numbers and only connect rows inside one file.
+
+An import writes new record ids. The linked expense ids of a refund are rewritten to the expense in the same file, to the entry its row duplicates, or to one an earlier file brought in. A link to an expense that is in none of these is dropped and the review says how many refunds are affected; a payback waits in the rows that need attention, because it cannot be saved without its expense.
+
 Duplicate handling options are leaving the row out, importing it as a separate entry, or keeping it as a draft. Rows that are ready are imported together with one action, which can be undone. V1 must not destructively overwrite official records during import.
 
 ## Import Limits

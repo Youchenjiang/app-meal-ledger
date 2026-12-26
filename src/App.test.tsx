@@ -531,6 +531,30 @@ describe("App shell draft flow", () => {
     expect(storedRecords()).toHaveLength(before + 1);
   });
 
+  test("connects an imported refund to its expense and shows both sides", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await openWorkspace(user);
+    await addAccount(user, "Daily wallet");
+    const day = testLocalDate();
+    await importCsv(user, [
+      "id,date,kind,account,amount,merchant,item_name,category,refund_reason,refund_subtype,refund_linked_record_ids",
+      `record-from-another-phone,${day},expense,Daily wallet,417,全聯,香蕉,日用,,,`,
+      `refund-from-another-phone,${day},refund,Daily wallet,200,小明,,日用,代墊,payback,record-from-another-phone`,
+    ]);
+    await user.click(await screen.findByRole("button", { name: "匯入 2 筆" }));
+    const [expense, refund] = storedRecords().slice(-2);
+    expect(refund.refundLinkedRecordIds).toEqual([expense.id]);
+
+    await user.click(screen.getByRole("button", { name: "開啟明細" }));
+    await user.click(screen.getByRole("button", { name: "編輯", description: "小明" }));
+    expect(screen.getByText("退的是香蕉，今天，TWD 417。")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    await user.click(screen.getByRole("button", { name: "編輯", description: "香蕉" }));
+    expect(screen.getByText("今天退回 TWD 200。")).toBeInTheDocument();
+  });
+
   test("keeps possible duplicates out until each one is settled", async () => {
     const user = userEvent.setup();
     renderWorkspace();

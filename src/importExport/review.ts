@@ -4,6 +4,7 @@ import { unclearCategoryReason } from "./aliases";
 import type { CsvValidationResult } from "./csv";
 import { detectImportDuplicates, type ImportDuplicate } from "./duplicates";
 import { mapImportHeaders, mapImportRow } from "./mapping";
+import { linkedIdsOf, refundTargets, relinkRefund } from "./refundLinks";
 import { importKindOf, validateImportRows, type ImportAccount, type ImportRowValidation, type NormalizedImportRow } from "./rowValidation";
 
 export type ImportFile = {
@@ -11,6 +12,8 @@ export type ImportFile = {
   id: string;
   name: string;
   rows: NormalizedImportRow[];
+  /** The id each row had where it was exported, or "" for a sheet that has none. */
+  sourceIds: string[];
   /** Columns nothing reads, leaving out the ones only our own export writes. */
   unusedHeaders: string[];
   /** The ledger as it was when the file was chosen: a row must not count as a duplicate of itself once it is in. */
@@ -19,9 +22,12 @@ export type ImportFile = {
 
 export type ImportItem = ImportRowValidation & {
   importId: string;
+  sourceId: string;
   /** Ready goes in with the button; the other two wait for a decision. */
   group: "ready" | "duplicate" | "problem";
   duplicates: ImportDuplicate[];
+  /** The refund names an expense that is neither in the file nor in the ledger. */
+  lostRefundLink: boolean;
 };
 
 /** What the user answered about the file. */
@@ -44,10 +50,12 @@ const categoryKinds = new Set(["expense", "income", "refund"]);
 export function readImportFile(name: string, id: string, csv: CsvValidationResult, recordsBefore: LocalLedgerRecord[]): ImportFile {
   const mapping = mapImportHeaders(csv.headers);
   const used = new Set(Object.values(mapping.mapping));
+  const idColumn = csv.headers.findIndex((header) => header.trim().toLocaleLowerCase() === "id");
   return {
     id,
     name,
     rows: csv.rows.map((row) => mapImportRow(csv.headers, row, mapping)),
+    sourceIds: csv.rows.map((row) => row[idColumn]?.trim() ?? ""),
     unusedHeaders: csv.headers.filter((header) => !used.has(header) && !exportOnly.has(header.toLocaleLowerCase())),
     recordsBefore,
   };
@@ -57,6 +65,32 @@ function tally<Entry extends { count: number }>(entries: Map<string, Entry>, key
   const entry = entries.get(key) ?? create();
   entry.count += 1;
   entries.set(key, entry);
+}
+
+/**
+ * Validates the rows and looks for duplicates. A file with refunds is checked
+ * twice: the first pass finds what each linked expense is called here, and the
+ * second reads the refunds with those ids.
+ */
+function checkRows(file: ImportFile, rows: NormalizedImportRow[], accounts: ImportAccount[]) {
+  const check = (input: NormalizedImportRow[]) => {
+    const validated = validateImportRows(input, accounts);
+    return { validated, duplicates: detectImportDuplicates(validated, file.recordsBefore, file.sourceIds) };
+  };
+  const first = check(rows);
+  const lostLinks = new Set<number>();
+  if (!first.validated.some(({ normalized }) => normalized.kind === "refund" && linkedIdsOf(normalized).length > 0)) {
+    return { ...first, lostLinks };
+  }
+
+  const targets = refundTargets(file.id, first.validated, file.sourceIds, first.duplicates, file.recordsBefore);
+  const relinked = rows.map((row, index) => {
+    if (first.validated[index].normalized.kind !== "refund") return row;
+    const result = relinkRefund(row, targets);
+    if (result.lost) lostLinks.add(first.validated[index].rowNumber);
+    return result.row;
+  });
+  return { ...check(relinked), lostLinks };
 }
 
 /**
@@ -81,8 +115,7 @@ export function reviewImport(
     const category = choices.categories?.[row.category?.trim() ?? ""];
     return { ...row, ...(kind ? { kind } : {}), ...(category ? { category } : {}) };
   });
-  const validated = validateImportRows(settled, accounts);
-  const duplicates = detectImportDuplicates(validated, file.recordsBefore);
+  const { validated, duplicates, lostLinks } = checkRows(file, settled, accounts);
 
   for (const [index, { rowNumber, normalized }] of validated.entries()) {
     const named = [
@@ -109,7 +142,14 @@ export function reviewImport(
       const rowDuplicates = duplicates.get(row.rowNumber) ?? [];
       const blocked = !row.ok || unclearRows.has(row.rowNumber);
       const waiting = rowDuplicates.length > 0 ? "duplicate" : "ready";
-      return { ...row, importId: `${file.id}-${row.rowNumber}`, duplicates: rowDuplicates, group: blocked ? "problem" : waiting };
+      return {
+        ...row,
+        importId: `${file.id}-${row.rowNumber}`,
+        sourceId: file.sourceIds[row.rowNumber - 2] ?? "",
+        duplicates: rowDuplicates,
+        lostRefundLink: lostLinks.has(row.rowNumber),
+        group: blocked ? "problem" : waiting,
+      };
     }),
     unknownKinds: validated.filter(({ normalized }) => !normalized.kind).length,
     missingAccounts: [...missingAccounts.values()],

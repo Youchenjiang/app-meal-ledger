@@ -52,6 +52,8 @@ export type LocalLedgerRecord = {
   createdAt: string;
   updatedAt: string;
   linkedRecordId?: string;
+  /** The id this entry had in the file it was imported from, so later files can still refer to it. */
+  importedFromId?: string;
 };
 
 export type LocalAuditEvent = {
@@ -99,6 +101,12 @@ export type UnresolvedExpenseConversion = Pick<
   LocalLedgerRecord,
   "localDate" | "category" | "counterparty" | "counterpartyMissing" | "itemName" | "itemNameMissing"
 >;
+
+/** The expenses a refund gives back; older records only kept the first one. */
+export function refundedIds(record: LocalLedgerRecord): string[] {
+  if (record.refundLinkedRecordIds?.length) return record.refundLinkedRecordIds;
+  return record.refundLinkedRecordId ? [record.refundLinkedRecordId] : [];
+}
 
 function accountByName(accounts: LocalAccount[], name: string): LocalAccount | undefined {
   return accounts.find((account) => account.name === name);

@@ -12,7 +12,7 @@ import { toImportedTransactionDraft } from "./recordDraft";
 import { readImportFile, reviewImport, type ImportChoices, type ImportFile, type ImportItem } from "./review";
 import type { NormalizedImportRow } from "./rowValidation";
 
-export type ImportEntry = { importId: string; row: NormalizedImportRow };
+export type ImportEntry = { importId: string; sourceId: string; row: NormalizedImportRow };
 
 type ImportExportPanelProps = Readonly<{
   headingId?: string;
@@ -120,6 +120,7 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
   const ready = group("ready");
   const duplicates = group("duplicate");
   const problems = group("problem");
+  const lostLinks = open.filter((item) => item.lostRefundLink).length;
 
   const choose = async (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.target;
@@ -140,7 +141,7 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
   };
 
   const importItems = (items: ImportItem[]) => {
-    const result = onImport(items.map((item) => ({ importId: item.importId, row: item.normalized })));
+    const result = onImport(items.map((item) => ({ importId: item.importId, sourceId: item.sourceId, row: item.normalized })));
     const imported = new Set(result.imported);
     decide(items.filter((item) => imported.has(item.importId)), "imported");
     setError(result.reason ?? (imported.size < items.length ? t("import.someFailed", { count: items.length - imported.size }) : ""));
@@ -158,7 +159,7 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
   };
 
   const toDraft = (item: ImportItem) => {
-    if (onDraft({ importId: item.importId, row: item.normalized })) decide([item], "draft");
+    if (onDraft({ importId: item.importId, sourceId: item.sourceId, row: item.normalized })) decide([item], "draft");
   };
 
   const createAccount = (name: string, currency: string) => {
@@ -171,7 +172,7 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
     if (first.candidateType === "transfer-fee") return t("import.feeOfRow", { row: first.candidateRowNumber ?? 0 });
     if (first.candidateType === "batch-row") return t("import.sameAsRow", { row: first.candidateRowNumber ?? 0 });
     const record = file?.recordsBefore.find((candidate) => candidate.id === first.candidateId);
-    return t("import.sameAsRecord", { name: record ? recordTitle(record) : first.candidateId });
+    return t(first.candidateType === "edited-record" ? "import.olderCopyOf" : "import.sameAsRecord", { name: record ? recordTitle(record) : first.candidateId });
   };
 
   return (
@@ -218,6 +219,7 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
               </select>
             </label>
           ))}
+          {lostLinks > 0 ? <p className="field-help">{t("import.lostRefundLinks", { count: lostLinks })}</p> : null}
           {ready.length > 0 ? (
             <button className="primary-action align-start" type="button" onClick={() => importItems(ready)}>{t("import.importAll", { count: ready.length })}</button>
           ) : null}

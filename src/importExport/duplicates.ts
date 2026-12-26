@@ -1,10 +1,14 @@
 import type { ManualRecordKind } from "../manualLedger/kinds";
 import type { LocalLedgerRecord } from "../manualLedger/records";
+import { recordsByExportedId } from "./refundLinks";
 import type { NormalizedImportRow } from "./rowValidation";
 
 export type ImportDuplicate = {
-  /** "transfer-fee": the row is the fee a transfer in the same file already carries. */
-  candidateType: "existing-record" | "batch-row" | "transfer-fee";
+  /**
+   * "transfer-fee": the row is the fee a transfer in the same file already carries.
+   * "edited-record": the row is an older copy of an entry that was changed since.
+   */
+  candidateType: "existing-record" | "edited-record" | "batch-row" | "transfer-fee";
   candidateId: string;
   candidateRowNumber?: number;
   reason: string;
@@ -98,7 +102,7 @@ function bucketed<Item>(items: Item[], keyOf: (item: Item) => string): Map<strin
 
 type BatchRow = { rowNumber: number; normalized: NormalizedImportRow };
 
-export function detectImportDuplicates(rows: BatchRow[], records: LocalLedgerRecord[]): Map<number, ImportDuplicate[]> {
+export function detectImportDuplicates(rows: BatchRow[], records: LocalLedgerRecord[], sourceIds: readonly string[] = []): Map<number, ImportDuplicate[]> {
   const duplicates = new Map<number, ImportDuplicate[]>();
   const rowKey = ({ normalized }: BatchRow) => bucketKey(normalized.amount, normalized.date, normalized.account, normalized.currency);
   const recordBuckets = bucketed(records, (record) => bucketKey(record.amount, record.localDate, record.accountName, record.currency));
@@ -108,10 +112,12 @@ export function detectImportDuplicates(rows: BatchRow[], records: LocalLedgerRec
     ({ normalized }) => bucketKey(normalized.fee_amount, normalized.date, normalized.fee_account, normalized.fee_currency, normalized.fee_category),
   );
 
-  for (const row of rows) {
+  const exported = recordsByExportedId(records);
+  for (const [index, row] of rows.entries()) {
     const key = rowKey(row);
     const matches = [
       ...findExistingMatches(row.normalized, recordBuckets.get(key) ?? []),
+      ...findSameExport(row.normalized, exported.get(sourceIds[index] ?? "")),
       ...findBatchMatches(row.normalized, (rowBuckets.get(key) ?? []).filter((other) => other.rowNumber < row.rowNumber)),
       ...findTransferFee(row.normalized, transferFees),
     ];
@@ -136,6 +142,14 @@ function findTransferFee(normalized: NormalizedImportRow, transferFees: Map<stri
     candidateRowNumber: rowNumber,
     reason: "fee already carried by a transfer row",
   }));
+}
+
+// An entry changed after the export no longer looks the same, but its id still
+// says that the file holds an older copy of it.
+function findSameExport(normalized: NormalizedImportRow, record: LocalLedgerRecord | undefined): ImportDuplicate[] {
+  return record && record.kind === normalized.kind
+    ? [{ candidateType: "edited-record", candidateId: record.id, reason: "same exported record" }]
+    : [];
 }
 
 function findExistingMatches(normalized: NormalizedImportRow, records: LocalLedgerRecord[]): ImportDuplicate[] {

@@ -46,12 +46,13 @@ import { belowZeroReason, negativeBalanceRejectionReason, readNegativeBalancePol
 import { calculateAccountBalances, formatAccountBalance } from "./manualLedger/balances";
 import { calculateAccountReports, type AccountReport } from "./manualLedger/reports";
 import { ledgerDateKey } from "./manualLedger/ledgerGroups";
+import { formatAmountString } from "./manualLedger/money";
 import { keepStorage } from "./pwa/install";
 import { FlowSummary, LedgerRecordList } from "./manualLedger/LedgerRecordList";
-import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecordBundle, updateOfficialRecord, voidOfficialRecord, type EditableRecordFields, type LocalAuditEvent, type LocalLedgerRecord, type UnresolvedExpenseConversion } from "./manualLedger/records";
+import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecordBundle, refundedIds, updateOfficialRecord, voidOfficialRecord, type EditableRecordFields, type LocalAuditEvent, type LocalLedgerRecord, type UnresolvedExpenseConversion } from "./manualLedger/records";
 import { isOpeningBalance, kindLabel, recordDisplayName, recordTitle } from "./manualLedger/recordDisplay";
 import { SpendingOverview } from "./overview/SpendingOverview";
-import { localToday, friendlyMonth } from "./appShell/dates";
+import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
 import { ConfirmActionButton } from "./appShell/ConfirmActionButton";
 import { ImportExportPanel, type ImportEntry } from "./importExport/ImportExportPanel";
 import { toImportedTransactionDraft } from "./importExport/recordDraft";
@@ -1694,7 +1695,7 @@ function renderRoute({
   // row on the way, and a refusal leaves the ledger as it was.
   const importEntries = (entries: ImportEntry[]): { imported: string[]; reason: string | null } => {
     const createdAt = new Date().toISOString();
-    const bundles = entries.flatMap(({ importId, row }) => {
+    const bundles = entries.flatMap(({ importId, sourceId, row }) => {
       const draft = toImportedTransactionDraft(row, importId);
       const bundle = draft && createOfficialRecordBundle(draft, accounts, {
         userId: recordOwner,
@@ -1703,7 +1704,9 @@ function renderRoute({
         createdAt,
         feeRecordId: `record-${importId}-fee`,
       });
-      return bundle ? [{ importId, bundle }] : [];
+      if (!bundle) return [];
+      const [record, ...rest] = bundle.records;
+      return [{ importId, bundle: { ...bundle, records: [sourceId ? { ...record, importedFromId: sourceId } : record, ...rest] } }];
     });
     const added = bundles.flatMap(({ bundle }) => bundle.records);
     const reason = negativeBalancePolicy === "reject" ? belowZeroReason(accounts, records, [...records, ...added]) : null;
@@ -2371,6 +2374,7 @@ function LedgerPage({
           title={t("ledger.editRecordTitle", { name: recordTitle(editingRecord) })}
           onClose={() => setEditingRecordId(null)}
         >
+          <RefundNote record={editingRecord} records={records} />
           <RecordEditor
             record={editingRecord}
             accounts={accounts}
@@ -2734,6 +2738,19 @@ function EditorDialog({ title, onClose, children }: Readonly<{ title: string; on
       </div>
     </div>
   );
+}
+
+/** What a refund gave back, or what an expense already got back. */
+function RefundNote({ record, records }: Readonly<{ record: LocalLedgerRecord; records: LocalLedgerRecord[] }>) {
+  const { t } = useI18n();
+  const today = localToday();
+  const facts = (other: LocalLedgerRecord) => ({ name: recordTitle(other), date: friendlyDate(other.localDate, today), amount: formatAmountString(other.amount, other.currency) });
+  const lines = record.kind === "refund"
+    ? records.filter((other) => refundedIds(record).includes(other.id)).map((other) => ({ id: other.id, text: t("ledger.refundOf", facts(other)) }))
+    : records
+      .filter((other) => other.kind === "refund" && other.recordState !== "voided" && refundedIds(other).includes(record.id))
+      .map((other) => ({ id: other.id, text: t("ledger.refundedBy", facts(other)) }));
+  return lines.map((line) => <p className="field-help" key={line.id}>{line.text}</p>);
 }
 
 function RecordEditor({

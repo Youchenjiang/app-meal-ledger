@@ -9,13 +9,13 @@ import { readImportFile, reviewImport } from "./review";
 const cash = { id: "cash", name: "現金", currency: "TWD" } as LocalAccount;
 const bank = { id: "bank", name: "銀行", currency: "TWD" } as LocalAccount;
 
-function review(csv: string, { accounts = [cash, bank], records = [] as LocalLedgerRecord[], choices = {} } = {}) {
-  const file = readImportFile("ledger.csv", "file", validateCsvText(csv), records);
+function review(csv: string, { accounts = [cash, bank], records = [] as LocalLedgerRecord[], choices = {}, id = "file" } = {}) {
+  const file = readImportFile("ledger.csv", id, validateCsvText(csv), records);
   return { file, ...reviewImport(file, accounts, ["日用", "飲料", "手續費", "AI"], choices) };
 }
 
-function importedRecords(csv: string, accounts: LocalAccount[]): LocalLedgerRecord[] {
-  return review(csv, { accounts }).items.filter((item) => item.group === "ready").flatMap((item) => {
+function importedRecords(csv: string, accounts: LocalAccount[], options: { records?: LocalLedgerRecord[]; id?: string } = {}): LocalLedgerRecord[] {
+  return review(csv, { accounts, ...options }).items.filter((item) => item.group === "ready").flatMap((item) => {
     const draft = toImportedTransactionDraft(item.normalized, item.importId);
     const bundle = draft && createOfficialRecordBundle(draft, accounts, {
       userId: "local-user",
@@ -23,7 +23,7 @@ function importedRecords(csv: string, accounts: LocalAccount[]): LocalLedgerReco
       idempotencyKey: `import:${item.importId}`,
       createdAt: "2026-07-01T00:00:00.000Z",
     });
-    return bundle?.records ?? [];
+    return (bundle?.records ?? []).map((record, index) => index === 0 && item.sourceId ? { ...record, importedFromId: item.sourceId } : record);
   });
 }
 
@@ -95,5 +95,57 @@ describe("import review", () => {
     expect(back.items.map((item) => item.group)).toEqual(["ready", "duplicate", "ready"]);
     expect(back.items[1].duplicates[0]).toMatchObject({ candidateType: "transfer-fee", candidateRowNumber: 2 });
     expect(toImportedTransactionDraft(back.items[2].normalized, "x")).toMatchObject({ itemName: "紅茶", counterpartyMissing: true });
+  });
+});
+
+describe("refunds in an export", () => {
+  const header = "id,date,kind,account,amount,currency,merchant,item_name,category,refund_reason,refund_subtype,refund_linked_record_ids";
+  const expense = "record-5f0c1d2e-aaaa,2026-07-01,expense,現金,80,TWD,全聯,香蕉,日用,,,";
+  const refund = "record-5f0c1d2e-bbbb,2026-07-02,refund,現金,80,TWD,小明,,日用,代墊,payback,record-5f0c1d2e-aaaa";
+  const csv = [header, refund, expense].join("\n");
+  const linkOf = (records: LocalLedgerRecord[]) => records.find((record) => record.kind === "refund")?.refundLinkedRecordIds;
+
+  test("a refund points at the copy of its expense that the import writes", () => {
+    const records = importedRecords(csv, [cash]);
+    const copy = records.find((record) => record.kind === "expense");
+    expect(records).toHaveLength(2);
+    expect(linkOf(records)).toEqual([copy?.id]);
+  });
+
+  test("the same file again brings nothing in, though every id changed on the way", () => {
+    const records = importedRecords(csv, [cash]);
+    expect(review(csv, { records, id: "again" }).items.map((item) => item.group)).toEqual(["duplicate", "duplicate"]);
+    expect(review(serializeCleanCsv(records), { records, id: "again" }).items.map((item) => item.group)).toEqual(["duplicate", "duplicate"]);
+  });
+
+  test("a refund points at the expense already in the ledger when its row is a duplicate", () => {
+    const [existing] = importedRecords([header, expense].join("\n"), [cash]);
+    const plain = { ...existing, id: "typed-by-hand", importedFromId: undefined };
+    expect(linkOf(importedRecords(csv, [cash], { records: [plain], id: "later" }))).toEqual(["typed-by-hand"]);
+  });
+
+  test("a refund in a second file finds the expense the first file brought in", () => {
+    const first = importedRecords([header, expense].join("\n"), [cash]);
+    expect(linkOf(importedRecords([header, refund].join("\n"), [cash], { records: first, id: "second" }))).toEqual([first[0].id]);
+  });
+
+  test("a refund whose expense is nowhere says so, and a payback waits for it", () => {
+    const shop = refund.replace("payback", "refund");
+    const { items } = review([header, refund, shop].join("\n"));
+    expect(items.map((item) => [item.group, item.lostRefundLink])).toEqual([["problem", true], ["ready", true]]);
+    expect(toImportedTransactionDraft(items[1].normalized, "x")).toMatchObject({ refundLinkedRecordId: "", refundLinkedRecordIds: [] });
+  });
+
+  test("an entry changed after the export is recognised as an older copy", () => {
+    const [record] = importedRecords([header, expense].join("\n"), [cash]);
+    const records = [{ ...record, amount: "95" }];
+    expect(review([header, expense].join("\n"), { records }).items[0]).toMatchObject({ group: "duplicate", duplicates: [{ candidateType: "edited-record", candidateId: record.id }] });
+  });
+
+  test("row numbers used as ids do not tie two sheets together", () => {
+    const numbered = [header, expense.replace("record-5f0c1d2e-aaaa", "1")].join("\n");
+    const records = importedRecords(numbered, [cash]);
+    const other = numbered.replace("80", "45").replace("香蕉", "牙膏");
+    expect(review(other, { records, id: "other" }).items[0].group).toBe("ready");
   });
 });
