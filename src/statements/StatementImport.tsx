@@ -5,6 +5,7 @@ import { captureHistory } from "../ai/captureDefaults";
 import { friendlyDate, localToday } from "../appShell/dates";
 import { MailStatements, type MailOrigin } from "../gmail/MailStatements";
 import { appClientId, markMail, readGmailSettings, writeGmailSettings, type GmailSettings } from "../gmail/connections";
+import { BudgetNote } from "../overview/BudgetNote";
 import { useI18n } from "../i18n/react";
 import type { ImportEntry } from "../importExport/ImportExportPanel";
 import { AccountStartOffer, type MoveStart } from "../manualLedger/AccountStartOffer";
@@ -189,7 +190,7 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
           saved={saved}
           result={saved ? (
             <output className="import-result">
-              <span>{saved.message}</span>
+              <span>{saved.message}<BudgetNote records={records} /></span>
               {waiting.length > 0 ? <button className="primary-action" type="button" disabled={busy} onClick={() => { openFirst(waiting).catch(unreadable); }}>{t("statement.next", { count: waiting.length })}</button> : null}
               {opened.mail ? <button className="primary-action" type="button" onClick={startOver}>{t("statement.backToMail")}</button> : null}
               <button className="quiet-action" type="button" onClick={undo}>{t("ai.undo")}</button>

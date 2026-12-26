@@ -33,6 +33,12 @@ describe("buildLedgerSystemPrompt", () => {
     expect(prompt).toContain("2026-08-08");
   });
 
+  test("asks for the user's own share, and one way of paying for a whole sentence", () => {
+    const prompt = buildLedgerSystemPrompt(context);
+    expect(prompt).toContain("只記使用者自己付的那份");
+    expect(prompt).toContain("適用同一句的每一筆");
+  });
+
   test("instructs the model to return JSON only", () => {
     const prompt = buildLedgerSystemPrompt(context);
     expect(prompt).toContain("只能回傳 JSON");
