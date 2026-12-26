@@ -605,6 +605,23 @@ describe("App shell draft flow", () => {
   };
   const storedRecords = () => JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<Record<string, unknown>>;
 
+  test("offers a category that came in with a file for new entries too", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await openWorkspace(user);
+    await importCsv(user, ["日期,帳戶,名稱,種類,金額", `${testLocalDate()},皮夾,飼料,寵物,250`]);
+    await user.click(await screen.findByRole("button", { name: "建立「皮夾」（TWD）" }));
+    await user.click(screen.getByRole("button", { name: "匯入 1 筆" }));
+
+    await user.click(screen.getByRole("button", { name: "開啟明細" }));
+    await user.click(screen.getByRole("button", { name: "編輯" }));
+    const category = within(screen.getByRole("dialog")).getByLabelText("類別");
+    await user.selectOptions(category, "日用");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /儲存/u }));
+    await user.click(screen.getByRole("button", { name: "編輯" }));
+    expect(within(screen.getByRole("dialog")).getByRole("option", { name: "寵物" })).toBeInTheDocument();
+  });
+
   test("shows what a CSV holds before anything is written, and creates the account it names", async () => {
     const user = userEvent.setup();
     renderWorkspace();

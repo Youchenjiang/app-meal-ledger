@@ -393,6 +393,13 @@ const expenseCategories = [
 
 const incomeCategories = ["零用錢", "薪資", "利息", "禮物", "報銷", "獎勵", "其他收入"];
 
+/** The user's own categories, with the ones that came in on records from elsewhere, so they can be chosen here too. */
+function withCategoriesOf(records: readonly LocalLedgerRecord[], own: string[]): string[] {
+  const known = new Set([...expenseCategories, ...incomeCategories, ...own].map((name) => name.toLocaleLowerCase()));
+  const added = [...new Set(records.map((record) => record.category.trim()))].filter((name) => name && !known.has(name.toLocaleLowerCase()));
+  return added.length > 0 ? [...own, ...added] : own;
+}
+
 function createEmptyDraftForm(): DraftForm {
   return {
     date: localToday(), account: "", kind: "expense", category: "", counterparty: "", counterpartyMissing: false,
@@ -1218,6 +1225,7 @@ function AuthenticatedApp() {
     onRestored: (missing) => {
       setAccounts((current) => [...current, ...missing.accounts]);
       setRecords((current) => [...current, ...missing.records]);
+      setCustomCategories((current) => withCategoriesOf(missing.records, current));
     },
   });
 
@@ -1800,6 +1808,7 @@ function renderRoute({
     if (reason) return { imported: [], reason };
 
     setRecords((current) => [...current, ...added]);
+    setCustomCategories((current) => withCategoriesOf(added, current));
     setAuditEvents((current) => [...current, ...bundles.flatMap(({ bundle }) => bundle.auditEvents)]);
     queueRecordBundle(added);
     return { imported: bundles.map(({ importId }) => importId), reason: null };
