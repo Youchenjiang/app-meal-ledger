@@ -106,14 +106,14 @@ describe("AiLedgerPanel", () => {
 
     test("changes a saved amount only after the button says so", async () => {
       const user = userEvent.setup();
-      const onFixAmount = vi.fn(() => null);
-      renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} records={[coffee]} defaultAccount="Daily wallet" onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} onFixAmount={onFixAmount} />);
+      const onFixRecord = vi.fn(() => null);
+      renderPanel(<AiLedgerPanel accounts={accounts} categories={categories} records={[coffee]} defaultAccount="Daily wallet" onSaveRecord={vi.fn()} onSaveDraft={vi.fn()} onFixRecord={onFixRecord} />);
 
       await say(user, "剛剛那筆改成80");
       expect(screen.getByText(/今天的「咖啡」\$95，要改成 \$80 嗎/)).toBeVisible();
-      expect(onFixAmount).not.toHaveBeenCalled();
+      expect(onFixRecord).not.toHaveBeenCalled();
       await user.click(screen.getByRole("button", { name: "改成 $80" }));
-      expect(onFixAmount).toHaveBeenCalledWith("record-1", "80");
+      expect(onFixRecord).toHaveBeenCalledWith("record-1", { amount: "80" });
       expect(screen.getByText("「咖啡」改成 $80 了。")).toBeVisible();
       expect(requestAiJson).not.toHaveBeenCalled();
     });

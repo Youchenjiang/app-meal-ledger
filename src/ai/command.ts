@@ -2,7 +2,12 @@ import { shiftMonth } from "../appShell/dates";
 import { ledgerDateKey } from "../manualLedger/ledgerGroups";
 import type { LocalLedgerRecord } from "../manualLedger/records";
 import { searchRecords } from "../manualLedger/search";
-import { chineseNumber } from "./localParse";
+import { accountMentions, chineseNumber, findDate } from "./localParse";
+
+/** One thing about an entry that a sentence changes. */
+export type Fix = Readonly<{ amount: string } | { date: string } | { category: string } | { account: string } | { itemName: string }>;
+
+type Known = Readonly<{ accounts: ReadonlyArray<{ name: string }>; categories: readonly string[] }>;
 
 // Some sentences are about the ledger and not a new entry in it: 剛剛那筆改成
 // 80, 刪掉上一筆, 這個月花了多少. They are read before anything else, on the
@@ -10,7 +15,7 @@ import { chineseNumber } from "./localParse";
 
 export type Command =
   // An empty name means the entry written last.
-  | Readonly<{ kind: "fix"; name: string; amount: string }>
+  | Readonly<{ kind: "fix"; name: string; to: Fix }>
   | Readonly<{ kind: "remove"; name: string }>
   | Readonly<{ kind: "budget" }>
   | Readonly<{ kind: "ask"; income: boolean; period: string; from: string; to: string; topic: string }>;
@@ -23,6 +28,11 @@ const DROP = "(?:刪掉|刪除|取消|拿掉)";
 const FIX_LAST = new RegExp(String.raw`^(?:把|將)?(?:${LAST})的?(?:金額|價錢)?(?:${TO}|改|應該是|是)\s*${NUMBER}(?:才對|才是)?$`, "iu");
 const FIX_SAID = new RegExp(String.raw`^(?:不對|錯了|說錯了|打錯了)[,，\s]*(?:應該是|是|改成)\s*${NUMBER}$`, "iu");
 const FIX_NAMED = new RegExp(String.raw`^(?:把|將)?(?:剛剛|剛才)?的?(.{1,12}?)(?:的?(?:金額|價錢))?${TO}\s*${NUMBER}$`, "iu");
+const TAIL = "(?:的|買的|花的|付的|刷的|才對|才是)?";
+const FIX_LAST_TO = new RegExp(`^(?:把|將)?(?:${LAST})的?(?:類別|分類|日期|帳戶)?(?:${TO}|改|應該是|是)(.{1,14}?)${TAIL}$`, "u");
+const FIX_NAMED_TO = new RegExp(`^(?:把|將)?(?:剛剛|剛才)?的?(.{1,12}?)(?:的?(?:類別|分類|日期|帳戶))?${TO}(.{1,14}?)${TAIL}$`, "u");
+// 剛剛那筆是牛肉麵 says what was bought.
+const RENAME_LAST = new RegExp(`^(?:把|將)?(?:${LAST})(?:${TO}|應該是|是)([^\\d,，錯對誰]{2,10}?)${TAIL}$`, "u");
 const REMOVE_LAST = [
   new RegExp(`^(?:${DROP}|不要)(?:${LAST})$`, "u"),
   new RegExp(`^(?:把|將)?(?:${LAST})(?:${DROP}|不要|不算|記錯|是錯的)$`, "u"),
@@ -80,6 +90,18 @@ function numberOf(said: string): string {
   return value && value > 0 ? String(value) : "";
 }
 
+/** 昨天, 晚餐 or 台新 as the day, the category or the account of an entry. */
+function fixTo(value: string, today: string, { accounts, categories }: Known): Fix | null {
+  const found = findDate(value, today);
+  if (found?.matched === value) return { date: found.date };
+  const category = categories.find((name) => name === value || `${name}類` === value);
+  if (category) return { category };
+  const [mention] = accountMentions(value, accounts, false);
+  if (mention && value.replace(/^(?:用|刷|從)/u, "").replace(/(?:付|刷)$/u, "").length <= mention.length + 1) return { account: mention.name };
+  const cards = accounts.filter(({ name }) => name.includes("信用卡"));
+  return /^(?:刷卡|信用卡)$/u.test(value) && cards.length === 1 ? { account: cards[0].name } : null;
+}
+
 function question(said: string, today: string): Command | null {
   if (MONEY_LEFT.test(said)) return { kind: "budget" };
   if (!HOW_MUCH.test(said)) return null;
@@ -95,7 +117,7 @@ function question(said: string, today: string): Command | null {
 }
 
 /** What a sentence asks the ledger to do, or null when it tells of money. */
-export function readCommand(sentence: string, today: string): Command | null {
+export function readCommand(sentence: string, today: string, known: Known): Command | null {
   const said = sentence.normalize("NFKC").trim()
     .replace(/^(?:幫我|請|麻煩|欸|那個)+/u, "")
     .replace(/[\s。.!?~]+$/u, "")
@@ -103,7 +125,13 @@ export function readCommand(sentence: string, today: string): Command | null {
   const last = FIX_LAST.exec(said) ?? FIX_SAID.exec(said);
   const named = last ? null : FIX_NAMED.exec(said);
   const amount = numberOf(last?.[1] ?? named?.[2] ?? "");
-  if (amount) return { kind: "fix", name: named?.[1].trim() ?? "", amount };
+  if (amount) return { kind: "fix", name: named?.[1].trim() ?? "", to: { amount } };
+  const lastTo = FIX_LAST_TO.exec(said);
+  const namedTo = lastTo ? null : FIX_NAMED_TO.exec(said);
+  const to = fixTo((lastTo?.[1] ?? namedTo?.[2] ?? "").trim(), today, known);
+  if (to) return { kind: "fix", name: namedTo?.[1].trim() ?? "", to };
+  const itemName = RENAME_LAST.exec(said)?.[1];
+  if (itemName && !/多少|什麼|哪/u.test(itemName)) return { kind: "fix", name: "", to: { itemName } };
   if (REMOVE_LAST.some((pattern) => pattern.test(said))) return { kind: "remove", name: "" };
   for (const pattern of REMOVE_NAMED) {
     const match = pattern.exec(said);

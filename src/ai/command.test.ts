@@ -4,15 +4,27 @@ import { askedRecords, findMeantRecord, readCommand } from "./command";
 
 // 2026-12-26 is a Saturday.
 const today = "2026-12-26";
-const read = (sentence: string) => readCommand(sentence, today);
+const read = (sentence: string) => readCommand(sentence, today, { accounts: [{ name: "現金" }, { name: "台新信用卡" }, { name: "郵局" }], categories: ["午餐", "晚餐", "交通", "飲料"] });
 
 describe("a sentence about the ledger", () => {
   test("changes the amount of the last entry, or of a named one", () => {
     for (const sentence of ["剛剛那筆改成80", "剛剛那筆是80才對", "上一筆改成 80 元", "把剛剛那筆改成八十", "不對，是80", "那筆的金額改成80塊。"]) {
-      expect(read(sentence)).toEqual({ kind: "fix", name: "", amount: "80" });
+      expect(read(sentence)).toEqual({ kind: "fix", name: "", to: { amount: "80" } });
     }
-    expect(read("咖啡改成80")).toEqual({ kind: "fix", name: "咖啡", amount: "80" });
-    expect(read("把剛剛的午餐改成一百二")).toEqual({ kind: "fix", name: "午餐", amount: "120" });
+    expect(read("咖啡改成80")).toEqual({ kind: "fix", name: "咖啡", to: { amount: "80" } });
+    expect(read("把剛剛的午餐改成一百二")).toEqual({ kind: "fix", name: "午餐", to: { amount: "120" } });
+  });
+
+  test("changes the day, the category or the account", () => {
+    expect(read("剛剛那筆是昨天的")).toEqual({ kind: "fix", name: "", to: { date: "2026-12-25" } });
+    expect(read("上一筆改成12/20")).toEqual({ kind: "fix", name: "", to: { date: "2026-12-20" } });
+    expect(read("剛剛那筆改成晚餐")).toEqual({ kind: "fix", name: "", to: { category: "晚餐" } });
+    expect(read("計程車的類別改成交通")).toEqual({ kind: "fix", name: "計程車", to: { category: "交通" } });
+    expect(read("剛剛那筆是用郵局付的")).toEqual({ kind: "fix", name: "", to: { account: "郵局" } });
+    expect(read("剛剛那筆是刷卡")).toEqual({ kind: "fix", name: "", to: { account: "台新信用卡" } });
+    expect(read("剛剛那筆是牛肉麵")).toEqual({ kind: "fix", name: "", to: { itemName: "牛肉麵" } });
+    expect(read("那筆是多少")).toBeNull();
+    expect(read("剛剛那筆是錯的")).toEqual({ kind: "remove", name: "" });
   });
 
   test("takes an entry out", () => {

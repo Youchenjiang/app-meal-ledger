@@ -962,6 +962,7 @@ export const zhTW: Record<string, string> = {
   "command.removeAsk": "要刪掉{day}的「{name}」{amount} 嗎？",
   "command.removeDo": "刪掉",
   "command.removed": "「{name}」刪掉了。",
+  "command.otherCurrency": "這個帳戶的幣別不一樣，到明細點開那筆再改。",
   "command.notFound": "找不到「{name}」這筆，到明細找找看。",
   "command.nothing": "還沒有記過的帳可以改。",
   "command.spent": "{period}{topic}花了 {total}，{count} 筆。",

@@ -961,6 +961,7 @@ export const enUS: Record<string, string> = {
   "command.removeAsk": "Delete “{name}” of {day}, {amount}?",
   "command.removeDo": "Delete",
   "command.removed": "“{name}” was deleted.",
+  "command.otherCurrency": "That account has another currency. Open the entry in the ledger to change it.",
   "command.notFound": "There is no entry called “{name}”. Look for it in the ledger.",
   "command.nothing": "There is no entry to change yet.",
   "command.spent": "{period} {topic} spent: {total}, {count} entries.",

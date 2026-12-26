@@ -193,7 +193,9 @@ THE SYSTEM SHALL keep that price in the note and ask for the amount charged.
 Some sentences are not entries. `readCommand` (`src/ai/command.ts`) reads them on
 the device, before the model is asked, and none of them becomes an entry.
 
-- 「剛剛那筆改成 80」 and 「咖啡改成 80」 change an amount; 「刪掉上一筆」 takes an
+- 「剛剛那筆改成 80」 and 「咖啡改成 80」 change an amount;
+  「剛剛那筆是昨天的」, 「改成晚餐」 and 「是刷卡」 change its day, category or
+  account, and 「剛剛那筆是牛肉麵」 its name; 「刪掉上一筆」 takes an
   entry out. An entry still waiting on the page changes at once. A record in the
   ledger is named with its day and amount, and changes only after the button
   that says so is pressed.

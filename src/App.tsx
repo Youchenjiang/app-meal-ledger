@@ -1,3 +1,4 @@
+import type { Fix } from "./ai/command";
 import { CategoryOptions } from "./manualLedger/CategoryOptions";
 import { UsualCategories, usualCategories } from "./manualLedger/usualCategories";
 import { guessCategory } from "./ai/localParse";
@@ -1885,6 +1886,15 @@ function renderRoute({
     return null;
   };
 
+  // What a sentence such as 剛剛那筆改成晚餐 asks for, once the user agreed.
+  const fixRecord = (id: string, to: Fix): string | null => {
+    if ("date" in to) return updateRecord(id, { localDate: to.date });
+    if (!("account" in to)) return updateRecord(id, to);
+    const record = records.find((item) => item.id === id);
+    const account = accounts.find(({ name, currency }) => name === to.account && currency === record?.currency);
+    return account ? updateRecord(id, { accountId: account.id, accountName: account.name }) : t("command.otherCurrency");
+  };
+
   // Voids or removes a record, whichever the user chose in Settings (ADR 0007).
   const deleteRecord = (id: string) => {
     const record = records.find((item) => item.id === id);
@@ -2008,7 +2018,7 @@ function renderRoute({
           onAddAccount={(account) => setAccounts((current) => [...current, account])}
           onSaveRecord={(draft, extraAccounts = []) => saveOfficialRecord(draft, [...accounts, ...extraAccounts], `manual:${draft.id}`)}
           onUndoSave={(draftIds) => draftIds.forEach((id) => deleteRecord(`record-${id}`))}
-          onFixAmount={(id, amount) => updateRecord(id, { amount })}
+          onFixRecord={fixRecord}
           onRemoveRecord={deleteRecord}
           onSaveDraft={(draft) => setDrafts((current) => [...current, draft])}
           onImport={importEntries}
@@ -2035,7 +2045,7 @@ function renderRoute({
           onSaveInitialFunding={(account, draft) => saveOfficialRecord(draft, [account, ...accounts], `capture:${draft.id}`) === null}
           onSaveRecord={(draft, extraAccounts = []) => saveOfficialRecord(draft, [...accounts, ...extraAccounts], `manual:${draft.id}`)}
           onUndoSave={(draftIds) => draftIds.forEach((id) => deleteRecord(`record-${id}`))}
-          onFixAmount={(id, amount) => updateRecord(id, { amount })}
+          onFixRecord={fixRecord}
           onRemoveRecord={deleteRecord}
           onSaveDraft={(draft) => setDrafts((current) => [...current, draft])}
           meals={meals}
@@ -4458,7 +4468,7 @@ function VoiceCapturePage({
   onAddAccount,
   onSaveRecord,
   onUndoSave,
-  onFixAmount,
+  onFixRecord,
   onRemoveRecord,
   onSaveDraft,
   onImport,
@@ -4479,7 +4489,7 @@ function VoiceCapturePage({
   onAddAccount: (account: LocalAccount) => void;
   onSaveRecord: (draft: TransactionDraft, extraAccounts?: LocalAccount[]) => string | null;
   onUndoSave: (draftIds: string[]) => void;
-  onFixAmount: (id: string, amount: string) => string | null;
+  onFixRecord: (id: string, to: Fix) => string | null;
   onRemoveRecord: (id: string) => void;
   onSaveDraft: (draft: TransactionDraft) => void;
 }>) {
@@ -4524,7 +4534,7 @@ function VoiceCapturePage({
         onResolveNewEntities={resolveNewEntities}
         onSaveRecord={onSaveRecord}
         onUndoSave={onUndoSave}
-        onFixAmount={onFixAmount}
+        onFixRecord={onFixRecord}
         onRemoveRecord={onRemoveRecord}
         onSaveDraft={onSaveDraft}
       />
@@ -4547,7 +4557,7 @@ function CapturePage({
   onSaveInitialFunding,
   onSaveRecord,
   onUndoSave,
-  onFixAmount,
+  onFixRecord,
   onRemoveRecord,
   onSaveDraft,
   meals,
@@ -4574,7 +4584,7 @@ function CapturePage({
   onSaveInitialFunding: (account: LocalAccount, draft: TransactionDraft) => boolean;
   onSaveRecord: (draft: TransactionDraft, extraAccounts?: LocalAccount[]) => string | null;
   onUndoSave: (draftIds: string[]) => void;
-  onFixAmount: (id: string, amount: string) => string | null;
+  onFixRecord: (id: string, to: Fix) => string | null;
   onRemoveRecord: (id: string) => void;
   onSaveDraft: (draft: TransactionDraft) => void;
   meals: MealEntry[];
@@ -5192,7 +5202,7 @@ function CapturePage({
           onResolveNewEntities: resolveNewEntities,
           onSaveRecord,
           onUndoSave,
-          onFixAmount,
+          onFixRecord,
           onRemoveRecord,
           onSaveDraft,
           onApplyToForm: (suggestion) => {

@@ -1,4 +1,4 @@
-import { askedRecords, findMeant, findMeantRecord, readCommand, type Command } from "./command";
+import { askedRecords, findMeant, findMeantRecord, readCommand, type Command, type Fix } from "./command";
 import { formatAccountBalance } from "../manualLedger/balances";
 import { flowTotals } from "../manualLedger/ledgerGroups";
 import { readBudget } from "../overview/budget";
@@ -64,9 +64,9 @@ export type AiLedgerPanelProps = Readonly<{
   // Takes back records that were just written, by their draft ids. Without it
   // the saved message offers no undo.
   onUndoSave?: (draftIds: string[]) => void;
-  // Changes the amount of a record in the ledger, or takes the record out of
+  // Changes one thing about a record in the ledger, or takes the record out of
   // it, once the user pressed the button that says so. Returns why it cannot.
-  onFixAmount?: (id: string, amount: string) => string | null;
+  onFixRecord?: (id: string, to: Fix) => string | null;
   onRemoveRecord?: (id: string) => void;
   // Prefills the ledger form with the fields the AI could identify so the
   // user can complete the remaining ones (account, category, …) manually.
@@ -122,7 +122,7 @@ export function AiLedgerPanel(props: AiLedgerPanelProps) {
 type Notice = { tone: "error" | "info" | "saved"; text: string; undo?: readonly AiDraftSuggestion[]; action?: { label: string; run: () => void }; withBudget?: boolean };
 
 // Mode A: say or type a whole sentence, check the entries, save them together.
-function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, history, records = [], usual = [], onResolveNewEntities, onSaveRecord, onSaveDraft, onUndoSave, onFixAmount, onRemoveRecord, onApplyToForm, onOpenLedger }: AiLedgerPanelProps & Readonly<{ entityPolicy: AiEntityPolicy }>) {
+function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, history, records = [], usual = [], onResolveNewEntities, onSaveRecord, onSaveDraft, onUndoSave, onFixRecord, onRemoveRecord, onApplyToForm, onOpenLedger }: AiLedgerPanelProps & Readonly<{ entityPolicy: AiEntityPolicy }>) {
   const { t } = useI18n();
   const suggestionFrom = (input: AiSuggestionInput, id?: string) =>
     parseDraftSuggestion(input, accounts, categories, localToday(), entityPolicy, id);
@@ -192,12 +192,13 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
     const name = recordTitle(record);
     const about = { name, day: friendlyDate(record.localDate, localToday()), amount: formatAmountString(record.amount, record.currency) };
     if (command.kind === "fix") {
-      const next = formatAmountString(command.amount, record.currency);
+      const { to } = command;
+      const next = fixText(to, record.currency);
       const run = () => {
-        const problem = onFixAmount?.(record.id, command.amount) ?? null;
+        const problem = onFixRecord?.(record.id, to) ?? null;
         setNotice(problem ? { tone: "error", text: problem } : { tone: "info", text: t("command.fixed", { name, amount: next }), withBudget: true });
       };
-      setNotice({ tone: "info", text: t("command.fixAsk", { ...about, next }), ...(onFixAmount ? { action: { label: t("command.fixDo", { next }), run } } : {}) });
+      setNotice({ tone: "info", text: t("command.fixAsk", { ...about, next }), ...(onFixRecord ? { action: { label: t("command.fixDo", { next }), run } } : {}) });
       return;
     }
     const run = () => {
@@ -227,7 +228,7 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
     const record = meant ? null : findMeantRecord(records, command.name);
     if (record) changeRecord(record, command);
     else if (!meant) setNotice({ tone: "error", text: command.name ? t("command.notFound", { name: command.name }) : t("command.nothing") });
-    else if (command.kind === "fix") change(meant.id, { amount: command.amount, transferAmount: "" });
+    else if (command.kind === "fix") change(meant.id, "amount" in command.to ? { ...command.to, transferAmount: "" } : command.to);
     else remove(meant.id);
   };
 
@@ -340,6 +341,12 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
   );
 }
 
+function fixText(to: Fix, currency: string): string {
+  if ("amount" in to) return formatAmountString(to.amount, currency);
+  if ("date" in to) return friendlyDate(to.date, localToday());
+  return Object.values(to).join("");
+}
+
 function CaptureNotice({ notice, records, onOpenLedger, onUndo }: Readonly<{
   notice: Notice;
   records: readonly LocalLedgerRecord[];
@@ -426,7 +433,7 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
       return;
     }
 
-    const command = imageDataUrl ? null : readCommand(text, today);
+    const command = imageDataUrl ? null : readCommand(text, today, { accounts, categories });
     if (command) {
       forgetText();
       obey(command);
