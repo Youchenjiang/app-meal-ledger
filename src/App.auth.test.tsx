@@ -36,6 +36,21 @@ async function renderRemoteApp(authMock = createAuthMock(), cloud: object = {}) 
   return { authMock, view: render(<LanguageProvider><App /></LanguageProvider>) };
 }
 
+// A cloud that hands out the given rows and takes every write.
+function cloudWith(tables: Record<string, unknown[]>) {
+  const from = (table: string) => {
+    const query = {
+      order: () => query,
+      range: () => Promise.resolve({ data: tables[table] ?? [], error: null }),
+      eq: () => query,
+      maybeSingle: () => Promise.resolve({ data: null, error: null }),
+    };
+    const saved = Promise.resolve({ data: [], error: null });
+    return { select: () => query, upsert: () => Object.assign(saved, { select: () => saved }) };
+  };
+  return { from };
+}
+
 async function openAccountPage(user: ReturnType<typeof userEvent.setup>) {
   // /account merged into Settings: the 登入 section is the default tab, so
   // opening 設定 lands directly on the account content (settings spec).
@@ -116,18 +131,8 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
         amount_minor: 120, currency: "TWD", merchant_text: "麵店", item_name: "牛肉麵", version: 1, created_at: "2026-12-26T01:00:00Z", updated_at: "2026-12-26T01:00:00Z",
       }],
     };
-    const from = (table: string) => {
-      const query = {
-        order: () => query,
-        range: () => Promise.resolve({ data: tables[table] ?? [], error: null }),
-        eq: () => query,
-        maybeSingle: () => Promise.resolve({ data: null, error: null }),
-      };
-      const saved = Promise.resolve({ data: [], error: null });
-      return { select: () => query, upsert: () => Object.assign(saved, { select: () => saved }) };
-    };
     const user = userEvent.setup();
-    await renderRemoteApp(createAuthMock(), { from });
+    await renderRemoteApp(createAuthMock(), cloudWith(tables));
 
     await user.click(await screen.findByRole("button", { name: "以前備份過？登入把記錄拿回來" }));
     await user.type(screen.getByLabelText("電子郵件"), "user@example.com");
@@ -139,6 +144,42 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     expect(await screen.findByText("雲端的記錄，這台都有了。")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "明細" }));
     expect(await screen.findByText("牛肉麵")).toBeInTheDocument();
+  });
+
+  test("an entry changed on two devices is settled by choosing a side", async () => {
+    const id = "10000000-0000-4000-8000-000000000001";
+    const row = {
+      id, kind: "expense", record_state: "active", local_date: "2026-12-26", time_precision: "day", account_id: "a1",
+      amount_minor: 150, currency: "TWD", merchant_text: "麵店", item_name: "牛肉麵", version: 2, created_at: "2026-12-26T01:00:00Z", updated_at: "2026-12-26T01:00:00Z",
+    };
+    const user = userEvent.setup();
+    const tables = { accounts: [{ id: "a1", name: "現金", currency: "TWD" }], ledger_records: [row] };
+    const first = await renderRemoteApp(createAuthMock(), cloudWith(tables));
+    await user.click(await screen.findByRole("button", { name: "以前備份過？登入把記錄拿回來" }));
+    await user.type(screen.getByLabelText("電子郵件"), "user@example.com");
+    await user.type(screen.getByLabelText("密碼"), "secret");
+    await user.click(screen.getByRole("button", { name: "繼續" }));
+    await screen.findByText("拿回 1 筆記錄了。");
+    first.view.unmount();
+
+    // The same entry, as another device left it, with this one refused.
+    const records = JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]");
+    const queue = [{ id: "q", target: "record", targetId: id, actionType: "record-bundle", idempotencyKey: records[0].idempotencyKey, requestHash: `${id}:3:t`, state: "conflict", attempts: 1, nextAttemptAt: null, lastError: "", createdAt: "t", updatedAt: "t" }];
+    window.localStorage.setItem("mealledger.manual-ledger.records", JSON.stringify(records.map((record: object) => ({ ...record, amount: "120", version: 3, updatedAt: "t", status: "local-only" }))));
+    window.localStorage.setItem("mealledger.cloud-sync.queue", JSON.stringify(queue));
+    window.history.pushState(null, "", "/");
+    const auth = createAuthMock();
+    auth.getSession.mockResolvedValue({ data: { session: { user: { id: "remote-user" } } }, error: null });
+    await renderRemoteApp(auth, cloudWith(tables));
+
+    await user.click(await screen.findByRole("button", { name: "看哪裡不一樣" }));
+    const dialog = screen.getByRole("dialog", { name: "兩邊不一樣" });
+    const amounts = await within(dialog).findByRole("row", { name: /金額/ });
+    expect(amounts).toHaveTextContent("金額TWD 120TWD 150");
+    await user.click(within(dialog).getByRole("button", { name: "留雲端的" }));
+
+    expect(screen.queryByRole("button", { name: "看哪裡不一樣" })).not.toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]")).toMatchObject([{ id, amount: "150", status: "synced" }]);
   });
 
   test("links and unlinks provider identities from the signed-in account", async () => {

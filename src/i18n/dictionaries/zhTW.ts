@@ -152,7 +152,6 @@ export const zhTW: Record<string, string> = {
   "status.retrySync": "重試同步",
   "status.conflictReview": "兩邊的內容不一樣，這台裝置上的還留著，等你決定。",
   "status.waitingRetry": "等一下會再試。",
-  "status.needsReviewLabel": "等你決定",
   "status.imagesCount": "{count} 張圖片",
 
   // --- draft review ---
@@ -539,6 +538,22 @@ export const zhTW: Record<string, string> = {
   "settings.onboardingCaption": "個人記帳記錄",
 
   // --- auth / account page ---
+  "conflict.title": "兩邊不一樣",
+  "conflict.open": "看哪裡不一樣",
+  "conflict.reading": "正在讀取雲端的內容…",
+  "conflict.failed": "現在讀不到雲端的內容，請確認網路後再試一次。",
+  "conflict.help": "「{name}」在另一台裝置也改過。請選要留哪一邊，另一邊會換成一樣的內容。",
+  "conflict.same": "「{name}」兩邊的內容其實一樣，按確認就好。",
+  "conflict.device": "這台",
+  "conflict.cloud": "雲端",
+  "conflict.blank": "（沒有填）",
+  "conflict.state": "狀態",
+  "conflict.removed": "已作廢",
+  "conflict.kept": "還在",
+  "conflict.event": "活動",
+  "conflict.tags": "標籤",
+  "conflict.keepDevice": "留這台的",
+  "conflict.keepCloud": "留雲端的",
   "restore.title": "從雲端拿回記錄",
   "restore.help": "雲端有、這台沒有的記錄會加進來，這台原有的不會動。照片和還沒確認的草稿拿不回來。",
   "restore.start": "拿回記錄",

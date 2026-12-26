@@ -151,7 +151,6 @@ export const enUS: Record<string, string> = {
   "status.retrySync": "Retry sync",
   "status.conflictReview": "The two versions differ. The one on this device is kept until you decide.",
   "status.waitingRetry": "It will be tried again.",
-  "status.needsReviewLabel": "Needs your decision",
   "status.imagesCount": "{count} images",
 
   // --- draft review ---
@@ -538,6 +537,22 @@ export const enUS: Record<string, string> = {
   "settings.onboardingCaption": "Personal ledger records",
 
   // --- auth / account page ---
+  "conflict.title": "The two sides differ",
+  "conflict.open": "See what differs",
+  "conflict.reading": "Reading the cloud version…",
+  "conflict.failed": "The cloud version could not be read. Check your connection and try again.",
+  "conflict.help": "\"{name}\" was also changed on another device. Choose which side to keep; the other takes the same content.",
+  "conflict.same": "\"{name}\" is the same on both sides. Just confirm.",
+  "conflict.device": "This device",
+  "conflict.cloud": "Cloud",
+  "conflict.blank": "(empty)",
+  "conflict.state": "State",
+  "conflict.removed": "Voided",
+  "conflict.kept": "Kept",
+  "conflict.event": "Event",
+  "conflict.tags": "Tags",
+  "conflict.keepDevice": "Keep this device's",
+  "conflict.keepCloud": "Keep the cloud's",
   "restore.title": "Bring entries back from the cloud",
   "restore.help": "Entries the cloud has and this device does not are added; what is already here stays as it is. Photos and unconfirmed drafts do not come back.",
   "restore.start": "Bring entries back",

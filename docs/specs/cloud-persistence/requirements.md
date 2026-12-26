@@ -154,6 +154,9 @@ non-retryable cloud boundary error.
   since its last sync and the version in the cloud was written or brought back
   by this device, the versions in between are sent first. A version written
   elsewhere stays a conflict.
+- A conflict is settled by the user, entry by entry: the app shows what differs
+  and the user keeps this device's content, which becomes the next version in
+  the cloud, or takes the cloud's.
 - Retryable transport failures use bounded exponential backoff. Validation,
   ownership, duplicate-key/hash mismatch, and version conflicts require user
   review rather than infinite retry.

@@ -3640,6 +3640,30 @@ button.spending-category-name:focus-visible::after {
   text-decoration: underline;
 }
 
+.conflict-choice {
+  display: grid;
+  gap: 12px;
+}
+
+.conflict-choice table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.conflict-choice :is(th, td) {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--border-soft);
+  overflow-wrap: anywhere;
+  text-align: left;
+  vertical-align: top;
+}
+
+.conflict-choice th {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
 .cloud-restore {
   display: grid;
   justify-items: start;

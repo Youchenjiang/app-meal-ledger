@@ -73,6 +73,8 @@ import { createMealEntry, type MealEntry } from "./captureMedia/meals";
 import { createTemporaryScan, discardTemporaryScan, expireTemporaryScans, type TemporaryScan } from "./captureMedia/media";
 import { queueUploadFiles, uploadMediaFile, validateMediaBatch, type SignedUploadClient, type UploadQueueItem } from "./captureMedia/upload";
 import { RestoreFromCloud } from "./cloudPersistence/RestoreFromCloud";
+import { ConflictChoice } from "./cloudPersistence/ConflictChoice";
+import { keepCloudVersion, keepDeviceVersion, readCloudVersion, type CloudVersion } from "./cloudPersistence/conflicts";
 import { useCloudRestore, type CloudRestore } from "./cloudPersistence/useCloudRestore";
 import { createSupabasePersistenceClient, createSupabaseReader, createSupabaseReferenceBootstrapClient, type RawSupabaseClient } from "./cloudPersistence/supabaseClient";
 import { enqueueRecordSync, retryCloudSyncItem, type CloudSyncQueueItem } from "./cloudPersistence/syncQueue";
@@ -434,6 +436,8 @@ function nextCycleShortDate(record: LocalLedgerRecord): string | null {
 
 function syncTargetLabel(target: CloudSyncQueueItem["target"]): string {
   switch (target) {
+    case "account":
+      return t("field.account");
     case "record":
       return t("status.syncTargetRecord");
     case "draft":
@@ -1241,6 +1245,21 @@ function AuthenticatedApp() {
     ));
   };
 
+  const keepVersion = (record: LocalLedgerRecord, side: "device" | "cloud", cloud: CloudVersion) => {
+    const now = new Date().toISOString();
+    if (side === "device") {
+      const kept = keepDeviceVersion(record, cloud.record, now);
+      setRecords((current) => current.map((item) => item.id === record.id ? kept.record : item));
+      setAuditEvents((current) => [...current, kept.auditEvent]);
+      queueRecordBundle([kept.record]);
+      return;
+    }
+    setAccounts((current) => [...current, ...cloud.accounts.filter((account) => current.every((item) => item.id !== account.id))]);
+    setRecords((current) => current.map((item) => item.id === record.id ? keepCloudVersion(record, cloud.record) : item));
+    // What is here is what the cloud has, so nothing is left to send.
+    setCloudSyncQueue((current) => current.filter((item) => item.target !== "record" || item.targetId !== record.id));
+  };
+
   const hasRecords = records.length > 0;
   useEffect(() => {
     if (hasRecords) keepStorage();
@@ -1385,6 +1404,8 @@ function AuthenticatedApp() {
           onUnlinkIdentity: unlinkIdentity,
           onClaimLocalWorkspace: claimLocalWorkspace,
           cloudRestore,
+          readCloudVersion: (record) => cloudReader ? readCloudVersion(cloudReader, record, { accounts, records }, userId) : Promise.resolve(null),
+          onKeepVersion: keepVersion,
           onSignOut: signOut,
           meals,
           onSaveMeal: (meal) => setMeals((current) => [...current, meal]),
@@ -1612,6 +1633,8 @@ type RouteRenderContext = {
   onLinkIdentity: (provider: OAuthProvider) => Promise<void>;
   onUnlinkIdentity: (identity: LinkedIdentity) => Promise<void>;
   cloudRestore: CloudRestore;
+  readCloudVersion: (record: LocalLedgerRecord) => Promise<CloudVersion | null>;
+  onKeepVersion: (record: LocalLedgerRecord, side: "device" | "cloud", cloud: CloudVersion) => void;
   onClaimLocalWorkspace: () => void;
   onSignOut: () => Promise<void>;
   meals: MealEntry[];
@@ -1674,6 +1697,8 @@ function renderRoute({
   onUnlinkIdentity,
   onClaimLocalWorkspace,
   cloudRestore,
+  readCloudVersion,
+  onKeepVersion,
   onSignOut,
   meals,
   onSaveMeal,
@@ -1820,7 +1845,7 @@ function renderRoute({
 
   switch (route) {
     case "overview":
-      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} onSignIn={isSupabaseConfigured && authState !== "signed-in" ? () => navigate(navItemFor("settings")) : undefined} accountReports={calculateAccountReports(accounts, records)} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} />;
+      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} onSignIn={isSupabaseConfigured && authState !== "signed-in" ? () => navigate(navItemFor("settings")) : undefined} accountReports={calculateAccountReports(accounts, records)} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} readCloudVersion={readCloudVersion} onKeepVersion={onKeepVersion} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} />;
     case "ledger":
       return (
         <LedgerPage
@@ -2027,7 +2052,7 @@ function renderRoute({
   }
 }
 
-function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, onSignIn, accountReports, syncIssues, onRetrySyncItem, onFixBalance, onUndoFix }: Readonly<{
+function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, onSignIn, accountReports, syncIssues, onRetrySyncItem, readCloudVersion, onKeepVersion, onFixBalance, onUndoFix }: Readonly<{
   records: LocalLedgerRecord[];
   onOpenLedger: (filter?: LedgerPreset) => void;
   onCreateAccount: () => void;
@@ -2037,6 +2062,8 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
   accountReports: AccountReport[];
   syncIssues: CloudSyncQueueItem[];
   onRetrySyncItem: (id: string) => void;
+  readCloudVersion: (record: LocalLedgerRecord) => Promise<CloudVersion | null>;
+  onKeepVersion: (record: LocalLedgerRecord, side: "device" | "cloud", cloud: CloudVersion) => void;
   onFixBalance: (draft: TransactionDraft) => string | null;
   onUndoFix: (draftId: string) => void;
 }>) {
@@ -2046,6 +2073,9 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
   const [lastFix, setLastFix] = useState<{ id: string; account: string } | null>(null);
   const checking = accountReports.find((report) => report.id === checkingId);
   const closeCheck = useCallback(() => setCheckingId(null), []);
+  const [conflictId, setConflictId] = useState<string | null>(null);
+  const conflicting = records.find((record) => record.id === conflictId);
+  const closeConflict = useCallback(() => setConflictId(null), []);
   const fixBalance = (account: AccountReport, { kind, amount }: BalanceFix): string | null => {
     const id = `balance-${crypto.randomUUID()}`;
     const facts = { account: account.name, amount, currency: account.currency };
@@ -2132,7 +2162,8 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
         <Panel title={t("overview.syncAlerts")} eyebrow={t("overview.needsAction")}>
           <div className="sync-issues" aria-label={t("overview.cloudSyncIssues")}>
             {syncIssues.map((item) => {
-              const targetLabel = syncTargetLabel(item.target);
+              const itemRecord = item.target === "record" ? records.find((record) => record.id === item.targetId) : undefined;
+              const targetLabel = itemRecord ? recordTitle(itemRecord) : syncTargetLabel(item.target);
 
               return (
                 <article className="sync-issue" key={item.id}>
@@ -2141,7 +2172,7 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
                     <span>{item.state === "conflict" ? t("status.conflictReview") : item.lastError || t("status.waitingRetry")}</span>
                   </div>
                   {item.state === "conflict" ? (
-                    <span className="record-state-label">{t("status.needsReviewLabel")}</span>
+                    <button className="text-action" type="button" onClick={() => setConflictId(item.targetId)}>{t("conflict.open")}</button>
                   ) : (
                     <button className="text-action" type="button" onClick={() => onRetrySyncItem(item.id)}>{t("status.retrySync")}</button>
                   )}
@@ -2150,6 +2181,18 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
             })}
           </div>
         </Panel>
+      ) : null}
+      {conflicting ? (
+        <EditorDialog title={t("conflict.title")} onClose={closeConflict}>
+          <ConflictChoice
+            record={conflicting}
+            readCloud={readCloudVersion}
+            onKeep={(side, cloud) => {
+              onKeepVersion(conflicting, side, cloud);
+              closeConflict();
+            }}
+          />
+        </EditorDialog>
       ) : null}
     </div>
   );
