@@ -3,7 +3,7 @@ import type { LocalLedgerRecord } from "../manualLedger/records";
 import { leftToRefund } from "../manualLedger/refunds";
 import type { AiDraftSuggestion } from "./parse";
 
-const BACK = /還|退|錢$/u;
+const BACK = /[還退]|(?:錢$)/u;
 const LOOK_BACK_DAYS = 120;
 const DAY_MS = 86_400_000;
 
