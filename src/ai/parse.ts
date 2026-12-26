@@ -165,7 +165,11 @@ function buildForm(input: AiSuggestionInput, account: { name: string; currency: 
   // Money back lowers what was spent; it is not income.
   const refunds = kind === "income" ? asText(input.refunds) : "";
   if (refunds) {
-    Object.assign(form, { kind: "refund", refundReason: itemName || t("kind.refund"), refundSubtype: "payback", refundLinkedRecordId: refunds, refundLinkedRecordIds: [refunds] } satisfies Partial<DraftForm>);
+    form.kind = "refund";
+    form.refundReason = itemName || t("kind.refund");
+    form.refundSubtype = "payback";
+    form.refundLinkedRecordId = refunds;
+    form.refundLinkedRecordIds = [refunds];
   }
 
   return form;

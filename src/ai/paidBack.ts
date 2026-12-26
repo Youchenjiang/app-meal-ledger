@@ -22,7 +22,8 @@ export function expensePaidBack({ draft, input }: AiDraftSuggestion, records: re
     const age = (day - Date.parse(`${ledgerDateKey(record)}T00:00:00Z`)) / DAY_MS;
     const named = record.counterparty.toLocaleLowerCase() === who || (record.note ?? "").toLocaleLowerCase().includes(who);
     return named && age >= 0 && age <= LOOK_BACK_DAYS && leftToRefund(record, records) >= amount;
-  }).sort((a, b) => ledgerDateKey(b).localeCompare(ledgerDateKey(a)));
+  });
+  possible.sort((a, b) => ledgerDateKey(b).localeCompare(ledgerDateKey(a)));
   const expected = possible.find(({ note }) => note?.includes("還") && note.match(/\d+(?:\.\d+)?/gu)?.some((said) => Number(said) === amount))
     ?? possible.find((record) => leftToRefund(record, records) === amount);
   const expense = expected ?? possible[0];

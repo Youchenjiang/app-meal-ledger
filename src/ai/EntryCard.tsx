@@ -158,8 +158,8 @@ export function EntryCard({ suggestion, today, open, accounts, categories, warni
       </div>
       {warning ? <p className="entry-card-warning">{warning}</p> : null}
       {paidBack ? (
-        <label className="entry-card-refund">
-          <input type="checkbox" checked={paidBack.on} onChange={(event) => paidBack.onChange(event.target.checked)} />
+        <label className="entry-card-refund" htmlFor={`${editorId}-refund`}>
+          <input id={`${editorId}-refund`} type="checkbox" checked={paidBack.on} onChange={(event) => paidBack.onChange(event.target.checked)} />
           <span>{paidBack.label}</span>
         </label>
       ) : null}
