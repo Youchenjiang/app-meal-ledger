@@ -96,6 +96,15 @@ test("entries saved, edited or removed during a sync stay as the user left them"
   expect(mergeSyncedRecords([sent, edited, added], synced)).toEqual([{ ...sent, status: "synced" }, edited, added]);
 });
 
+test("merging a result without news keeps the same lists, so the app does not sync again", () => {
+  const items = [queueItem("waiting", { state: "retryable-error" })];
+  const records = [{ id: "record-1", version: 1, updatedAt: "t1", status: "synced" } as LocalLedgerRecord];
+
+  expect(mergeSyncedQueue(items, [...items], items)).toBe(items);
+  expect(mergeSyncedRecords(records, [...records])).toBe(records);
+  expect(mergeSyncedItems(records, [...records])).toBe(records);
+});
+
 const baseRecord = {
   id: "record-1", idempotencyKey: "action-1", userId: "local-user", kind: "expense", status: "local-only", recordState: "active", version: 1,
   localDate: "2026-07-13", accountId: "account-1", accountName: "Cash", amount: "100", currency: "TWD", category: "Daily", counterparty: "Store", counterpartyMissing: false, itemName: "Tea", itemNameMissing: false,
@@ -224,6 +233,13 @@ describe("an entry edited more than once since the last sync", () => {
 });
 
 describe("cloud sync service", () => {
+  test("a meal whose photo is not uploaded yet waits a minute without counting as a failed try", async () => {
+    const meal = { id: "meal-1", occurredAt: syncNow, note: "", mediaAssetIds: ["photo-1"], transactionIds: [], status: "local-only" } as unknown as MealEntry;
+    const result = await syncLocalChanges(input({ records: [], meals: [meal], queue: enqueue({ meals: [meal] }) }));
+
+    expect(result.queue).toMatchObject([{ state: "pending", attempts: 0, nextAttemptAt: "2026-07-13T00:01:00.000Z" }]);
+  });
+
   test("persists an account even when no ledger record exists", async () => {
     const result = await syncLocalChanges(input({
       records: [],
@@ -245,7 +261,7 @@ describe("cloud sync service", () => {
       queue: enqueue({ accounts: [account] }),
     }));
 
-    expect(result.queue).toMatchObject([{ state: "retryable-error", lastError: "profiles failed" }]);
+    expect(result.queue).toMatchObject([{ state: "retryable-error", lastError: "現在連不上雲端，等一下會再試。" }]);
   });
 
   test("bootstraps references and marks a successful record synced", async () => {
@@ -455,7 +471,7 @@ describe("cloud sync service", () => {
     const result = await syncLocalChanges(input({ client: failedClient }));
 
     expect(result.records[0].status).toBe("local-only");
-    expect(result.queue[0]).toMatchObject({ state: "retryable-error", lastError: "ledger_records failed" });
+    expect(result.queue[0]).toMatchObject({ state: "retryable-error", lastError: "現在連不上雲端，等一下會再試。" });
   });
 
   test("does not retry an incomplete reference bootstrap forever without changing local data", async () => {

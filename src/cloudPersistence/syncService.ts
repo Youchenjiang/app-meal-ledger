@@ -136,26 +136,33 @@ function markScansSynced(scans: TemporaryScan[], id: string): TemporaryScan[] {
   return scans.map((candidate) => candidate.id === id ? { ...candidate, cloudStatus: "synced" as const } : candidate);
 }
 
+// The app syncs again when one of its lists changes, so a list without a change
+// has to stay the same list, or syncing would never rest.
+function mapChanged<T>(items: T[], change: (item: T) => T): T[] {
+  const next = items.map(change);
+  return next.every((item, index) => item === items[index]) ? items : next;
+}
+
 export function mergeSyncedScans(current: TemporaryScan[], synced: TemporaryScan[]): TemporaryScan[] {
   const syncedById = new Map(synced.map((scan) => [scan.id, scan]));
 
-  return current.map((scan) => {
+  return mapChanged(current, (scan) => {
     const syncedScan = syncedById.get(scan.id);
-    if (syncedScan?.state !== scan.state) return scan;
+    if (syncedScan?.state !== scan.state || syncedScan.cloudStatus === scan.cloudStatus) return scan;
     return { ...scan, cloudStatus: syncedScan.cloudStatus };
   });
 }
 
 export function mergeSyncedItems<T extends { id: string }>(current: T[], synced: T[]): T[] {
   const syncedById = new Map(synced.map((item) => [item.id, item]));
-  return current.map((item) => syncedById.get(item.id) ?? item);
+  return mapChanged(current, (item) => syncedById.get(item.id) ?? item);
 }
 
 // A sync takes a while, and an entry saved, edited or deleted meanwhile is newer
 // than what it hands back. Only the word that an entry arrived is taken over.
 export function mergeSyncedRecords(current: LocalLedgerRecord[], synced: LocalLedgerRecord[]): LocalLedgerRecord[] {
   const syncedById = new Map(synced.map((record) => [record.id, record]));
-  return current.map((record) => {
+  return mapChanged(current, (record) => {
     const sent = syncedById.get(record.id);
     if (sent?.status !== "synced" || record.status === "synced") return record;
     return sent.version === record.version && sent.updatedAt === record.updatedAt ? { ...record, status: "synced" } : record;
@@ -172,12 +179,12 @@ export function mergeSyncedQueue(
 ): CloudSyncQueueItem[] {
   const syncedById = new Map(synced.map((item) => [item.id, item]));
   const snapshotIds = new Set(snapshot.map((item) => item.id));
-  return current
-    .map((item) => {
-      const result = syncedById.get(item.id);
-      return result && result.requestHash === item.requestHash ? result : item;
-    })
-    .filter((item) => !(snapshotIds.has(item.id) && !syncedById.has(item.id)));
+  const merged = mapChanged(current, (item) => {
+    const result = syncedById.get(item.id);
+    return result && result.requestHash === item.requestHash ? result : item;
+  });
+  const isGone = (item: CloudSyncQueueItem) => snapshotIds.has(item.id) && !syncedById.has(item.id);
+  return merged.some(isGone) ? merged.filter((item) => !isGone(item)) : merged;
 }
 
 function markMealsSynced(meals: MealEntry[], id: string): MealEntry[] {
@@ -216,6 +223,13 @@ function dropQueueItem(state: SyncLocalChangesResult, item: CloudSyncQueueItem):
   return { ...state, queue: state.queue.filter((candidate) => candidate.id !== item.id) };
 }
 
+// Its photo is not in the cloud yet, which is no failed try. It is looked at
+// again in a minute rather than at once, or syncing would never rest.
+function waitForPhoto(state: SyncLocalChangesResult, item: CloudSyncQueueItem, now: string): SyncLocalChangesResult {
+  const waiting: CloudSyncQueueItem = { ...item, state: "pending", nextAttemptAt: new Date(Date.parse(now) + 60_000).toISOString() };
+  return { ...state, queue: state.queue.map((candidate) => candidate.id === item.id ? waiting : candidate) };
+}
+
 async function syncDraftItem(item: CloudSyncQueueItem, context: SyncContext, state: SyncLocalChangesResult): Promise<SyncLocalChangesResult> {
   const { input } = context;
   const draft = input.drafts.find((candidate) => candidate.id === item.targetId);
@@ -246,7 +260,7 @@ async function syncScanItem(item: CloudSyncQueueItem, context: SyncContext, stat
   const scan = input.scans.find((candidate) => candidate.id === item.targetId);
   if (!scan) return dropQueueItem(state, item);
   const media = input.media.find((candidate) => candidate.id === scan.id);
-  if (media && !hasUploadedMedia(input.media, [scan.id])) return state;
+  if (media && !hasUploadedMedia(input.media, [scan.id])) return waitForPhoto(state, item, input.now);
   const mediaLink = media
     ? [mapTemporaryScanMediaLink(scan, input.userId, media.remoteMediaId ?? stableCloudUuid(`media:${input.userId}:${scan.id}`))]
     : [];
@@ -259,7 +273,7 @@ async function syncMealItem(item: CloudSyncQueueItem, context: SyncContext, stat
   const { input, references } = context;
   const meal = input.meals.find((candidate) => candidate.id === item.targetId);
   if (!meal) return dropQueueItem(state, item);
-  if (!hasUploadedMedia(input.media, meal.mediaAssetIds)) return state;
+  if (!hasUploadedMedia(input.media, meal.mediaAssetIds)) return waitForPhoto(state, item, input.now);
   const mediaIds = Object.fromEntries(input.media.map((media) => [
     media.id,
     media.remoteMediaId ?? stableCloudUuid(`media:${input.userId}:${media.id}`),

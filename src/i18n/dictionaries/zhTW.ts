@@ -702,6 +702,9 @@ export const zhTW: Record<string, string> = {
   "upload.invalidResponse": "上傳沒有完成，請再試一次。",
 
   // --- cloud persistence ---
+  "cloud.refusedOwner": "雲端沒有收下，請登出再登入一次後重試。",
+  "cloud.refused": "雲端沒有收下這筆，先留在這台裝置。",
+  "cloud.unreachable": "現在連不上雲端，等一下會再試。",
   "cloud.requestFailed": "雲端請求失敗。",
   "cloud.bootstrapMissing": "雲端參照回應缺少：{names}。",
   "cloud.accountRefMissing": "雲端帳戶參照未回傳。",

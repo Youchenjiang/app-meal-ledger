@@ -172,7 +172,13 @@ describe("app auth boundary", { timeout: 20_000 }, () => {
     auth.getSession.mockResolvedValue({ data: { session: { user: { id: "remote-user" } } }, error: null });
     await renderRemoteApp(auth, cloudWith(tables));
 
-    await user.click(await screen.findByRole("button", { name: "看哪裡不一樣" }));
+    // Nothing can be sent until the user chooses, so the app rests meanwhile.
+    const dialogButton = await screen.findByRole("button", { name: "看哪裡不一樣" });
+    const writes = vi.spyOn(window.localStorage, "setItem");
+    await act(() => new Promise((resolve) => { window.setTimeout(resolve, 200); }));
+    expect(writes.mock.calls.length).toBeLessThan(5);
+
+    await user.click(dialogButton);
     const dialog = screen.getByRole("dialog", { name: "兩邊不一樣" });
     const amounts = await within(dialog).findByRole("row", { name: /金額/ });
     expect(amounts).toHaveTextContent("金額TWD 120TWD 150");

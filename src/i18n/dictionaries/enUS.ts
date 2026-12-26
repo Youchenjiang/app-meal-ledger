@@ -701,6 +701,9 @@ export const enUS: Record<string, string> = {
   "upload.invalidResponse": "The upload did not finish. Try again.",
 
   // --- cloud persistence ---
+  "cloud.refusedOwner": "The cloud did not take it. Sign out, sign in again, and retry.",
+  "cloud.refused": "The cloud did not take this one; it stays on this device.",
+  "cloud.unreachable": "The cloud cannot be reached right now. It will be tried again.",
   "cloud.requestFailed": "Cloud request failed.",
   "cloud.bootstrapMissing": "Cloud reference response is missing: {names}.",
   "cloud.accountRefMissing": "No cloud account reference was returned.",

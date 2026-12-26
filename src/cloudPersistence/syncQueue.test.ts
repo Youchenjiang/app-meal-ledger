@@ -3,7 +3,7 @@ import type { MealEntry } from "../captureMedia/meals";
 import type { TemporaryScan } from "../captureMedia/media";
 import type { LocalLedgerRecord } from "../manualLedger/records";
 import type { UploadQueueItem } from "../captureMedia/upload";
-import { enqueueAccountSync, enqueueDraftSync, enqueueMealSync, enqueueMediaSync, enqueueRecordSync, enqueueScanSync, markCloudSyncFailure, markCloudSynced, markCloudSyncing, pendingCloudSyncItems, retryCloudSyncItem } from "./syncQueue";
+import { enqueueAccountSync, enqueueDraftSync, enqueueMealSync, enqueueMediaSync, enqueueRecordSync, enqueueScanSync, markCloudSyncFailure, markCloudSynced, markCloudSyncing, nextCloudSyncIn, pendingCloudSyncItems, retryCloudSyncItem } from "./syncQueue";
 
 const record = { id: "record-1", idempotencyKey: "action-1", version: 1, updatedAt: "2026-07-13T00:00:00.000Z" } as LocalLedgerRecord;
 const draft = { id: "draft-1" } as Parameters<typeof enqueueDraftSync>[1];
@@ -146,4 +146,14 @@ describe("cloud sync queue", () => {
     expect(failed[0]).toMatchObject({ state: "failed", nextAttemptAt: null });
     expect(conflict[0]).toMatchObject({ state: "conflict", nextAttemptAt: null });
   });
+});
+
+test("tells how long the app can rest before the next try", () => {
+  const queue = enqueueRecordSync([], record, now);
+  const failed = markCloudSyncFailure(markCloudSyncing(queue, queue[0].id, now), queue[0].id, "offline", true, now);
+
+  expect(nextCloudSyncIn(queue, now)).toBe(0);
+  expect(nextCloudSyncIn(failed, now)).toBe(1_000);
+  expect(nextCloudSyncIn(markCloudSyncFailure(queue, queue[0].id, "differs", false, now, "conflict"), now)).toBeNull();
+  expect(nextCloudSyncIn(markCloudSynced(queue, queue[0].id, now), now)).toBeNull();
 });

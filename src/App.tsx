@@ -77,7 +77,7 @@ import { ConflictChoice } from "./cloudPersistence/ConflictChoice";
 import { keepCloudVersion, keepDeviceVersion, readCloudVersion, type CloudVersion } from "./cloudPersistence/conflicts";
 import { useCloudRestore, type CloudRestore } from "./cloudPersistence/useCloudRestore";
 import { createSupabasePersistenceClient, createSupabaseReader, createSupabaseReferenceBootstrapClient, type RawSupabaseClient } from "./cloudPersistence/supabaseClient";
-import { enqueueRecordSync, retryCloudSyncItem, type CloudSyncQueueItem } from "./cloudPersistence/syncQueue";
+import { enqueueRecordSync, nextCloudSyncIn, retryCloudSyncItem, type CloudSyncQueueItem } from "./cloudPersistence/syncQueue";
 import { enqueueLocalChanges, mergeSyncedItems, mergeSyncedQueue, mergeSyncedRecords, mergeSyncedScans, syncLocalChanges } from "./cloudPersistence/syncService";
 import { rebindLocalWorkspace } from "./cloudPersistence/workspaceHandoff";
 import { AiLedgerPanel, AiModeSwitch } from "./ai/AiLedgerPanel";
@@ -924,6 +924,7 @@ function AuthenticatedApp() {
   const [cloudSyncQueue, setCloudSyncQueue] = useState<CloudSyncQueueItem[]>(readStoredCloudSyncQueue);
   const [localDataOwner, setLocalDataOwner] = useState(readLocalDataOwner);
   const cloudSyncInFlight = useRef(false);
+  const [cloudSyncTurn, setCloudSyncTurn] = useState(0);
   const route = location.route;
   const draftCount = drafts.length;
   const waitingScanCount = scans.filter((scan) => scan.state === "temporary" || scan.state === "retained").length;
@@ -1154,7 +1155,12 @@ function AuthenticatedApp() {
       return;
     }
 
-    if (cloudSyncQueue.every((item) => item.state === "synced")) return;
+    const wait = nextCloudSyncIn(cloudSyncQueue, new Date().toISOString());
+    if (wait === null) return;
+    if (wait > 0) {
+      const timer = window.setTimeout(() => setCloudSyncTurn((turn) => turn + 1), wait);
+      return () => window.clearTimeout(timer);
+    }
 
     cloudSyncInFlight.current = true;
     const rawClient = supabase as unknown as RawSupabaseClient;
@@ -1193,12 +1199,15 @@ function AuthenticatedApp() {
       setScans((current) => mergeSyncedScans(current, result.scans));
       setCloudSyncQueue((current) => mergeSyncedQueue(current, result.queue, queueSnapshot));
     }).catch((error: unknown) => {
-      const message = error instanceof Error ? error.message : "雲端同步失敗。";
-      setCloudSyncQueue((current) => markCloudSyncRetryable(current, message));
+      console.error(error);
+      setCloudSyncQueue((current) => markCloudSyncRetryable(current, t("cloud.unreachable")));
     }).finally(() => {
       cloudSyncInFlight.current = false;
+      // Whatever was queued while this ran found the way taken.
+      setCloudSyncTurn((turn) => turn + 1);
     });
-  }, [accounts, authState, cloudDataOwnerMatches, cloudSyncQueue, drafts, isOnline, meals, records, scans, uploadQueue, userId]);
+    return undefined;
+  }, [accounts, authState, cloudDataOwnerMatches, cloudSyncQueue, cloudSyncTurn, drafts, isOnline, meals, records, scans, uploadQueue, userId]);
 
   const cloudReader = useMemo(
     () => supabase && isSupabaseConfigured && authState === "signed-in" && userId && userId !== "local-user" && cloudDataOwnerMatches && isOnline

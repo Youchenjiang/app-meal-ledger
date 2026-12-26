@@ -2,6 +2,7 @@ import { t } from "../i18n";
 import type { LocalAccount } from "../manualLedger/accounts";
 import type { TaxonomyAliasSeed } from "../taxonomy/defaults";
 import { mapLocalAccount } from "./mappers";
+import { classifyCloudError } from "./retry";
 import type { CloudMutationError, CloudReferenceMap, CloudRow } from "./contracts";
 
 type ReferenceTable = {
@@ -97,7 +98,7 @@ async function upsertAndMap(
 
   const result = await client.from(table).upsert(rows, { onConflict }).select("id,name");
   if (result.error) {
-    return { ok: false, table, message: result.error.message };
+    return { ok: false, table, message: classifyCloudError(result.error, table).message };
   }
 
   const returnedRows = Array.isArray(result.data) ? result.data as CloudRow[] : [];
@@ -130,7 +131,7 @@ async function bootstrapAccounts(
   if (accounts.length === 0) return { ok: true, ids: {} };
 
   const known = await client.accounts();
-  if (known.error) return { ok: false, table: "accounts", message: known.error.message };
+  if (known.error) return { ok: false, table: "accounts", message: classifyCloudError(known.error, "accounts").message };
 
   const cloudRows = Array.isArray(known.data) ? known.data as CloudRow[] : [];
   const cloudIds = new Set(cloudRows.map((row) => String(row.id)));

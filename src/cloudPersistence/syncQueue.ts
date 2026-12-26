@@ -222,6 +222,14 @@ export function pendingCloudSyncItems(items: CloudSyncQueueItem[], now: string):
   ));
 }
 
+/** How long until an item is to be sent, 0 when one is due now, or null when nothing waits for a time. */
+export function nextCloudSyncIn(items: CloudSyncQueueItem[], now: string): number | null {
+  const waits = items
+    .filter((item) => item.state === "pending" || item.state === "syncing" || item.state === "retryable-error")
+    .map((item) => item.nextAttemptAt === null ? 0 : Math.max(0, Date.parse(item.nextAttemptAt) - Date.parse(now)));
+  return waits.length > 0 ? Math.min(...waits) : null;
+}
+
 export function markCloudSyncing(items: CloudSyncQueueItem[], id: string, now: string): CloudSyncQueueItem[] {
   return items.map((item) => item.id === id
     ? { ...item, state: "syncing", attempts: item.attempts + 1, updatedAt: now }

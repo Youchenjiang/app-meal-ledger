@@ -157,7 +157,8 @@ non-retryable cloud boundary error.
 - A conflict is settled by the user, entry by entry: the app shows what differs
   and the user keeps this device's content, which becomes the next version in
   the cloud, or takes the cloud's.
-- Retryable transport failures use bounded exponential backoff. Validation,
+- Retryable transport failures wait twice as long after each try, up to five
+  minutes, and are tried until they get through. Between tries the app rests. Validation,
   ownership, duplicate-key/hash mismatch, and version conflicts require user
   review rather than infinite retry.
 
