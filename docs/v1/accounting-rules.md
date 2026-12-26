@@ -26,6 +26,8 @@ If the user only knows the balance is wrong, use `adjustment`. Examples: old wal
 
 If the user only knows money was spent but lacks details, use `unresolved_expense` rather than `adjustment`.
 
+The balance check on the overview asks how much is really in an account. Less than the ledger says offers both: an `unresolved_expense` for the gap, which counts as spending, or an `adjustment`. More than the ledger says offers an `adjustment` only, because calling it income is the user's decision.
+
 ## Unresolved Expense Lifecycle
 
 An unresolved expense can be saved with time or period, account, and amount. It remains official spending, but reports group it under `缺漏支出` or `未分類支出`.

@@ -1825,6 +1825,42 @@ describe("ledger days and filters", () => {
     expect(summaryOf("2025 年 7 月")).toBe("支出 TWD 20");
   });
 
+  test("corrects a balance from the money that is really there, and takes it back", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-wallet", name: "錢包", currency: "TWD" }, { id: "acc-bank", name: "銀行", currency: "TWD" }]));
+    await seedLedger(user, [seedRecord({ id: "fund", kind: "fund-addition", amount: "1000", counterparty: "Initial funds", category: "" }), seedRecord({ id: "r1", amount: "100" })]);
+    const stored = () => JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<Record<string, unknown>>;
+    const check = async (actual: string) => {
+      await user.click(screen.getByRole("button", { name: "概覽" }));
+      await user.click(screen.getByRole("button", { name: "核對「錢包」的餘額" }));
+      await user.type(screen.getByLabelText("實際上有多少？"), actual);
+    };
+
+    await check("900");
+    expect(screen.getByText("一樣，不用改。")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "關閉" }));
+
+    await check("780");
+    expect(screen.getByText("實際少了 TWD 120。")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "記成忘了記的支出" }));
+    expect(stored()[2]).toMatchObject({ kind: "unresolved-expense", amount: "120", accountName: "錢包" });
+    await user.click(screen.getByRole("button", { name: "復原" }));
+    expect(stored()[2]).toMatchObject({ recordState: "voided" });
+
+    await check("950");
+    await user.click(screen.getByRole("button", { name: "只把餘額改對" }));
+    expect(stored()[3]).toMatchObject({ kind: "adjustment", amount: "50", reason: "核對餘額" });
+  });
+
+  test("opens an account from the overview with the transfers that came into it", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "acc-wallet", name: "錢包", currency: "TWD" }, { id: "acc-bank", name: "銀行", currency: "TWD" }]));
+    await seedLedger(user, mixedLedger());
+    await user.click(screen.getByRole("button", { name: "概覽" }));
+    await user.click(screen.getByRole("button", { name: "銀行" }));
+    expect([...document.querySelectorAll(".record-item")].map((item) => item.textContent)).toEqual(["公司", "轉帳"]);
+  });
+
   test("goes from last month's figure on the overview to the entries behind it", async () => {
     const user = userEvent.setup();
     const now = new Date();

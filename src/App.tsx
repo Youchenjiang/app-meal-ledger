@@ -53,6 +53,7 @@ import { keepStorage } from "./pwa/install";
 import { FlowSummary, LedgerRecordList, VoidedRecords } from "./manualLedger/LedgerRecordList";
 import { appendIdempotentRecords, convertUnresolvedExpense, createOfficialRecordBundle, refundedIds, restoreOfficialRecord, updateOfficialRecord, voidOfficialRecord, type EditableRecordFields, type LocalAuditEvent, type LocalLedgerRecord, type UnresolvedExpenseConversion } from "./manualLedger/records";
 import { isOpeningBalance, kindLabel, recordDisplayName, recordMerchant, recordTitle } from "./manualLedger/recordDisplay";
+import { BalanceCheck, type BalanceFix } from "./overview/BalanceCheck";
 import { SpendingOverview } from "./overview/SpendingOverview";
 import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
 import { ConfirmActionButton } from "./appShell/ConfirmActionButton";
@@ -1804,7 +1805,7 @@ function renderRoute({
 
   switch (route) {
     case "overview":
-      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} accountReports={calculateAccountReports(accounts, records)} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} />;
+      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} accountReports={calculateAccountReports(accounts, records)} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} />;
     case "ledger":
       return (
         <LedgerPage
@@ -1995,7 +1996,7 @@ function renderRoute({
   }
 }
 
-function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, accountReports, syncIssues, onRetrySyncItem }: Readonly<{
+function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, accountReports, syncIssues, onRetrySyncItem, onFixBalance, onUndoFix }: Readonly<{
   records: LocalLedgerRecord[];
   onOpenLedger: (filter?: LedgerPreset) => void;
   onCreateAccount: () => void;
@@ -2003,9 +2004,32 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
   accountReports: AccountReport[];
   syncIssues: CloudSyncQueueItem[];
   onRetrySyncItem: (id: string) => void;
+  onFixBalance: (draft: TransactionDraft) => string | null;
+  onUndoFix: (draftId: string) => void;
 }>) {
   const { t } = useI18n();
   const recordCount = accountReports.reduce((total, report) => total + report.recordCount, 0);
+  const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [lastFix, setLastFix] = useState<{ id: string; account: string } | null>(null);
+  const checking = accountReports.find((report) => report.id === checkingId);
+  const closeCheck = useCallback(() => setCheckingId(null), []);
+  const fixBalance = (account: AccountReport, { kind, amount }: BalanceFix): string | null => {
+    const id = `balance-${crypto.randomUUID()}`;
+    const reason = onFixBalance({
+      ...createEmptyDraftForm(),
+      id,
+      kind,
+      account: account.name,
+      amount,
+      currency: account.currency,
+      reason: kind === "adjustment" ? t("balance.reason") : "",
+    });
+    if (reason === null) {
+      setCheckingId(null);
+      setLastFix({ id, account: account.name });
+    }
+    return reason;
+  };
 
   return (
     <div className="route-stack overview-page">
@@ -2043,8 +2067,9 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
             {accountReports.map((report) => (
               <div className="account-overview-row" key={report.id}>
                 <div className="account-overview-identity">
-                  <strong>{report.name}</strong>
+                  <button className="account-link" type="button" onClick={() => onOpenLedger({ accountName: report.name })}><strong>{report.name}</strong></button>
                   <span>{report.currency} · {t("overview.recordCount", { count: report.recordCount })}</span>
+                  <button className="quiet-action" type="button" aria-label={t("balance.checkFor", { name: report.name })} onClick={() => setCheckingId(report.id)}>{t("balance.check")}</button>
                 </div>
                 <dl className="account-overview-metrics">
                   <div><dt>{t("overview.balance")}</dt><dd>{formatAccountBalance(report.closingBalance, report.currency)}</dd></div>
@@ -2055,6 +2080,17 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
               </div>
             ))}
           </div>
+          {lastFix ? (
+            <output className="import-result">
+              <span>{t("balance.fixed", { name: lastFix.account })}</span>
+              <button className="quiet-action" type="button" onClick={() => { onUndoFix(lastFix.id); setLastFix(null); }}>{t("ai.undo")}</button>
+            </output>
+          ) : null}
+          {checking ? (
+            <EditorDialog title={t("balance.checkFor", { name: checking.name })} onClose={closeCheck}>
+              <BalanceCheck account={checking} onFix={(fix) => fixBalance(checking, fix)} />
+            </EditorDialog>
+          ) : null}
           {recordCount === 0 ? (
             <p className="account-overview-empty">
               {t("overview.noRecords")}
@@ -2106,7 +2142,7 @@ type LedgerFilterSort =
   | "category-asc"
   | "category-desc";
 
-export type LedgerPreset = { month: string; category: string };
+export type LedgerPreset = { month?: string; category?: string; accountName?: string };
 
 type LedgerFilters = {
   month: string | null;
@@ -2116,6 +2152,12 @@ type LedgerFilters = {
   merchant: string | null;
   sort: LedgerFilterSort;
 };
+
+// A transfer belongs to both of its accounts, or the money that came in would
+// be missing from the list of the account it came to.
+function accountsOf(record: LocalLedgerRecord): string[] {
+  return record.kind === "transfer" ? [record.accountName, record.transferAccountName] : [record.accountName];
+}
 
 const defaultLedgerFilters: LedgerFilters = {
   month: null,
@@ -2539,16 +2581,16 @@ function LedgerRecordsView({
   onRestore: (id: string) => void;
 }>) {
   const { t } = useI18n();
-  const [filters, setFilters] = useState<LedgerFilters>(() => ({ ...defaultLedgerFilters, month: preset?.month ?? null, category: preset?.category || null }));
+  const [filters, setFilters] = useState<LedgerFilters>(() => ({ ...defaultLedgerFilters, month: preset?.month || null, category: preset?.category || null, accountName: preset?.accountName ?? null }));
   const ledgerEntries = records.filter((record) => !isOpeningBalance(record));
 
-  const buildOptions = useCallback((pick: (record: LocalLedgerRecord) => string | null) => {
+  const buildOptions = useCallback((pick: (record: LocalLedgerRecord) => string | string[] | null) => {
     const counts = new Map<string, number>();
     for (const record of ledgerEntries) {
       if (record.recordState === "voided") continue;
-      const name = pick(record);
-      if (!name) continue;
-      counts.set(name, (counts.get(name) ?? 0) + 1);
+      for (const name of [pick(record) ?? []].flat()) {
+        if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+      }
     }
     return [...counts.entries()]
       .sort(([a], [b]) => a.localeCompare(b, "zh-Hant"))
@@ -2561,7 +2603,7 @@ function LedgerRecordsView({
       .map((option) => ({ ...option, name: friendlyMonth(option.id, localToday()) })),
     [buildOptions],
   );
-  const accountOptions = useMemo(() => buildOptions((record) => record.accountName || null), [buildOptions]);
+  const accountOptions = useMemo(() => buildOptions(accountsOf), [buildOptions]);
   const categoryOptions = useMemo(
     () => buildOptions((record) => record.category.trim() || null),
     [buildOptions],
@@ -2574,7 +2616,7 @@ function LedgerRecordsView({
   const matchingRecords = useMemo(() => {
     let list = ledgerEntries;
     if (filters.month) list = list.filter((record) => ledgerDateKey(record).startsWith(filters.month ?? ""));
-    if (filters.accountName) list = list.filter((record) => record.accountName === filters.accountName);
+    if (filters.accountName) list = list.filter((record) => accountsOf(record).includes(filters.accountName ?? ""));
     if (filters.category) list = list.filter((record) => record.category === filters.category);
     if (filters.merchant) list = list.filter((record) => record.counterparty === filters.merchant);
     const query = filters.query.trim().toLowerCase();

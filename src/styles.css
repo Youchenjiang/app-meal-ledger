@@ -2046,6 +2046,43 @@ button.spending-category-name:focus-visible::after {
   font-size: 14px;
 }
 
+.account-link {
+  justify-self: start;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-link:hover strong {
+  text-decoration: underline;
+}
+
+.account-overview-identity .quiet-action {
+  justify-self: start;
+}
+
+.balance-check {
+  display: grid;
+  gap: 12px;
+}
+
+.balance-check p {
+  margin: 0;
+}
+
+.balance-check .field-help {
+  margin-top: -6px;
+}
+
+.balance-gap {
+  font-weight: 700;
+}
+
 .account-overview-metrics {
   grid-column: 2 / -1;
   display: grid;
