@@ -102,7 +102,7 @@ export function RepeatList({ records, today, onOpen }: Readonly<{
             <button className="spending-category-name" type="button" onClick={() => onOpen(record.id)}>{recordTitle(record)}</button>
             <span className="spending-recent-amount">{record.recurrenceAmountMode === "variable" ? t("repeat.varies") : formatAmountString(record.amount, record.currency)}</span>
             <span className="spending-recent-meta">
-              {record.recurrenceStatus === "paused" ? t("ledger.pausedBadge") : [
+              {record.recurrenceStatus === "paused" ? t("ledger.pausedBadge") : next <= today ? t("repeat.waiting") : [
                 t("repeat.next", { date: friendlyDate(next, today) }),
                 t(record.recurrenceChoice === "auto-record-next-cycle" ? "repeat.byItself" : "repeat.asksFirst"),
               ].join(" · ")}

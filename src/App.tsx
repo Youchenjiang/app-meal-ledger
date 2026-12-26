@@ -414,17 +414,15 @@ function draftDisplayName(draft: TransactionDraft): string {
 // The row shows a compact MM/DD in its own narrow cell; the meta line keeps
 // the filterable dimensions (account · category) visible instead of spending
 // its space on a full date.
-function shortDateOf(value: string): string | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  return match ? `${match[2]}/${match[3]}` : null;
-}
-
-// The MM/DD this entry comes back on; one that does not repeat yet would start
-// from today, so that is the day to show.
-function nextCycleShortDate(record: LocalLedgerRecord): string | null {
-  if (!record.localDate) return null;
+// When an entry comes back, or would if it started to: from the day in the form,
+// which may not be saved yet.
+function nextRepeatText(record: LocalLedgerRecord, localDate: string): string {
+  if (!localDate) return "";
   const today = localToday();
-  return shortDateOf(isRepeating(record) ? nextRepeatDate(record, today) : firstRepeatDate(record.localDate, today));
+  const next = isRepeating(record)
+    ? nextRepeatDate(withRepeatDate({ ...record, localDate }, record, today), today)
+    : firstRepeatDate(localDate, today);
+  return t("repeat.next", { date: friendlyDate(next, today) });
 }
 
 function syncTargetLabel(target: CloudSyncQueueItem["target"]): string {
@@ -3133,14 +3131,14 @@ function RecordEditor({
             {t("capture.nextCycleLegend")}
             {recurrenceExpanded && recurrenceChoice !== "current-cycle-only" ? (
               <span className="recurrence-legend-date">
-                {" · "}{t("ledger.monthlyCadence")}{nextCycleShortDate(record) ? ` ${nextCycleShortDate(record)}` : ""}
+                {" · "}{nextRepeatText(record, localDate)}
               </span>
             ) : null}
           </legend>
           {isRecurring && !recurrenceExpanded ? (
             <div className="recurrence-summary">
               <div className="recurrence-summary-schedule">
-                <strong>{t("ledger.monthlyCadence")}{nextCycleShortDate(record) ? ` ${nextCycleShortDate(record)}` : ""}</strong>
+                <strong>{nextRepeatText(record, localDate)}</strong>
                 {record.recurrenceStatus === "paused" ? <span className="recurrence-paused-badge">{t("ledger.pausedBadge")}</span> : null}
               </div>
               <span className="recurrence-summary-text">
@@ -4169,7 +4167,7 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                     {t("capture.nextCycleLegend")}
                     {form.recurrenceChoice !== "current-cycle-only" && form.date ? (
                       <span className="recurrence-legend-date">
-                        {" · "}{t("ledger.monthlyCadence")} {shortDateOf(firstRepeatDate(form.date, localToday()))}
+                        {" · "}{t("repeat.next", { date: friendlyDate(firstRepeatDate(form.date, localToday()), localToday()) })}
                       </span>
                     ) : null}
                   </legend>

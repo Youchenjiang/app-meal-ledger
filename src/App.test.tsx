@@ -2185,7 +2185,7 @@ describe("ledger days and filters", () => {
     // (ask me next cycle) and shows a live schedule preview.
     await user.click(screen.getByRole("button", { name: "每個月都有這筆" }));
     expect(screen.getByLabelText("下個月要怎麼記")).toHaveValue("prompt-next-cycle");
-    expect(screen.getByText(/每月 09\/17/)).toBeInTheDocument();
+    expect(screen.getByText(/下次 2099\/9\/17/)).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("下個月要怎麼記"), "auto-record-next-cycle");
     await user.click(screen.getByRole("button", { name: "儲存變更" }));
 
@@ -2195,7 +2195,7 @@ describe("ledger days and filters", () => {
     await user.click(screen.getByRole("button", { name: "編輯" }));
     expect(screen.getByRole("button", { name: "先暫停" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "不再重複" })).toBeInTheDocument();
-    expect(screen.getByText(/每月 09\/17/)).toBeInTheDocument();
+    expect(screen.getByText(/下次 2099\/9\/17/)).toBeInTheDocument();
     expect(screen.getByText(/到時候自動記 · \$80/)).toBeInTheDocument();
 
     const stored = JSON.parse(window.localStorage.getItem("mealledger.manual-ledger.records") ?? "[]") as Array<{
@@ -2272,12 +2272,12 @@ describe("ledger days and filters", () => {
     // the schedule preview) are meaningless, so a hint replaces them.
     expect(screen.getByText("只記這一次，之後不會再問。")).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "每個月金額不一樣" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/每月 09\/17/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/下次 2099\/9\/17/)).not.toBeInTheDocument();
 
     // Choosing a recurring behavior brings the controls and schedule back.
     await user.selectOptions(screen.getByLabelText("下個月要怎麼記"), "auto-record-next-cycle");
     expect(screen.getByRole("checkbox", { name: "每個月金額不一樣" })).toBeInTheDocument();
-    expect(screen.getByText(/每月 09\/17/)).toBeInTheDocument();
+    expect(screen.getByText(/下次 2099\/9\/17/)).toBeInTheDocument();
   });
 
   describe("monthly entries that came due", () => {
@@ -2349,7 +2349,7 @@ describe("ledger days and filters", () => {
 
     // Monthly recurrence on the 31st falls back to the last valid day (Feb 28).
     await user.click(screen.getByRole("button", { name: "編輯" }));
-    expect(screen.getByText("每月 02/28")).toBeInTheDocument();
+    expect(screen.getByText(/下次 2099\/2\/28/)).toBeInTheDocument();
   });
 
   test("labels the editor counterparty field by record kind", async () => {
