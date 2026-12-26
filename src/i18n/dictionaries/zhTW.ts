@@ -668,6 +668,8 @@ export const zhTW: Record<string, string> = {
   "statement.foreign": "有 {count} 筆是外幣帳戶的，沒有列進來。",
   "statement.account": "這是哪個帳戶的帳單？",
   "statement.createAccount": "新增「{name}」帳戶",
+  "statement.newAccountName": "或新增帳戶，例如：台新銀行",
+  "statement.addAccount": "新增",
   "statement.accountFirst": "先選好是哪個帳戶，就能存入。",
   "statement.purchases": "帳單裡的消費",
   "statement.noPurchases": "沒有還沒記的消費。",

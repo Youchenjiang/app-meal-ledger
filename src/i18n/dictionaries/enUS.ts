@@ -667,6 +667,8 @@ export const enUS: Record<string, string> = {
   "statement.foreign": "{count} entries belong to a foreign currency account and are left out.",
   "statement.account": "Which account is this statement for?",
   "statement.createAccount": "Add “{name}”",
+  "statement.newAccountName": "Or add an account, such as My Bank",
+  "statement.addAccount": "Add",
   "statement.accountFirst": "Choose the account first, then you can save.",
   "statement.purchases": "Purchases on the statement",
   "statement.noPurchases": "There are no purchases left to add.",

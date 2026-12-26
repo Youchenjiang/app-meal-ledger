@@ -103,14 +103,31 @@ describe("StatementImport", () => {
     expect(props.onAddAccount).toHaveBeenCalledWith(expect.objectContaining({ name: "郵局", currency: "TWD" }));
   });
 
+  test("lets a new account be named when the statement does not say its bank", async () => {
+    vi.mocked(openStatement).mockResolvedValue({ kind: "lines", lines: lines.slice(1) });
+    const user = userEvent.setup();
+    const props = show();
+    choose();
+    await user.type(await screen.findByLabelText(/或新增帳戶/u), "台新銀行");
+    await user.click(screen.getByRole("button", { name: "新增" }));
+    expect(props.onAddAccount).toHaveBeenCalledWith(expect.objectContaining({ name: "台新銀行", currency: "TWD" }));
+  });
+
+  test("opens the other rows when there is no purchase among them", async () => {
+    vi.mocked(openStatement).mockResolvedValue({ kind: "lines", lines: [...lines.slice(0, 2), lines[4]] });
+    show();
+    choose();
+    expect(await screen.findByRole("checkbox", { name: /房東/u })).not.toBeChecked();
+  });
+
   test("says so when the layout makes no sense, and shows it with the details covered", async () => {
     vi.mocked(openStatement).mockResolvedValue({ kind: "lines", lines: [line(20, ["王小明 您好", 40]), line(40, ["帳號 12345678", 40])] });
     show();
     choose();
     expect(await screen.findByRole("alert")).toHaveTextContent("看不懂");
-    const layout = screen.getByRole<HTMLTextAreaElement>("textbox", { name: /遮掉個資/u });
-    expect(layout.value).toContain("帳號 00000000");
-    expect(layout.value).not.toMatch(/王|小|明|123/u);
+    const layout = screen.getByRole("region", { name: /遮掉個資/u });
+    expect(layout).toHaveTextContent("帳號 00000000");
+    expect(layout.textContent).not.toMatch(/王|小|明|123/u);
   });
 
   test.each([["not-pdf", "不是 PDF"], ["no-text", "是圖片"], ["broken", "打不開"], ["reader-missing", "沒有載入"]] as const)("explains %s", async (kind, words) => {

@@ -48,7 +48,7 @@ type Column = { kind: ColumnKind; left: number; right: number };
 
 // The first word that fits wins, so longer names stand before the ones they contain.
 export const COLUMN_WORDS: ReadonlyArray<[ColumnKind, readonly string[]]> = [
-  ["other", ["外幣金額", "原幣金額", "消費地金額", "外幣消費金額", "折算日", "匯率", "幣別", "手續費", "卡號末四碼", "卡號", "序號", "消費地", "國家", "地區", "分行", "櫃員", "經辦", "票號", "票據號碼", "對方帳號", "轉出入帳號", "交易時間", "時間"]],
+  ["other", ["支票號碼", "外幣金額", "原幣金額", "消費地金額", "外幣消費金額", "折算日", "匯率", "幣別", "手續費", "卡號末四碼", "卡號", "序號", "消費地", "國家", "地區", "分行", "櫃員", "經辦", "票號", "票據號碼", "對方帳號", "轉出入帳號", "帳號", "交易時間", "時間"]],
   ["balance", ["帳戶餘額", "結存金額", "存款餘額", "目前餘額", "可用餘額", "餘額", "結存", "結餘"]],
   ["out", ["支出金額", "提款金額", "提出金額", "轉出金額", "扣款金額", "支出", "提款", "提出", "支取", "借方", "付款金額"]],
   ["in", ["存入金額", "存款金額", "收入金額", "轉入金額", "存入", "收入", "存款", "貸方"]],
@@ -82,6 +82,9 @@ const FEE = /手續費|年費|違約金|工本費/u;
 const REFUND = /退貨|退款|刷退|退刷|沖正|沖銷|回沖|退費/u;
 const WITHDRAWAL = /提款|提現|領現|領款|現金提|ATM(?!.*轉)|CD提|無卡/iu;
 const PURCHASE = /消費|刷卡|簽帳|VISA|購物|代繳|代扣|扣繳|自扣|電費|水費|瓦斯|電信|保費|學費/iu;
+const INVESTED = /證券|交割|基金|申購|定期|定存|投資|貸款|房貸|信貸/u;
+// Money another service collected, such as 電子支付扣款.
+const COLLECTED = /扣款|支付|儲值|付款/u;
 const TRANSFER = /轉帳|轉出|轉入|轉支|匯款|匯出|匯入|跨行轉|網轉|行動轉|卡費|卡款|信用卡|定存|定期|還款|繳款|證券|交割|轉存/u;
 
 const compact = (text: string) => text.replace(/\s+/gu, "");
@@ -232,6 +235,8 @@ type Row = {
   /** The first row under a heading, whose balance may belong to another account. */
   first: boolean;
   foreign: boolean;
+  /** The account a row starts with, where one table lists several. */
+  account: string;
   page: number;
   top: number;
   height: number;
@@ -273,6 +278,21 @@ function apart(cell: StatementCell, columns: readonly Column[]): StatementCell[]
   return [...before, rest, ...after];
 }
 
+const ACCOUNT_NUMBER = /^[\d*xX]{2,}(?:[\d*xX -]*[\d*xX])$/u;
+
+/** Some tables name the account, or number the row, before its date. */
+function afterAccount(cells: readonly StatementCell[], columns: readonly Column[]): { account: string; cells: readonly StatementCell[] } {
+  const dates = columns.find(({ kind }) => kind === "date");
+  if (!dates || cells.length === 0) return { account: "", cells };
+  // The number can stand so close to the date that both came as one cell.
+  const joined = /^([\d*xX-]{6,}) (?=\d{2,4}\s*[/.-]\s*\d)/u.exec(cells[0].text);
+  if (joined) return { account: joined[1], cells: [partOf(cells[0], joined[0].length), ...cells.slice(1)] };
+  const at = cells.findIndex((cell) => leadingDate(cell, columns));
+  const before = cells.slice(0, Math.max(0, at));
+  if (at < 1 || at > 2 || columnOf(cells[at], columns, false)?.kind !== "date" || before.some((cell) => cell.right > dates.right)) return { account: "", cells };
+  return { account: before.find(({ text }) => text.length >= 6 && ACCOUNT_NUMBER.test(text))?.text ?? "", cells: cells.slice(at) };
+}
+
 /** A date in three cells, one each for the year, the month, and the day. */
 function joinDate(cells: StatementCell[]): StatementCell[] {
   const [year, month, day, ...rest] = cells;
@@ -288,7 +308,8 @@ function leadingDate(cell: StatementCell, columns: readonly Column[]): RegExpExe
 }
 
 function readRow(line: StatementLine, columns: readonly Column[], period: Period): Row | "unread" | null {
-  const cells = joinDate(line.cells.map((cell) => ({ ...cell })));
+  const own = afterAccount(line.cells, columns);
+  const cells = joinDate(own.cells.map((cell) => ({ ...cell })));
   const dates: string[] = [];
   while (cells.length > 0) {
     const [cell] = cells;
@@ -305,7 +326,7 @@ function readRow(line: StatementLine, columns: readonly Column[], period: Period
   }
   if (dates.length === 0) return null;
 
-  const row: Row = { date: dates[0], amounts: {}, loose: [], words: {}, way: null, first: false, foreign: false, page: line.page, top: line.top, height: line.height };
+  const row: Row = { date: dates[0], amounts: {}, loose: [], words: {}, way: null, first: false, foreign: false, account: own.account, page: line.page, top: line.top, height: line.height };
   for (const cell of cells.flatMap((cell) => apart(cell, columns))) {
     const money = readMoney(cell.text);
     const column = money ? columnOf(cell, columns, true) : wordColumnOf(cell, columns);
@@ -357,8 +378,8 @@ function purposeOf(text: string, direction: EntryDirection): EntryPurpose {
   if (direction === "in") return REFUND.test(text) ? "refund" : TRANSFER.test(text) ? "transfer" : "income";
   if (FEE.test(text)) return "purchase";
   if (WITHDRAWAL.test(text)) return "withdrawal";
-  if (/卡費|卡款|信用卡費/u.test(text)) return "transfer";
-  if (PURCHASE.test(text)) return "purchase";
+  if (/卡費|卡款|信用卡(?!消費|刷卡)/u.test(text) || INVESTED.test(text)) return "transfer";
+  if (PURCHASE.test(text) || COLLECTED.test(text)) return "purchase";
   return TRANSFER.test(text) ? "transfer" : "purchase";
 }
 
@@ -373,7 +394,7 @@ function wordsOf(row: Row): Pick<StatementEntry, "party" | "summary" | "detail">
 /** Reads the rows of a statement. Without a heading, the order of the numbers decides. */
 export function readStatement(lines: readonly StatementLine[], today: string): StatementReading {
   const period = periodOf(lines, today);
-  const heading = lines.slice(0, 12).map((line) => line.cells.map((cell) => cell.text).join(" ")).join("\n");
+  const heading = lines.slice(0, 20).map((line) => line.cells.map((cell) => cell.text).join(" ")).join("\n");
   const rows: Row[] = [];
   const totals: number[] = [];
   let columns: Column[] = [];
@@ -444,7 +465,9 @@ function finish(rows: Row[], { unread, opening, totals, heading, isCard: oneAmou
   const minuses = signs.filter(({ negative }) => negative).length;
   const minusIsSpent = signs.some(({ plus }) => plus) || (minuses >= 3 && minuses * 2 > signs.length);
   const isCard = oneAmount && !minusIsSpent && !rows.some(({ way }) => way);
-  let previous = opening;
+  // Every account of a table has balances of its own.
+  const balances = new Map<string, number | null>();
+  const accounts = new Set(rows.map(({ account }) => account).filter(Boolean));
   let fits = 0;
   let differs = 0;
   let lost = unread;
@@ -454,8 +477,10 @@ function finish(rows: Row[], { unread, opening, totals, heading, isCard: oneAmou
       foreign += 1;
       continue;
     }
+    const known = balances.has(row.account);
+    const previous = balances.get(row.account) ?? (known || balances.size > 0 ? null : opening);
     const signed = signOf(row, previous, minusIsSpent);
-    previous = balanceOf(row) ?? previous;
+    balances.set(row.account, balanceOf(row) ?? previous);
     if (!signed) {
       lost += 1;
       continue;
@@ -465,13 +490,15 @@ function finish(rows: Row[], { unread, opening, totals, heading, isCard: oneAmou
     const words = compact(Object.values(row.words).join(" "));
     // One column of amounts is a card statement: what it lists was spent.
     const direction = signed.direction ?? (isCard && REFUND.test(words) ? "in" : "out");
+    const said = wordsOf(row);
     entries.push({
       id: entries.length,
       date: row.date,
       amount: Number(signed.value.toFixed(2)).toString(),
       direction,
       purpose: isCard && direction === "in" ? (/繳/u.test(words) ? "transfer" : "refund") : purposeOf(words, direction),
-      ...wordsOf(row),
+      ...said,
+      detail: [accounts.size > 1 && row.account ? row.account.slice(-5) : "", said.detail].filter(Boolean).join(" "),
     });
   }
 

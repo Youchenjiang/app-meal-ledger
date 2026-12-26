@@ -34,6 +34,11 @@ export function linesFrom(texts: readonly PlacedText[], page: number): Statement
   return rows.map((row) => ({ page, top: row.top, height: row.height, cells: cellsFrom(row.texts) }));
 }
 
+/** 交 易 日 期 is one word whose letters were set apart to fill its column. */
+function closed(text: string): string {
+  return /^\p{Script=Han}(?: \p{Script=Han})+$/u.test(text) ? text.replace(/ /gu, "") : text;
+}
+
 function cellsFrom(texts: PlacedText[]): StatementCell[] {
   const cells: StatementCell[] = [];
   for (const { text, left, width, height } of [...texts].sort((a, b) => a.left - b.left)) {
@@ -47,6 +52,6 @@ function cellsFrom(texts: PlacedText[]): StatementCell[] {
     }
   }
   return cells
-    .map((cell) => ({ ...cell, text: cell.text.normalize("NFKC").replace(/臺/gu, "台").replace(/\s+/gu, " ").trim() }))
+    .map((cell) => ({ ...cell, text: closed(cell.text.normalize("NFKC").replace(/臺/gu, "台").replace(/\s+/gu, " ").trim()) }))
     .filter((cell) => cell.text);
 }

@@ -17,11 +17,30 @@ const KEPT = new RegExp(PRINTED_WORDS.map((word) => word.replace(/[.*+?^${}()|[\
 // 年 and 月 can be part of a name, so they are kept only after a number.
 const DATE_PART = /(?<=\d\s*)[年月日時分頁]/gu;
 
-export function maskText(text: string): string {
+/** Where the printed words stand, also when their letters are set apart, as in 餘 額. */
+function printedLetters(text: string): Set<number> {
+  const places: number[] = [];
+  let dense = "";
+  [...text.matchAll(/\S/gu)].forEach((match) => {
+    for (let index = 0; index < match[0].length; index += 1) places.push(match.index + index);
+    dense += match[0];
+  });
   const kept = new Set<number>();
-  for (const pattern of [KEPT, DATE_PART]) {
-    for (const match of text.matchAll(pattern)) for (let index = 0; index < match[0].length; index += 1) kept.add(match.index + index);
+  for (const match of dense.matchAll(KEPT)) {
+    const from = places[match.index];
+    const to = places[match.index + match[0].length - 1];
+    // Two words that only meet across a space are not one printed word.
+    const inside = text.slice(from, to + 1);
+    const alone = !/\S/u.test(`${text[from - 1] ?? ""}${text[to + 1] ?? ""}`) && /^\S(?:\s+\S)+$/u.test(inside);
+    if (inside !== match[0] && !alone) continue;
+    for (let index = match.index; index < match.index + match[0].length; index += 1) kept.add(places[index]);
   }
+  for (const match of text.matchAll(DATE_PART)) kept.add(match.index);
+  return kept;
+}
+
+export function maskText(text: string): string {
+  const kept = printedLetters(text);
   let index = 0;
   let masked = "";
   for (const letter of text) {
@@ -33,10 +52,53 @@ export function maskText(text: string): string {
   return masked;
 }
 
-const MASKED_LINES = 60;
+const FIRST_LINES = 12;
+const MOST_LINES = 140;
+const LIKE_ROWS = 3;
+const HAS_DATE = /\d{1,4}\s*[/.年-]\s*\d{1,2}|(?<!\d)(?:1\d{2}|20\d{2})\d{4}(?!\d)/u;
 
+/** What the cells of a line are, which is the same for every row of one table. */
+function shapeOf({ cells }: StatementLine): string {
+  return cells.map(({ text }) => HAS_DATE.test(text) ? "d" : /^[-+(*$\s]*[\d,.]+[)\s元-]*$/u.test(text) ? "n" : "w").join("");
+}
+
+function isTelling(line: StatementLine): boolean {
+  const text = line.cells.map((cell) => cell.text).join(" ").replace(/\s/gu, "");
+  const columns = COLUMN_WORDS.filter(([, words]) => words.some((word) => text.includes(word))).length;
+  return columns >= 2 || line.cells.some((cell) => HAS_DATE.test(cell.text));
+}
+
+/**
+ * The start of the statement, and every heading and dated row on any page with
+ * its neighbours. A cover page would otherwise fill the whole text. Rows that
+ * look alike are counted instead of repeated.
+ */
 export function maskLayout(lines: readonly StatementLine[]): string {
-  const shown = lines.slice(0, MASKED_LINES).map(({ page, top, cells }) =>
-    `${page}/${Math.round(top)} ${cells.map((cell) => `[${Math.round(cell.left)}-${Math.round(cell.right)}] ${maskText(cell.text)}`).join(" ")}`);
+  const wanted = new Set<number>();
+  lines.forEach((line, index) => {
+    if (index < FIRST_LINES) wanted.add(index);
+    if (isTelling(line)) for (const near of [index - 1, index, index + 1]) if (lines[near]) wanted.add(near);
+  });
+  const shown = [`${lines[lines.length - 1]?.page ?? 0}p ${lines.length}l`];
+  let alike = 0;
+  let left = 0;
+  const closeGap = () => {
+    if (left > 0) shown.push(`… ${left}`);
+    left = 0;
+  };
+  for (let index = 0; index < lines.length && shown.length < MOST_LINES; index += 1) {
+    const { page, top, cells } = lines[index];
+    const shape = shapeOf(lines[index]);
+    // A row can take two lines, so the line before the last one counts as well.
+    const repeats = [1, 2].some((back) => index >= back && shapeOf(lines[index - back]) === shape);
+    alike = repeats ? alike + 1 : 0;
+    if (!wanted.has(index) || (index >= FIRST_LINES && alike > LIKE_ROWS * 2)) {
+      left += 1;
+      continue;
+    }
+    closeGap();
+    shown.push(`${page}/${Math.round(top)} ${cells.map((cell) => `[${Math.round(cell.left)}-${Math.round(cell.right)}] ${maskText(cell.text)}`).join(" ")}`);
+  }
+  closeGap();
   return shown.join("\n");
 }

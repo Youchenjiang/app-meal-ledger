@@ -136,6 +136,23 @@ describe("maskLayout", () => {
   it("covers names, shops, letters, and every number, and keeps what banks print", () => {
     expect(maskText("戶名:王小明 帳號:012-345 115年11月 全聯福利中心 PCHOME 1,280 餘額")).toBe("戶名:〇〇〇 帳號:000-000 000年00月 〇〇〇〇〇〇 xxxxxx 0,000 餘額");
     expect(maskText("年月明")).toBe("〇〇〇");
-    expect(maskLayout(page(["40|日期", "110|王小明", "1,234>300"]))).toBe("1/40 [40-58] 日期 [110-137] 〇〇〇 [270-300] 0,000");
+    expect(maskLayout(page(["40|日期", "110|王小明", "1,234>300"]))).toBe("1p 1l\n1/40 [40-58] 日期 [110-137] 〇〇〇 [270-300] 0,000");
+  });
+
+  it("keeps a printed word whose letters stand apart, and covers a name that does", () => {
+    expect(maskText("帳 戶 餘 額")).toBe("帳 戶 餘 額");
+    expect(maskText("王 小 明")).toBe("〇 〇 〇");
+    // 備 and 註 of two different words are not 備註.
+    expect(maskText("設備 註冊")).toBe("〇〇 〇〇");
+  });
+
+  it("shows the tables on later pages, and counts rows that look alike", () => {
+    const cover = Array.from({ length: 80 }, () => ["40|親愛的客戶"]);
+    const rows = Array.from({ length: 30 }, (_, index) => [`40|115/11/${String(index + 1).padStart(2, "0")}`, "110|王小明", "1,234>300"]);
+    const layout = maskLayout(page(...cover, DEPOSIT, ...rows));
+    expect(layout).toContain("日期 [110-128] 摘要");
+    expect(layout).toContain("000/00/00");
+    expect(layout.split("\n").length).toBeLessThan(30);
+    expect(layout).not.toMatch(/王|小|明|親|客/u);
   });
 });

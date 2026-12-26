@@ -153,7 +153,7 @@ function PasswordForm({ name, error, busy, onOpen, onCancel }: Readonly<{ name: 
   );
 }
 
-const BANK_NAMES: Record<string, string> = { 台銀: "臺灣銀行", 中信: "中國信託", 合庫: "合作金庫", 一銀: "第一銀行", 彰銀: "彰化銀行", 土銀: "土地銀行", 遠銀: "遠東銀行" };
+const BANK_NAMES: Record<string, string> = { 台銀: "臺灣銀行", 中信: "中國信託", 合庫: "合作金庫", 一銀: "第一銀行", 彰銀: "彰化銀行", 土銀: "土地銀行", 遠銀: "遠東銀行", 台新: "台新銀行", 玉山: "玉山銀行", 國泰: "國泰世華", 富邦: "台北富邦", 永豐: "永豐銀行" };
 
 /** The account of the bank that the statement names, when there is exactly one. */
 function likelyAccount(heading: string, accounts: readonly LocalAccount[]): { account: string; bank: string } {
@@ -177,6 +177,7 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
   const { reading } = opened;
   const likely = useMemo(() => likelyAccount(reading.heading, accountsToOffer(accounts)), [reading.heading, accounts]);
   const [chosenAccount, setChosenAccount] = useState("");
+  const [newName, setNewName] = useState("");
   const [picked, setPicked] = useState<ReadonlyMap<number, boolean>>(new Map());
   const [corrected, setCorrected] = useState<ReadonlyMap<number, string>>(new Map());
   const [error, setError] = useState("");
@@ -221,9 +222,9 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
     }
   };
 
-  const createAccount = () => {
-    const created = createLocalAccount(likely.bank, "TWD", crypto.randomUUID());
-    if (!created) return;
+  const createAccount = (name: string) => {
+    const created = createLocalAccount(name.trim(), "TWD", crypto.randomUUID());
+    if (!created || accounts.some((other) => other.name === created.name)) return;
     onAddAccount(created);
     setChosenAccount(created.name);
   };
@@ -261,7 +262,13 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
           <option value="" disabled>{t("ai.choose")}</option>
           {accountsToOffer(accounts, ...(account ? [account.name] : [])).map(({ id, name }) => <option key={id} value={name}>{name}</option>)}
         </select>
-        {!account && likely.bank ? <button className="secondary-action" type="button" onClick={createAccount}>{t("statement.createAccount", { name: likely.bank })}</button> : null}
+        {!account && likely.bank ? <button className="secondary-action" type="button" onClick={() => createAccount(likely.bank)}>{t("statement.createAccount", { name: likely.bank })}</button> : null}
+        {!account && !likely.bank ? (
+          <span className="statement-new-account">
+            <input type="text" aria-label={t("statement.newAccountName")} placeholder={t("statement.newAccountName")} value={newName} onChange={(event) => setNewName(event.target.value)} />
+            <button className="secondary-action" type="button" disabled={!newName.trim()} onClick={() => createAccount(newName)}>{t("statement.addAccount")}</button>
+          </span>
+        ) : null}
       </div>
       {purchases.length > 0 ? <ul className="statement-rows" aria-label={t("statement.purchases")}>{purchases.map(row)}</ul> : <p className="panel-copy">{t("statement.noPurchases")}</p>}
       {recorded.length > 0 ? (
@@ -272,7 +279,7 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
         </details>
       ) : null}
       {others.length > 0 ? (
-        <details className="import-rows">
+        <details className="import-rows" open={purchases.length === 0 || undefined}>
           <summary>{t("statement.others", { count: others.length })}</summary>
           <p className="field-help">{t("statement.othersHint")}</p>
           <ul className="statement-rows">{others.map(row)}</ul>
@@ -342,7 +349,9 @@ function LayoutToShare({ lines, open = false }: Readonly<{ lines: StatementLine[
     <details className="import-rows" open={shown} onToggle={(event) => setShown(event.currentTarget.open)}>
       <summary>{t("statement.layoutTitle")}</summary>
       <p className="field-help">{t("statement.layoutHint")}</p>
-      <textarea className="statement-layout" readOnly rows={10} aria-label={t("statement.layoutTitle")} value={text} />
+      <div className="statement-layout" role="region" aria-label={t("statement.layoutTitle")} tabIndex={0}>
+        {text.split("\n").map((line, index) => <p key={`${index}-${line}`}>{line}</p>)}
+      </div>
       <button className="secondary-action" type="button" onClick={() => { void copy(); }}>{t("statement.layoutCopy")}</button>
       {copied !== null ? <output className="field-help">{t(copied ? "statement.layoutCopied" : "statement.layoutCopyFailed")}</output> : null}
     </details>
