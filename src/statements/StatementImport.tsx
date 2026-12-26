@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { banksIn } from "../ai/bankText";
 import { captureHistory } from "../ai/captureDefaults";
 import { friendlyDate, localToday } from "../appShell/dates";
@@ -103,13 +103,6 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
       </div>
       {error && !locked ? <p className="quick-account-error" role="alert">{error}</p> : null}
       {locked ? <PasswordForm name={locked.name} error={error} busy={busy} onOpen={(password) => { open(locked, password).catch(() => { setBusy(false); setError(t("statement.error.broken")); }); }} onCancel={() => { setLocked(null); setError(""); }} /> : null}
-      {saved ? (
-        <output className="import-result">
-          <span>{saved.message}</span>
-          <button className="quiet-action" type="button" onClick={undo}>{t("ai.undo")}</button>
-          <button className="quiet-action" type="button" onClick={onOpenLedger}>{t("capture.openLedger")}</button>
-        </output>
-      ) : null}
       {opened ? (
         <StatementReview
           key={opened.name + turn.current}
@@ -120,6 +113,13 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
           onAddAccount={onAddAccount}
           onImport={onImport}
           onSaved={setSaved}
+          result={saved ? (
+            <output className="import-result">
+              <span>{saved.message}</span>
+              <button className="quiet-action" type="button" onClick={undo}>{t("ai.undo")}</button>
+              <button className="quiet-action" type="button" onClick={onOpenLedger}>{t("capture.openLedger")}</button>
+            </output>
+          ) : null}
         />
       ) : null}
     </section>
@@ -161,7 +161,7 @@ function likelyAccount(heading: string, accounts: readonly LocalAccount[]): { ac
   return { account: same.length === 1 ? same[0].name : "", bank: banks.length === 1 ? BANK_NAMES[banks[0]] ?? banks[0] : "" };
 }
 
-function StatementReview({ opened, accounts, records, categories, onAddAccount, onImport, onSaved }: Readonly<{
+function StatementReview({ opened, accounts, records, categories, onAddAccount, onImport, onSaved, result }: Readonly<{
   opened: Opened;
   accounts: LocalAccount[];
   records: LocalLedgerRecord[];
@@ -169,6 +169,8 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
   onAddAccount: (account: LocalAccount) => void;
   onImport: StatementImportProps["onImport"];
   onSaved: (saved: { ids: string[]; message: string }) => void;
+  /** What was just saved, shown where the save button is, so it is seen on a long list too. */
+  result: ReactNode;
 }>) {
   const { t } = useI18n();
   const { reading } = opened;
@@ -268,10 +270,13 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
       ) : null}
       {error ? <p className="quick-account-error" role="alert">{error}</p> : null}
       <div className="statement-save">
+        {result}
         {!account ? <p className="field-help">{t("statement.accountFirst")}</p> : null}
-        <button className="primary-action" type="button" disabled={!account || chosen.length === 0} onClick={save}>
-          {spent > 0 ? t("statement.saveTotal", { count: chosen.length, total }) : t("statement.save", { count: chosen.length })}
-        </button>
+        {result && chosen.length === 0 ? null : (
+          <button className="primary-action" type="button" disabled={!account || chosen.length === 0} onClick={save}>
+            {spent > 0 ? t("statement.saveTotal", { count: chosen.length, total }) : t("statement.save", { count: chosen.length })}
+          </button>
+        )}
       </div>
       <LayoutToShare lines={opened.lines} />
     </>
