@@ -1,5 +1,6 @@
 import { asMeant, banksIn, isCreditCard, plainName, withOwnAccountNames } from "./banks";
 import type { AiSuggestionInput } from "./parse";
+import { repeatEveryFields, type RepeatEvery } from "../appShell/drafts";
 
 // On-device parser for spoken or typed ledger sentences.
 //
@@ -295,7 +296,7 @@ function datePatterns(today: string): ReadonlyArray<[RegExp, (match: RegExpExecA
     [new RegExp(`(${NUMBER_WORD})\\s*月\\s*(${NUMBER_WORD})\\s*(?:日|號)?`, "u"), (m) => monthDayToIso(today, numberWord(m[1]), numberWord(m[2]))],
     [/(?<![\d/])(\d{1,2})\/(\d{1,2})(?![\d/])/u, (m) => monthDayToIso(today, Number(m[1]), Number(m[2]))],
     [new RegExp(`(?<!上)(上|這|本)個?月(?:的)?\\s*(${NUMBER_WORD})\\s*(?:日|號)(?!出口|線|餐)`, "u"), (m) => dayInMonthToIso(today, m[1] === "上" ? 1 : 0, numberWord(m[2]))],
-    [/((?:上|這|本)(?:個)?)?(?:週|周|星期|禮拜)([一二三四五六日天])/u, (m) => weekdayToIso(today, m[1] ?? "", m[2])],
+    [/((?:上|這|本)(?:個)?)?(?:週|周|星期|禮拜)([一二三四五六日天])(?!用品)/u, (m) => weekdayToIso(today, m[1] ?? "", m[2])],
     [new RegExp(`(${NUMBER_WORD})\\s*號(?!出口|線|餐)`, "u"), (m) => dayOfMonthToIso(today, numberWord(m[1]))],
     ...DAY_WORDS.map(([pattern, days]): [RegExp, () => string] => [pattern, () => shiftDays(today, days)]),
   ];
@@ -599,12 +600,22 @@ function mealIn(text: string): MealSlot | undefined {
 
 // 每個月 says when, not what. The app asks before it records the next one,
 // because a sentence about a habit is not an order to write entries unseen.
-const REPEAT_WORDS = /每(?:個|一)?(月|年|週|周|星期|禮拜)(?:都要|都會|都|固定|會|要)?|every (month|year|week)|(monthly|yearly|weekly)/iu;
+const REPEATS: readonly (readonly [RegExp, RepeatEvery])[] = [
+  [/每(?:兩|二|2)個?月|隔月|every (?:two|other) months?/iu, "two-months"],
+  [/每(?:三|3)個月|每(?:一)?季|季繳|every quarter|quarterly/iu, "quarter"],
+  [/每(?:六|6)個月|每半年|半年繳|every (?:half year|six months)/iu, "half-year"],
+  [/每(?:一)?年|年繳|every year|yearly/iu, "year"],
+  [/每(?:個|一)?(?:週|周|星期|禮拜)|every week|weekly/iu, "week"],
+  [/每(?:個|一)?月|月繳|every month|monthly/iu, "month"],
+];
 
-function repeatEveryOf(said: RegExpExecArray): "week" | "month" | "year" {
-  const word = (said[1] ?? said[2] ?? said[3]).toLowerCase();
-  if (/^(?:年|year)/u.test(word)) return "year";
-  return /^(?:月|month)/u.test(word) ? "month" : "week";
+/** The words that say how often, and the text without them. */
+function spokenRepeat(text: string): { every?: RepeatEvery; rest: string } {
+  for (const [words, every] of REPEATS) {
+    const said = words.exec(text);
+    if (said) return { every, rest: `${text.slice(0, said.index)} ${text.slice(said.index + said[0].length).replace(/^(?:都要|都會|都|固定|會(?!費)|要|[繳付交]一次|一次)/u, "")}` };
+  }
+  return { rest: text };
 }
 
 const CLAUSE_BREAK = /[,，、。;；\n]+|然後|還有|另外|再來是?/u;
@@ -863,7 +874,7 @@ function entryInput(entry: Entry, inheritedDate: string | null, dates: readonly 
   const heard = restore(entry.text.replace(/[\uF000-\uF8FF]/gu, " "));
   const foreign = foreignPrice(heard);
   const abroad = foreign ? context.accounts.find(({ currency }) => currency === foreign.currency) : undefined;
-  const spoken = (foreign ? heard.replace(foreign.word, " ") : heard).replace(REPEAT_WORDS, " ").replace(PAID_IN, " ");
+  const spoken = spokenRepeat(foreign ? heard.replace(foreign.word, " ") : heard).rest.replace(/每一?天/u, " ").replace(PAID_IN, " ");
   if (foreign && !abroad) {
     base.note = [base.note, `${foreign.word} ${entry.amount}`].filter(Boolean).join("；");
     base.amount = "";
@@ -871,12 +882,8 @@ function entryInput(entry: Entry, inheritedDate: string | null, dates: readonly 
   }
   const terms = PAID_IN.exec(heard);
   if (terms) base.note = [base.note, terms[0].trim()].filter(Boolean).join("；");
-  const repeat = REPEAT_WORDS.exec(heard);
-  if (repeat) {
-    base.repeats = "prompt-next-cycle";
-    const every = repeatEveryOf(repeat);
-    if (every !== "month") base.repeatEvery = every;
-  }
+  const { every } = spokenRepeat(heard);
+  if (every) Object.assign(base, { repeats: "prompt-next-cycle" }, repeatEveryFields(every));
 
   const transfer = transferInput(spoken, entry.amount, base, explicit, context);
   if (transfer) return { input: transfer, date };
@@ -1002,6 +1009,24 @@ function onDaysOfRange(text: string, today: string): string {
   }).join("");
 }
 
+/**
+ * The day in a repeat, put the way findDate reads one: 每週三 is on Wednesday,
+ * 每週一三五 is three entries a week, and 每年五月 stands on the first of May.
+ */
+function withRepeatDays(text: string): string {
+  return text.split(/([,，、。;；\n])/u).map((clause) => {
+    const several = /每個?(?:週|周|星期|禮拜)([一二三四五六日天]{2,})(?![百千萬十])/u.exec(clause);
+    if (several) {
+      const after = clause.slice(several.index + several[0].length);
+      return [...several[1]].map((day) => `${clause.slice(0, several.index)}每週 週${day}${after}`).join("，");
+    }
+    return clause
+      .replace(/每個?(?:週|周|星期|禮拜)(?=[一二三四五六日天](?!用品))/u, "每週 週")
+      .replace(new RegExp(`(每(?:個|一)?月)\\s*(${NUMBER_WORD})\\s*日`, "u"), "$1 $2號")
+      .replace(new RegExp(`(每(?:一)?年)\\s*(${NUMBER_WORD})月(?!\\s*${NUMBER_WORD}\\s*(?:日|號))`, "u"), "$1 $2月1日 ");
+  }).join("");
+}
+
 /** 昨天跟今天午餐各 100 is one lunch on each of two days. */
 function onEachDay(text: string): string {
   return text.replace(/([\uF000-\uF8FF])\s*(?:跟|和|與|、|還有)\s*([\uF000-\uF8FF])([^,，、。;；\n]*?)都?各(?=\s*\d|[一二兩三四五六七八九])([^,，、。;；\n]*)/gu, "$1$3$4，$2$3$4");
@@ -1021,8 +1046,7 @@ export function parseLedgerSentence(sentence: string, context: LocalParseContext
     ...(context.history ?? []).map((entry) => entry.itemName).filter((name) => name.length >= 2 && !/^\d+$/.test(name)),
   ];
 
-  // 每週三鋼琴課 is on Wednesday, and every week.
-  const { text: safe, restore } = protectNames(normalized.replace(/每個?(?:週|周|星期|禮拜)(?=[一二三四五六日天])/gu, "每週 週"), names);
+  const { text: safe, restore } = protectNames(withRepeatDays(normalized), names);
   const { text, dates } = markDates(onDaysOfRange(safe, context.today).replace(GLUED, "$1 $2").replace(/\d{1,2}[:：]\d{2}/gu, " "), context.today);
   const entries = onEachDay(lessDiscount(text)).replace(NOT_EATEN, "，").split(CLAUSE_BREAK).flatMap(clauseEntries);
   // 都用現金 at the end is said of everything before it.

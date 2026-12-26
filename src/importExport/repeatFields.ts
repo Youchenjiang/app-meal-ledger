@@ -1,3 +1,4 @@
+import { repeatEveryFields } from "../appShell/drafts";
 import type { LocalLedgerRecord } from "../manualLedger/records";
 import { canRepeat, isRepeating, repeatsSameEntry } from "../manualLedger/repeats";
 import type { NormalizedImportRow } from "./rowValidation";
@@ -21,7 +22,7 @@ export function repeatFromRow(row: NormalizedImportRow, record: LocalLedgerRecor
     recurrenceAmountMode: row.recurrence_amount_mode === "variable" ? "variable" : "fixed",
     recurrenceStatus: status,
     ...(Number.isInteger(day) && day >= 1 && day <= 31 ? { repeatDay: day } : {}),
-    ...(row.recurrence_every === "week" || row.recurrence_every === "year" ? { repeatEvery: row.recurrence_every } : {}),
+    ...repeatEveryFields(row.recurrence_every),
     ...(ISO_DATE.test(next) && next >= today ? { repeatNext: next } : {}),
   };
 }

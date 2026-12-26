@@ -332,6 +332,17 @@ describe("everyday sentences that used to be read wrong", () => {
     expect(first("每週三鋼琴課800")).toMatchObject({ date: "2026-12-23", itemName: "鋼琴課", amount: "800", repeats: "prompt-next-cycle", repeatEvery: "week" });
     expect(first("每年保險費12000")).toMatchObject({ itemName: "保險費", repeats: "prompt-next-cycle", repeatEvery: "year" });
     expect(first("每個月房租12000")).not.toHaveProperty("repeatEvery");
+    expect(first("水費600每兩個月繳一次")).toMatchObject({ itemName: "水費", amount: "600", repeatEvery: "two-months" });
+    expect(first("每三個月管理費4500")).toMatchObject({ itemName: "管理費", amount: "4500", repeatEvery: "quarter" });
+    expect(first("每半年牌照稅5000")).toMatchObject({ itemName: "牌照稅", repeatEvery: "half-year" });
+    expect(first("保險費年繳12000")).toMatchObject({ itemName: "保險費", repeatEvery: "year" });
+    expect(first("每年五月所得稅30000")).toMatchObject({ date: "2026-05-01", itemName: "所得稅", amount: "30000", repeatEvery: "year" });
+    expect(first("每月5日薪水45000")).toMatchObject({ date: "2026-12-05", itemName: "薪水", repeats: "prompt-next-cycle" });
+    expect(first("每週日用品300")).toMatchObject({ date: "2026-12-26", itemName: "日用品", repeatEvery: "week" });
+    expect(first("晚餐每天150")).toMatchObject({ category: "晚餐", amount: "150" });
+    expect(parseLedgerSentence("每週一三五健身100", context).map(({ date, itemName, amount, repeatEvery }) => [date, itemName, amount, repeatEvery]))
+      .toEqual([["2026-12-21", "健身", "100", "week"], ["2026-12-23", "健身", "100", "week"], ["2026-12-25", "健身", "100", "week"]]);
+    expect(first("每週一五百")).toMatchObject({ date: "2026-12-21", amount: "500" });
     expect(first("每週一到週五午餐每天100")).not.toHaveProperty("repeats");
   });
 

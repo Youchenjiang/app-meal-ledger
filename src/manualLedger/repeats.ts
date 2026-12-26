@@ -8,7 +8,8 @@ import { createOfficialRecordBundle, type LocalAuditEvent, type LocalLedgerRecor
 // then what the following month starts from, and older entries stay as they were.
 
 /** An entry this close to the due day, with the same names, is that time's one. */
-const SAME_OCCURRENCE_DAYS: Record<RepeatEvery, number> = { week: 3, month: 10, year: 30 };
+const SAME_OCCURRENCE_DAYS: Record<RepeatEvery, number> = { week: 3, month: 10, "two-months": 20, quarter: 30, "half-year": 30, year: 30 };
+const MONTHS: Record<Exclude<RepeatEvery, "week">, number> = { month: 1, "two-months": 2, quarter: 3, "half-year": 6, year: 12 };
 /** Three years of an app nobody opened; past that something else is wrong. */
 const MOST_AT_ONCE = 36;
 
@@ -35,7 +36,7 @@ export function addMonthsClamped(date: string, months: number, wantedDay?: numbe
 
 /** The day a repeat falls on some times later. */
 function repeatDate(date: string, every: RepeatEvery | undefined, times: number, day?: number): string {
-  if (every !== "week") return addMonthsClamped(date, every === "year" ? times * 12 : times, day);
+  if (every !== "week") return addMonthsClamped(date, times * MONTHS[every ?? "month"], day);
   const [year, month, start] = date.split("-").map(Number);
   return year && month && start ? new Date(Date.UTC(year, month - 1, start + times * 7)).toISOString().slice(0, 10) : date;
 }

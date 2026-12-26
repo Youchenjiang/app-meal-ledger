@@ -9,7 +9,15 @@ export type TimePrecision = "day" | "month" | "period";
 export type RefundSubtype = "refund" | "payback";
 export type RefundExcessHandling = "unclassified" | "income" | "negative-expense" | "exchange_difference";
 /** How often a repeat comes back; left out it is every month. */
-export type RepeatEvery = "week" | "month" | "year";
+export const repeatEveries = ["week", "month", "two-months", "quarter", "half-year", "year"] as const;
+export type RepeatEvery = (typeof repeatEveries)[number];
+
+/** The kept form of how often: nothing for every month, or for what is no such word. */
+export function repeatEveryFields(value: unknown): { repeatEvery?: RepeatEvery } {
+  const repeatEvery = repeatEveries.find((every) => every === value);
+  return repeatEvery && repeatEvery !== "month" ? { repeatEvery } : {};
+}
+
 export type RecurrenceChoice = "current-cycle-only" | "prompt-next-cycle" | "auto-record-next-cycle";
 export type RecurrenceAmountMode = "fixed" | "variable";
 export const missingCounterpartyLabel = "商家不詳";

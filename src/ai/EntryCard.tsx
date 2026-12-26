@@ -3,7 +3,7 @@ import { useId } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { useI18n } from "../i18n/react";
 import { friendlyDate } from "../appShell/dates";
-import { missingCounterpartyLabel, missingItemNameLabel, type RepeatEvery } from "../appShell/drafts";
+import { missingCounterpartyLabel, missingItemNameLabel, repeatEveryFields, type RepeatEvery } from "../appShell/drafts";
 import { RepeatEveryOptions } from "../manualLedger/RepeatEveryOptions";
 import { accountsToOffer } from "../manualLedger/accounts";
 import { formatAmountString } from "../manualLedger/money";
@@ -72,8 +72,7 @@ function valuesOf(suggestion: AiDraftSuggestion): EntryValues {
 }
 
 function everyOf({ draft, input }: AiDraftSuggestion): RepeatEvery {
-  const every = draft?.repeatEvery ?? input.repeatEvery;
-  return every === "week" || every === "year" ? every : "month";
+  return repeatEveryFields(draft?.repeatEvery ?? input.repeatEvery).repeatEvery ?? "month";
 }
 
 function repeatsOf({ draft, input }: AiDraftSuggestion): string {

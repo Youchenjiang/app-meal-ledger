@@ -183,7 +183,7 @@ THE SYSTEM SHALL keep the later change when the step is undone.
 ## Recurrence Intent
 
 WHEN saving income, expense, or transfer
-THE SYSTEM SHALL allow recurrence choice: current cycle only, prompt next cycle, or auto-record next cycle, and a cycle of a month, a week, or a year.
+THE SYSTEM SHALL allow recurrence choice: current cycle only, prompt next cycle, or auto-record next cycle, and a cycle of a week, a month, two months, a quarter, half a year, or a year.
 
 WHEN amount is variable or missing
 THE SYSTEM SHALL disallow auto-record and allow only current cycle or prompt next cycle.

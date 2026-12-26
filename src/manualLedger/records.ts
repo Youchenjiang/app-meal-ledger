@@ -1,5 +1,5 @@
 import type { LocalAccount } from "./accounts";
-import { canCreateManualDraft, withUnknownNames, type DraftAccount, type DraftKind, type RecurrenceChoice, type RepeatEvery, type TransactionDraft } from "../appShell/drafts";
+import { canCreateManualDraft, repeatEveryFields, withUnknownNames, type DraftAccount, type DraftKind, type RecurrenceChoice, type RepeatEvery, type TransactionDraft } from "../appShell/drafts";
 
 export type LocalRecordStatus = "local-only" | "synced";
 export type LocalRecordState = "active" | "voided";
@@ -195,7 +195,7 @@ function createRecord(
     recurrenceChoice: draft.recurrenceChoice,
     recurrenceAmountMode: draft.recurrenceAmountMode,
     recurrenceStatus: draft.recurrenceChoice === "current-cycle-only" ? "inactive" : "active",
-    ...(draft.repeatEvery && draft.repeatEvery !== "month" ? { repeatEvery: draft.repeatEvery } : {}),
+    ...repeatEveryFields(draft.repeatEvery),
     reason: draft.reason,
     timePrecision: draft.timePrecision,
     periodStart: draft.periodStart,

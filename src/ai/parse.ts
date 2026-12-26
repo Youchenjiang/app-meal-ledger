@@ -1,6 +1,6 @@
 import { accountNamed } from "./banks";
 import { t } from "../i18n";
-import { createTransactionDraft, missingCounterpartyLabel, missingItemNameLabel, type DraftForm, type RecurrenceChoice, type TransactionDraft } from "../appShell/drafts";
+import { createTransactionDraft, missingCounterpartyLabel, missingItemNameLabel, repeatEveryFields, type DraftForm, type RecurrenceChoice, type TransactionDraft } from "../appShell/drafts";
 import { DEFAULT_AI_ENTITY_POLICY, type AiEntityPolicy } from "./entityPolicy";
 
 export type AiDraftKind = "expense" | "income" | "transfer";
@@ -139,7 +139,7 @@ function buildForm(input: AiSuggestionInput, account: { name: string; currency: 
     refundLinkedRecordId: "",
     refundExcessHandling: "unclassified",
     recurrenceChoice: repeatChoice(input.repeats),
-    ...(input.repeatEvery === "week" || input.repeatEvery === "year" ? { repeatEvery: input.repeatEvery } : {}),
+    ...repeatEveryFields(input.repeatEvery),
     recurrenceAmountMode: "fixed",
     reason: "",
     timePrecision: "day",

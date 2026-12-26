@@ -56,6 +56,9 @@ describe("every week and every year", () => {
     expect(firstRepeatDate("2026-12-23", "2026-12-26", undefined, "week")).toBe("2026-12-30");
     expect(firstRepeatDate("2026-12-02", "2026-12-26", undefined, "week")).toBe("2026-12-30");
     expect(firstRepeatDate("2024-02-29", "2026-12-26", undefined, "year")).toBe("2027-02-28");
+    expect(firstRepeatDate("2026-10-31", "2026-11-01", undefined, "two-months")).toBe("2026-12-31");
+    expect(firstRepeatDate("2026-10-31", "2026-11-01", undefined, "quarter")).toBe("2027-01-31");
+    expect(firstRepeatDate("2026-08-31", "2026-11-01", undefined, "half-year")).toBe("2027-02-28");
   });
 
   test("changing how often sets the next day anew", () => {

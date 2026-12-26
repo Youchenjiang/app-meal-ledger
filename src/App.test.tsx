@@ -2416,7 +2416,7 @@ describe("ledger days and filters", () => {
     // Non-recurring records keep the cycle controls collapsed behind a
     // one-line entry point; expanding it defaults to a real recurring choice
     // (ask me next cycle) and shows a live schedule preview.
-    await user.click(screen.getByRole("button", { name: "固定會有這筆（每月、每週、每年）" }));
+    await user.click(screen.getByRole("button", { name: "固定會有這筆" }));
     expect(screen.getByLabelText("下次要怎麼記")).toHaveValue("prompt-next-cycle");
     expect(screen.getByText(/下次 2099\/9\/17/)).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("多久一次"), "每年");
@@ -2481,13 +2481,13 @@ describe("ledger days and filters", () => {
     await seedLedger(user, [seedRecord({ id: "r1", localDate: "2099-08-17", kind: "expense", amount: "80", counterparty: "7-11", itemName: "咖啡" })]);
 
     await user.click(screen.getByRole("button", { name: "編輯" }));
-    await user.click(screen.getByRole("button", { name: "固定會有這筆（每月、每週、每年）" }));
+    await user.click(screen.getByRole("button", { name: "固定會有這筆" }));
     expect(screen.getByLabelText("下次要怎麼記")).toBeInTheDocument();
 
     // Collapsing the preview hides the controls and restores the entry point.
     await user.click(screen.getByRole("button", { name: "收起來" }));
     expect(screen.queryByLabelText("下次要怎麼記")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "固定會有這筆（每月、每週、每年）" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "固定會有這筆" })).toBeInTheDocument();
 
     // Saving without touching the cycle keeps the record non-recurring.
     await user.click(screen.getByRole("button", { name: "儲存變更" }));
@@ -2500,7 +2500,7 @@ describe("ledger days and filters", () => {
     await seedLedger(user, [seedRecord({ id: "r1", localDate: "2099-08-17", kind: "expense", amount: "80", counterparty: "7-11", itemName: "咖啡" })]);
 
     await user.click(screen.getByRole("button", { name: "編輯" }));
-    await user.click(screen.getByRole("button", { name: "固定會有這筆（每月、每週、每年）" }));
+    await user.click(screen.getByRole("button", { name: "固定會有這筆" }));
     await user.selectOptions(screen.getByLabelText("下次要怎麼記"), "current-cycle-only");
 
     // 不重複 means there is no next cycle: the amount-variance checkbox (and
