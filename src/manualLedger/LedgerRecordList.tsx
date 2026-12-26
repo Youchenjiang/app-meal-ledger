@@ -125,6 +125,8 @@ function accountLine(record: LocalLedgerRecord, t: (key: string, params?: Record
   if (record.kind === "fund-addition") {
     return t("app.metaFundAddition", { account: record.accountName, reason: record.reason || t("common.initialFunding") });
   }
+  // An entry nobody named is titled by its category already.
+  if (record.category && recordTitle(record) === record.category) return record.accountName;
   return t("app.metaDefault", { account: record.accountName, category: record.category || record.reason || t("common.needCategory") });
 }
 

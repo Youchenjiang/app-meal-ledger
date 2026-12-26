@@ -60,6 +60,7 @@ import { CategoryTile } from "./taxonomy/CategoryTile";
 import { BalanceCheck, type BalanceFix } from "./overview/BalanceCheck";
 import { firstRepeatDate, isRepeating, nextRepeatDate, returnRepeat, withRepeatDate } from "./manualLedger/repeats";
 import { useRepeats, type Repeats } from "./manualLedger/useRepeats";
+import { suggestFromHistory, type HistorySuggestion } from "./manualLedger/historySuggestions";
 import { RepeatList, RepeatsDue } from "./overview/MonthlyRepeats";
 import { SpendingOverview } from "./overview/SpendingOverview";
 import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
@@ -3229,44 +3230,24 @@ function RecordEditor({
   );
 }
 
-function HistorySuggestions({
-  records,
-  source,
-  onApply,
-}: Readonly<{
-  records: LocalLedgerRecord[];
+/** What to fill in from an earlier entry, spelled out so one tap holds no surprise. */
+function HistorySuggestions({ suggestions, source, onApply }: Readonly<{
+  suggestions: readonly HistorySuggestion[];
   source: "merchant" | "item";
-  onApply: (field: "counterparty" | "itemName" | "amount" | "account" | "category" | "currency", value: string) => void;
+  onApply: (patch: HistorySuggestion["patch"]) => void;
 }>) {
   const { t } = useI18n();
+  if (suggestions.length === 0) return null;
   return (
     <section className="history-suggestions" aria-label={source === "merchant" ? t("ledger.merchantSuggestionsAria") : t("ledger.itemSuggestionsAria")}>
-      <span className="suggestion-label">{t("ledger.historyLabel")}</span>
-      {records.map((record) => (
-        <div className="suggestion-row" key={record.id}>
-          <strong>{source === "merchant" ? record.counterparty : record.itemName}</strong>
-          <div className="suggestion-actions">
-            {source === "item" ? (
-              <SuggestionButton label={t("ledger.useMerchant", { value: record.counterparty })} onClick={() => onApply("counterparty", record.counterparty)} />
-            ) : null}
-            {source === "merchant" ? (
-              <SuggestionButton label={t("ledger.useItem", { value: record.itemName })} onClick={() => onApply("itemName", record.itemName)} />
-            ) : null}
-            <SuggestionButton label={t("ledger.useAmount", { value: formatAmountString(record.amount, record.currency) })} onClick={() => onApply("amount", record.amount)} />
-            <SuggestionButton label={t("ledger.useAccount", { value: record.accountName })} onClick={() => onApply("account", record.accountName)} />
-            <SuggestionButton label={t("ledger.useCategory", { value: record.category })} onClick={() => onApply("category", record.category)} />
-            <button className="suggestion-clear" type="button" onClick={() => onApply(source === "merchant" ? "counterparty" : "itemName", "")}>
-              {source === "merchant" ? t("ledger.clearMerchant") : t("ledger.clearItem")}
-            </button>
-          </div>
-        </div>
+      {suggestions.map(({ id, patch }) => (
+        <button key={id} type="button" onClick={() => onApply(patch)}>
+          <span>{(source === "merchant" ? [patch.counterparty, patch.itemName] : [patch.itemName, patch.counterparty]).concat(patch.category, patch.account).filter(Boolean).join(" · ")}</span>
+          {patch.amount ? <strong>{formatAmountString(patch.amount, patch.currency ?? "TWD")}</strong> : null}
+        </button>
       ))}
     </section>
   );
-}
-
-function SuggestionButton({ label, onClick }: Readonly<{ label: string; onClick: () => void }>) {
-  return <button className="suggestion-button" type="button" onClick={onClick}>{label}</button>;
 }
 
 function adjustAmount(value: string, delta: number, allowNegative: boolean): string {
@@ -3715,8 +3696,8 @@ type ManualLedgerFormProps = {
   selectedRefundHasDifferentCurrency: boolean;
   refundDifferenceNeedsClassification: boolean;
   refundDifferenceLabel: string;
-  merchantSuggestions: LocalLedgerRecord[];
-  itemSuggestions: LocalLedgerRecord[];
+  merchantSuggestions: HistorySuggestion[];
+  itemSuggestions: HistorySuggestion[];
   supportsRecurrence: boolean;
   autoRecordAllowed: boolean;
   hasUnsavedChanges: boolean;
@@ -3746,7 +3727,7 @@ type ManualLedgerFormProps = {
   selectFeeAccount: (name: string) => void;
   setTransferMode: (mode: DraftForm["transferMode"]) => void;
   setRecordKind: (kind: DraftForm["kind"]) => void;
-  applySuggestion: (field: "counterparty" | "itemName" | "amount" | "account" | "category" | "currency", value: string) => void;
+  applySuggestion: (patch: HistorySuggestion["patch"]) => void;
   setIsAddingCategory: Dispatch<SetStateAction<boolean>>;
   setQuickCategoryName: Dispatch<SetStateAction<string>>;
   setQuickCategoryError: Dispatch<SetStateAction<string>>;
@@ -3873,7 +3854,7 @@ function ManualLedgerPartyFields({
         <div className="form-field entry-item-name-field">
           <label htmlFor="entry-item-name"><span>{t("field.itemName")}</span></label>
           <input id="entry-item-name" placeholder={t("capture.optional")} value={form.itemName} onChange={(event) => updateForm("itemName", event.target.value)} />
-          {itemSuggestions.length > 0 ? <HistorySuggestions records={itemSuggestions} source="item" onApply={applySuggestion} /> : null}
+          <HistorySuggestions suggestions={itemSuggestions} source="item" onApply={applySuggestion} />
         </div>
       ) : null}
     </>
@@ -3925,7 +3906,7 @@ function ManualLedgerCounterpartyField({
     <div className="form-field">
       <label htmlFor="entry-counterparty"><span>{counterpartyLabel}</span></label>
       <input id="entry-counterparty" {...(form.kind === "expense" ? { placeholder: t("capture.optional") } : { required: true, pattern: String.raw`.*\S.*`, title: t("capture.enterMerchantTitle", { label: counterpartyLabel }) })} value={form.counterparty} onChange={(event) => updateForm("counterparty", event.target.value)} />
-      {form.kind === "expense" && merchantSuggestions.length > 0 ? <HistorySuggestions records={merchantSuggestions} source="merchant" onApply={applySuggestion} /> : null}
+      <HistorySuggestions suggestions={merchantSuggestions} source="merchant" onApply={applySuggestion} />
     </div>
   );
 }
@@ -3979,11 +3960,18 @@ function RefundFields({ form, selectedRefundHasDifferentCurrency, refundDifferen
   );
 }
 
+/** Spending and income start with how much and what for; the rest is mostly filled in already. */
+function startsWithAmount(form: DraftForm): boolean {
+  return form.kind === "expense" || form.kind === "income";
+}
+
 function ManualLedgerDetails(props: Readonly<ManualLedgerDetailsProps>) {
+  const amountFirst = startsWithAmount(props.form);
   return (
     <fieldset className="entry-details">
+      {amountFirst ? <ManualLedgerMoneyFields {...props} /> : null}
       <ManualLedgerPartyFields {...props} />
-      <ManualLedgerMoneyFields {...props} />
+      {amountFirst ? null : <ManualLedgerMoneyFields {...props} />}
     </fieldset>
   );
 }
@@ -4076,10 +4064,12 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
     keepEntryAsDraft, setShowCancelChoices,
   } = props;
   const { t } = useI18n();
+  const accountLast = hasSelectedAccount && startsWithAmount(form);
+  const accountField = <ManualLedgerAccountField form={form} accounts={accounts} isTransfer={isTransfer} quickAccountField={quickAccountField} quickAccountProps={quickAccountProps} beginQuickAccountSetup={beginQuickAccountSetup} selectSourceAccount={selectSourceAccount} />;
   return (
-    <form className={`draft-form ${hasSelectedAccount ? "has-selected-account" : "needs-account"}`} id="manual-draft-form" onSubmit={handleSubmit}>
+    <form className={`draft-form ${hasSelectedAccount ? "has-selected-account" : "needs-account"}${accountLast ? " account-last" : ""}`} id="manual-draft-form" onSubmit={handleSubmit}>
               <ManualLedgerTimingFields form={form} hasSelectedAccount={hasSelectedAccount} isUnresolvedExpense={isUnresolvedExpense} setTimePrecision={setTimePrecision} setMonthRange={setMonthRange} updateForm={updateForm} setRecordKind={setRecordKind} />
-              <ManualLedgerAccountField form={form} accounts={accounts} isTransfer={isTransfer} quickAccountField={quickAccountField} quickAccountProps={quickAccountProps} beginQuickAccountSetup={beginQuickAccountSetup} selectSourceAccount={selectSourceAccount} />
+              {accountLast ? null : accountField}
               {hasSelectedAccount ? (
                 <ManualLedgerDetails
                   form={form}
@@ -4129,6 +4119,7 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                   <span>{t("capture.selectAccountFirstDetail")}</span>
                 </div>
               )}
+              {accountLast ? accountField : null}
               {supportsRecurrence && hasSelectedAccount ? (
                 <details className="recurrence-details full-span" open={form.recurrenceChoice !== "current-cycle-only" || undefined}>
                 <summary>{t("capture.repeatsMonthly")}</summary>
@@ -4513,12 +4504,8 @@ function CapturePage({
     [customSources, records],
   );
   const refundableRecords = records.filter((record) => record.kind === "expense" && record.recordState !== "voided");
-  const merchantSuggestions = form.counterparty.trim()
-    ? records.filter((record) => record.recordState !== "voided" && record.counterparty.toLocaleLowerCase().includes(form.counterparty.trim().toLocaleLowerCase())).slice(0, 5)
-    : [];
-  const itemSuggestions = form.itemName.trim()
-    ? records.filter((record) => record.recordState !== "voided" && record.itemName?.toLocaleLowerCase().includes(form.itemName.trim().toLocaleLowerCase())).slice(0, 5)
-    : [];
+  const merchantSuggestions = suggestFromHistory("counterparty", form, records, accounts);
+  const itemSuggestions = suggestFromHistory("itemName", form, records, accounts);
   const selectedRefundIds = selectedRefundIdsFor(form);
   const selectedRefundRecords = refundableRecords.filter((record) => selectedRefundIds.includes(record.id));
   const selectedRefundHasDifferentCurrency = selectedRefundRecords.some((record) => record.currency !== form.currency);
@@ -4659,13 +4646,10 @@ function CapturePage({
     setIsAddingSource(false);
   };
 
-  const applySuggestion = (field: "counterparty" | "itemName" | "amount" | "account" | "category" | "currency", value: string) => {
-    if (field === "account") {
-      selectSourceAccount(value);
-      return;
-    }
-
-    updateForm(field, value);
+  const applySuggestion = (patch: HistorySuggestion["patch"]) => {
+    setFormError(null);
+    setSavedMessage("");
+    setForm((current) => ({ ...current, ...patch }));
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -4693,6 +4677,8 @@ function CapturePage({
 
     const nextCleanForm: DraftForm = {
       ...form,
+      // The next thing is rarely of the same kind, and a leftover one files it wrongly.
+      category: "",
       counterparty: "",
       counterpartyMissing: false,
       itemName: "",

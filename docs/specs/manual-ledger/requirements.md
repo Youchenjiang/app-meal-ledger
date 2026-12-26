@@ -161,10 +161,10 @@ WHEN suggestions are shown
 THE SYSTEM SHALL visually distinguish suggested values from confirmed user input.
 
 WHEN the user accepts a suggestion
-THE SYSTEM SHALL apply it field by field.
+THE SYSTEM SHALL complete the name being typed and fill only fields that are still empty, plus the account the suggestion names.
 
-WHEN the user clears a suggested field
-THE SYSTEM SHALL clear only that field.
+WHEN a suggestion is offered
+THE SYSTEM SHALL show every value a tap would fill in.
 
 WHEN a suggestion includes amount, account, kind, recurrence, or official posting behavior
 THE SYSTEM SHALL require explicit user confirmation before save.

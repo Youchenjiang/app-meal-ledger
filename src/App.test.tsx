@@ -1698,28 +1698,21 @@ describe("App shell draft flow", () => {
     expect(storedRecords[1]).toMatchObject({ refundExcessHandling: "exchange_difference" });
   });
 
-  test("offers field-by-field history suggestions for merchant and item input", async () => {
+  test("one tap on an earlier entry fills what is still empty", async () => {
     const user = userEvent.setup();
     renderWorkspace();
 
     await openWorkspace(user);
     await createExpenseRecord(user);
 
+    await user.type(screen.getByLabelText("金額"), "60");
     await user.type(screen.getByLabelText("商家"), "全");
-    const merchantSuggestions = screen.getByRole("region", { name: "商家歷史建議" });
-    expect(merchantSuggestions).toHaveTextContent("全聯");
-    await user.click(within(merchantSuggestions).getByRole("button", { name: "使用金額 $417" }));
-    expect(screen.getByLabelText("金額")).toHaveValue(417);
-    await user.click(within(merchantSuggestions).getByRole("button", { name: "使用帳戶 Daily wallet" }));
-    expect(screen.getByLabelText("帳戶")).toHaveValue("Daily wallet");
-    await user.click(within(merchantSuggestions).getByRole("button", { name: "清除商家" }));
-    expect(screen.getByLabelText("商家")).toHaveValue("");
-
-    await user.type(screen.getByLabelText("品項名稱"), "香蕉");
-    const itemSuggestions = screen.getByRole("region", { name: "品項歷史建議" });
-    expect(itemSuggestions).toHaveTextContent("香蕉");
-    await user.click(within(itemSuggestions).getByRole("button", { name: "使用商家 全聯" }));
+    await user.click(within(screen.getByRole("region", { name: "商家歷史建議" })).getByRole("button", { name: "全聯 · 香蕉 · 日用" }));
     expect(screen.getByLabelText("商家")).toHaveValue("全聯");
+    expect(screen.getByLabelText("品項名稱")).toHaveValue("香蕉");
+    expect(screen.getByLabelText("類別")).toHaveValue("日用");
+    expect(screen.getByLabelText("金額")).toHaveValue(60);
+    expect(screen.queryByRole("region", { name: /歷史建議/u })).not.toBeInTheDocument();
   });
 
   test("does not place official records in the draft review queue", async () => {
