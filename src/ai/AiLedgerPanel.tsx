@@ -414,7 +414,7 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
       const parsed = imageDataUrl ? [] : parseOnDevice();
       if (parsed.length > 0) {
         receive(parsed);
-        setNotice({ tone: "info", text: t("ai.parsedOnDevice") });
+        setNotice({ tone: "info", text: t(!result.ok && result.signedOut ? "ai.parsedSignedOut" : "ai.parsedOnDevice") });
         return;
       }
       setNotice({ tone: "error", text: result.ok ? t("ai.noTransactionsError") : result.message });

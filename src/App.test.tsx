@@ -237,8 +237,8 @@ describe("App shell draft flow", () => {
 
     await user.click(screen.getByRole("button", { name: "專區" }));
     const names = within(screen.getByLabelText("帳戶")).getAllByRole("option").map((option) => option.textContent);
-    expect(names).toContain("Savings (TWD)");
-    expect(names).not.toContain("Daily wallet (TWD)");
+    expect(names).toContain("Savings");
+    expect(names).not.toContain("Daily wallet");
     expect(storedRecords()[0]).toMatchObject({ accountName: "Daily wallet" });
   });
 
@@ -1186,7 +1186,7 @@ describe("App shell draft flow", () => {
     await addCaptureAccount(user, "Travel cash");
 
     expect(screen.getByLabelText("帳戶")).not.toBeDisabled();
-    expect(screen.getByRole("option", { name: "Travel cash (TWD)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Travel cash" })).toBeInTheDocument();
     expect(screen.getByLabelText("帳戶")).toHaveValue("Travel cash");
   });
 
@@ -1475,7 +1475,7 @@ describe("App shell draft flow", () => {
     renderWorkspace("/zone");
     await openWorkspace(user);
 
-    expect(screen.getByRole("option", { name: "Daily wallet (TWD)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Daily wallet" })).toBeInTheDocument();
   });
 
   test("edits and voids a local official record while retaining audit history", async () => {

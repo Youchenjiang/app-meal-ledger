@@ -999,6 +999,7 @@ export const zhTW: Record<string, string> = {
   "ai.exampleSentence": "「午餐牛肉麵 180，咖啡 80」",
   "ai.micDenied": "麥克風被擋住了。請在瀏覽器的網站設定允許麥克風，或直接打字。",
   "ai.nothingHeard": "沒有聽到聲音，再按一次試試。",
+  "ai.parsedSignedOut": "沒登入的時候，由 App 內建的規則整理，存入前看一下。登入後會改用 AI。",
   "ai.parsedOnDevice": "這次沒連上 AI，先用 App 內建的規則整理，存入前看一下。",
   "ai.photoNeedsAi": "看照片需要 AI，這裡還沒設定好。先用說的或打字吧。",
   "ai.saveOne": "存入",

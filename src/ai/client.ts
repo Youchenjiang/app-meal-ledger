@@ -11,7 +11,9 @@ export type AiRequest = {
   timeoutMs?: number;
 };
 
-export type AiResult = { ok: true; data: unknown } | { ok: false; message: string };
+export type AiResult = { ok: true; data: unknown } | { ok: false; message: string; signedOut?: boolean };
+
+class SignInNeeded extends Error {}
 
 // Returns a fresh access token for the edge-function proxy, or an empty
 // string when the user has no usable session. getSession renews a token that
@@ -83,9 +85,8 @@ async function requestAiViaEdgeFunction(edgeFunctionUrl: string, request: AiRequ
     // rejected (stale, or issued by a different Supabase instance). Give an
     // actionable message instead of a bare HTTP status.
     if (response.status === 401) {
-      throw new Error(token
-        ? t("ai.sessionExpired")
-        : t("ai.loginRequired"));
+      if (!token) throw new SignInNeeded(t("ai.loginRequired"));
+      throw new Error(t("ai.sessionExpired"));
     }
     throw new Error(t("ai.requestFailed", { status: response.status }));
   }
@@ -214,6 +215,6 @@ export async function requestAiJson(request: AiRequest): Promise<AiResult> {
       : await requestOpenAi(baseUrl, config.apiKey, model, request);
     return { ok: true, data };
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : t("ai.requestError") };
+    return { ok: false, message: error instanceof Error ? error.message : t("ai.requestError"), ...(error instanceof SignInNeeded ? { signedOut: true } : {}) };
   }
 }

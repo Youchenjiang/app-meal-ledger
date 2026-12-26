@@ -669,10 +669,10 @@ function dropCorrections(entries: Entry[]): Entry[] {
       last.text = last.text.trim().replace(FULL_PRICE, "") || (REAL_PRICE.exec(said)?.[1] ?? "");
       last.amount = entry.amount;
     } else if (last && entry.amount && MY_SHARE.test(said) && Number(entry.amount) < Number(last.amount)) {
-      last.note = `${said} ${entry.amount}／${last.amount}`;
+      last.note = `${said} ${entry.amount}，全部 ${last.amount}`;
       last.amount = entry.amount;
     } else if (last && THEIR_PART.test(said) && Number(entry.amount) < Number(last.amount)) {
-      last.note = `${said} ${entry.amount}／${last.amount}`;
+      last.note = `${said} ${entry.amount}，全部 ${last.amount}`;
       last.amount = decimalText(Number(last.amount) - Number(entry.amount));
     } else if (last && kept.length === 1 && TOTAL_OF_SEVERAL.test(said) && Number(entry.amount) % Number(last.amount) === 0) {
       last.amount = entry.amount;

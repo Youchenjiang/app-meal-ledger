@@ -125,6 +125,7 @@ describe("requestAiJson", () => {
 
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.message).toContain("需要先登入");
+      expect(result).toMatchObject({ signedOut: true });
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 

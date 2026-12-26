@@ -308,7 +308,7 @@ describe("everyday sentences that used to be read wrong", () => {
   test("counts only what the user paid", () => {
     expect(first("三個人吃燒肉2400平分")).toMatchObject({ amount: "800", note: "三個人平分，全部 2400" });
     expect(first("房租我跟室友平分12000")).toMatchObject({ itemName: "房租", amount: "6000" });
-    expect(first("晚餐1000朋友付300")).toMatchObject({ amount: "700", note: "朋友付 300／1000" });
+    expect(first("晚餐1000朋友付300")).toMatchObject({ amount: "700", note: "朋友付 300，全部 1000" });
     expect(read("家庭聚餐3200爸爸付的")).toEqual([]);
     expect(read("家庭聚餐3200爸爸付的，飲料50")).toHaveLength(1);
     expect(first("晚餐3200我付的")).toMatchObject({ amount: "3200" });

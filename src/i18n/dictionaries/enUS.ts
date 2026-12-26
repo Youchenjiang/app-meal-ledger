@@ -998,6 +998,7 @@ export const enUS: Record<string, string> = {
   "ai.exampleSentence": "\"lunch 120, coffee 80\"",
   "ai.micDenied": "The microphone is blocked. Allow it in the browser's site settings, or type instead.",
   "ai.nothingHeard": "No sound came through. Tap to try again.",
+  "ai.parsedSignedOut": "While you are signed out, the app’s own rules read this. Check it before you save. AI is used once you sign in.",
   "ai.parsedOnDevice": "The AI couldn't be reached, so the app's own rules read this one. Check it before saving.",
   "ai.photoNeedsAi": "Reading photos needs AI, which isn't set up here. Say it or type it instead.",
   "ai.saveOne": "Save",
