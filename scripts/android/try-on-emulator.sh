@@ -31,10 +31,13 @@ adb shell settings put global window_animation_scale 0
 step() { echo "::group::$1"; }
 fail() {
   adb logcat -d > "$results/logcat.txt" || true
+  adb logcat -b events -d > "$results/events.txt" || true
   adb exec-out screencap -p > "$results/failure.png" || true
+  # Who was ended and why, in the words of Android itself.
+  echo "::error title=Android $api, what was ended::$( { grep -aE 'am_kill|am_proc_died|am_crash|am_low_memory|am_anr|killinfo' "$results/events.txt" | tail -n 25; grep -aE 'lowmemorykiller|lmkd|Fatal signal|FATAL EXCEPTION|WebViewUpdate|WebViewFactory|OutOfMemory' "$results/logcat.txt" | tail -n 12; adb shell 'grep -E "MemTotal|MemAvailable|SwapFree" /proc/meminfo'; } | cut -c1-220 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
   echo "::error title=Android $api::$1"
   # What the phone did with the last message: who took it, and who was killed. All of it is made up.
-  echo "::error title=Android $api, the phone's own log::$(grep -aE 'InboundSms|SmsDispatch|SMS_RECEIVED|MealLedger|QuickJs|FATAL|(Killing|Start proc|Force stopping|ANR in|died|WIN DEATH).*(mealledger|system_server)|Fatal signal|DEBUG   :|lowmemorykiller|Watchdog|SystemServer: Entered|am_crash|has crashed|Zygote.*exit' "$results/logcat.txt" | tail -n 45 | cut -c1-200 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+  echo "::error title=Android $api, the phone's own log::$(grep -aE 'InboundSms|SmsDispatch|SMS_RECEIVED|MealLedger|QuickJs|FATAL|(Killing|Start proc|Force stopping|ANR in|died|WIN DEATH).*(mealledger|system_server)|Fatal signal|has crashed' "$results/logcat.txt" | tail -n 45 | cut -c1-200 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
   exit 1
 }
 check() {
