@@ -1,5 +1,10 @@
+import { inAndroidApp } from "../purchases/shareFile";
+
 /** Lets the app open without a network. Only a built app has the files to store. */
 export function registerServiceWorker(): void {
+  // The Android app brings its files along. A stored copy of them would still
+  // be shown after an update.
+  if (inAndroidApp) return;
   if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
   window.addEventListener("load", () => {
     // Without it the app still works, it only needs a network to open.

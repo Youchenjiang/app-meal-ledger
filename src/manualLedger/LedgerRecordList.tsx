@@ -7,6 +7,7 @@ import { formatAccountBalance } from "./balances";
 import { formatAmountString } from "./money";
 import type { LocalLedgerRecord } from "./records";
 import { recordMerchant, recordTitle } from "./recordDisplay";
+import { isWaiting } from "../purchases/takeOver";
 import { takesCategory } from "./SelectionBar";
 import { flowTotals, groupByDay, groupByMonth, isMoneyIn, ledgerDateKey, type CurrencyTotal, type LedgerGroup } from "./ledgerGroups";
 
@@ -155,6 +156,7 @@ function RecordMeta({ record, today, showDate, markLocal }: Readonly<{ record: L
       {date ? <span className="record-date" title={ledgerDateKey(record)}>{date}</span> : null}
       {merchant ? <span className="record-merchant" title={merchant}>{merchant}</span> : null}
       <span className="record-detail-line" title={metaLine}>{metaLine}</span>
+      {isWaiting(record) ? <em className="record-status record-waiting">{t("purchases.waiting")}</em> : null}
       {markLocal && record.status === "local-only" ? <em className="record-status">{t("ledger.localOnly")}</em> : null}
     </span>
   );

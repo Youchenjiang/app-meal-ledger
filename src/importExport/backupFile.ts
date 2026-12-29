@@ -1,6 +1,7 @@
 import type { LocalLedgerRecord } from "../manualLedger/records";
 import { localToday } from "../appShell/dates";
 import { serializeCleanCsv } from "../manualLedger/export";
+import { inAndroidApp, shareFromApp } from "../purchases/shareFile";
 
 // Until someone signs in, the ledger exists on one device only. A copy sent to
 // a drive or a mail of theirs survives a lost phone, and can be imported again.
@@ -47,6 +48,11 @@ export function askLater(now = Date.now()): void {
 }
 
 export function download(content: BlobPart, fileName: string, type: string): void {
+  if (inAndroidApp) {
+    // The share sheet says by itself when it cannot open.
+    shareFromApp(new Blob([content], { type }), fileName).catch(() => undefined);
+    return;
+  }
   if (!window.URL.createObjectURL) return;
   const url = window.URL.createObjectURL(new Blob([content], { type }));
   const link = document.createElement("a");
@@ -64,6 +70,11 @@ export function download(content: BlobPart, fileName: string, type: string): voi
 export async function saveCopy(records: LocalLedgerRecord[]): Promise<"shared" | "downloaded" | null> {
   const name = `mealledger-${localToday()}.csv`;
   const content = serializeCleanCsv(records);
+  if (inAndroidApp) {
+    await shareFromApp(new Blob([content], { type: "text/csv" }), name);
+    backedUp();
+    return "shared";
+  }
   const file = new File([content], name, { type: "text/csv" });
   if (navigator.canShare?.({ files: [file] })) {
     try {

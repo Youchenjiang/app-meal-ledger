@@ -77,6 +77,10 @@ import { SpendingOverview } from "./overview/SpendingOverview";
 import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
 import { readList, writeList } from "./appShell/listStorage";
 import { usePersisted } from "./appShell/usePersisted";
+import { PurchasesPanel } from "./purchases/PurchasesPanel";
+import { PurchaseSettings } from "./purchases/PurchaseSettings";
+import { usePurchases, type PurchasesView } from "./purchases/usePurchases";
+import { nameWaiting } from "./purchases/takeOver";
 import { PrivacyPage } from "./appShell/PrivacyPage";
 import { googleAddress, MailOffer } from "./gmail/MailOffer";
 import { StatementImport, type StatementImportProps } from "./statements/StatementImport";
@@ -1270,6 +1274,29 @@ function AuthenticatedApp() {
     },
   });
 
+  const purchaseCategories = useMemo(() => [...new Set([...expenseCategories, ...customCategories])], [customCategories]);
+  const purchases = usePurchases({
+    records,
+    accounts,
+    categories: purchaseCategories,
+    userId: authState === "signed-in" && cloudDataOwnerMatches && userId !== "local-user" ? userId : "local-user",
+    saved: !persistenceWarning,
+    onChange: (created, updated, events) => {
+      const changed = new Map(updated.map((record) => [record.id, record]));
+      setRecords((current) => [
+        ...current.map((record) => changed.get(record.id) ?? record),
+        ...created.filter((record) => current.every((other) => other.id !== record.id)),
+      ]);
+      setAuditEvents((current) => [...current, ...events]);
+      queueRecordBundle([...created, ...updated]);
+    },
+    onName: (record, itemName) => {
+      const { record: named, auditEvent } = nameWaiting(record, itemName, purchaseCategories, records, new Date().toISOString());
+      setRecords((current) => current.map((item) => item.id === named.id ? named : item));
+      setAuditEvents((current) => [...current, auditEvent]);
+    },
+  });
+
   const hasRecords = records.length > 0;
   useEffect(() => {
     if (hasRecords) keepStorage();
@@ -1406,6 +1433,7 @@ function AuthenticatedApp() {
           navigate,
           ledgerFilter,
           onOpenLedger: openLedger,
+          purchases,
           onReopenOnboarding: () => setOnboardingOpen(true),
           onSignIn: signIn,
           onSignUp: signUp,
@@ -1623,6 +1651,8 @@ type RouteRenderContext = {
   setCloudSyncQueue: Dispatch<SetStateAction<CloudSyncQueueItem[]>>;
   queueRecordBundle: (records: LocalLedgerRecord[]) => void;
   repeats: Repeats;
+  /** Only in the Android app, which can read card messages. */
+  purchases: PurchasesView | null;
   cloudSyncIssues: CloudSyncQueueItem[];
   onRetryCloudSyncItem: (id: string) => void;
   accounts: LocalAccount[];
@@ -1668,6 +1698,7 @@ type RouteRenderContext = {
 };
 
 function renderRoute({
+  purchases,
   ledgerFilter,
   onOpenLedger,
   route,
@@ -1963,7 +1994,7 @@ function renderRoute({
 
   switch (route) {
     case "overview":
-      return <OverviewPage records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} onImportStatement={() => { navigate(navItemFor("capture")); window.history.replaceState(null, "", "/capture#statement"); }} onSignIn={isSupabaseConfigured && authState !== "signed-in" ? () => navigate(navItemFor("settings")) : undefined} accountReports={calculateAccountReports(accounts, records)} closedAccountIds={new Set(accounts.filter((account) => account.closedAt).map((account) => account.id))} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} readCloudVersion={readCloudVersion} onKeepVersion={onKeepVersion} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} repeats={repeats} onUndoRepeats={(ids) => ids.forEach((id) => deleteRecord(id))} />;
+      return <OverviewPage purchases={purchases} onSetUpPurchases={() => { navigate(navItemFor("settings")); window.history.replaceState(null, "", "/settings#purchases"); }} records={records} onOpenLedger={onOpenLedger} onCreateAccount={onReopenOnboarding} onCreateRecord={() => navigate(navItemFor("capture"))} onImportStatement={() => { navigate(navItemFor("capture")); window.history.replaceState(null, "", "/capture#statement"); }} onSignIn={isSupabaseConfigured && authState !== "signed-in" ? () => navigate(navItemFor("settings")) : undefined} accountReports={calculateAccountReports(accounts, records)} closedAccountIds={new Set(accounts.filter((account) => account.closedAt).map((account) => account.id))} syncIssues={cloudSyncIssues} onRetrySyncItem={onRetryCloudSyncItem} readCloudVersion={readCloudVersion} onKeepVersion={onKeepVersion} onFixBalance={(draft) => saveOfficialRecord(draft, accounts, `balance:${draft.id}`)} onUndoFix={(id) => deleteRecord(`record-${id}`)} repeats={repeats} onUndoRepeats={(ids) => ids.forEach((id) => deleteRecord(id))} />;
     case "ledger":
       return (
         <LedgerPage
@@ -2083,6 +2114,7 @@ function renderRoute({
     case "settings":
       return (
         <SettingsPage
+          purchases={purchases}
           accounts={accounts}
           records={records}
           entityPolicy={aiEntityPolicy}
@@ -2236,7 +2268,9 @@ function ClosedAccounts({ reports, onOpenLedger }: Readonly<{ reports: AccountRe
   );
 }
 
-function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, onImportStatement, onSignIn, accountReports, closedAccountIds, syncIssues, onRetrySyncItem, readCloudVersion, onKeepVersion, onFixBalance, onUndoFix, repeats, onUndoRepeats }: Readonly<{
+function OverviewPage({ purchases, onSetUpPurchases, records, onOpenLedger, onCreateAccount, onCreateRecord, onImportStatement, onSignIn, accountReports, closedAccountIds, syncIssues, onRetrySyncItem, readCloudVersion, onKeepVersion, onFixBalance, onUndoFix, repeats, onUndoRepeats }: Readonly<{
+  purchases: PurchasesView | null;
+  onSetUpPurchases: () => void;
   repeats: Repeats;
   onUndoRepeats: (ids: string[]) => void;
   records: LocalLedgerRecord[];
@@ -2278,6 +2312,7 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
 
   return (
     <div className="route-stack overview-page">
+      {purchases ? <PurchasesPanel view={purchases} onSetUp={onSetUpPurchases} /> : null}
       {accountReports.length === 0 ? (
         <section className="workspace-empty overview-start">
           <Banknote size={32} aria-hidden="true" />
@@ -5457,6 +5492,7 @@ function LedgerAccountsPanel({ accounts, records, drafts, onAddAccount, onEditAc
 
 
 type SettingsPageProps = AccountPageProps & AccountEditProps & {
+  purchases: PurchasesView | null;
   accounts: LocalAccount[];
   records: LocalLedgerRecord[];
   entityPolicy: AiEntityPolicy;
@@ -5481,7 +5517,7 @@ type SettingsPageProps = AccountPageProps & AccountEditProps & {
   onOpenLedger: () => void;
 };
 
-type SettingsSection = "account" | "accounts" | "data" | "categories" | "preferences";
+type SettingsSection = "purchases" | "account" | "accounts" | "data" | "categories" | "preferences";
 
 const THEME_OPTIONS: Array<{ value: ThemeMode; labelKey: string }> = [
   { value: "dark", labelKey: "settings.themeDark" },
@@ -5500,6 +5536,7 @@ const NEGATIVE_BALANCE_OPTIONS: Array<{ value: NegativeBalancePolicy; labelKey: 
 ];
 
 function SettingsPage({
+  purchases,
   accounts,
   records,
   entityPolicy,
@@ -5527,7 +5564,7 @@ function SettingsPage({
   ...accountProps
 }: Readonly<SettingsPageProps>) {
   const { t } = useI18n();
-  const [section, setSection] = useState<SettingsSection>("account");
+  const [section, setSection] = useState<SettingsSection>(() => purchases && window.location.hash === "#purchases" ? "purchases" : "account");
 
   const renderPreferences = () => (
     <section className="settings-section" aria-labelledby="settings-preferences-heading">
@@ -5578,6 +5615,7 @@ function SettingsPage({
   );
 
   const contents: Record<SettingsSection, () => ReactNode> = {
+    purchases: () => purchases ? <PurchaseSettings view={purchases} accounts={accounts} /> : null,
     account: () => <AccountPage {...accountProps} />,
     accounts: () => (
       <LedgerAccountsPanel
@@ -5614,6 +5652,7 @@ function SettingsPage({
     { id: "data", label: t("settings.dataTab") },
     { id: "categories", label: t("settings.categoriesTab") },
     { id: "preferences", label: t("settings.preferencesTab") },
+    ...(purchases ? [{ id: "purchases" as const, label: t("purchases.tab") }] : []),
   ];
 
   return (

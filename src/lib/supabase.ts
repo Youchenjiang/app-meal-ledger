@@ -18,7 +18,10 @@ export const isSupabaseConfigured = isUsableSupabaseConfig(
 // app URL; it falls back to the current origin for local development.
 export const authRedirectBaseUrl = (import.meta.env.VITE_AUTH_REDIRECT_URL as string | undefined)?.trim() ?? "";
 const explicitLocalDevelopmentMode = import.meta.env.VITE_LOCAL_DEVELOPMENT_MODE === "true";
-export const isLocalDevelopmentMode = import.meta.env.DEV && (explicitLocalDevelopmentMode || !isSupabaseConfigured);
+// The Android test build has no cloud set up yet and keeps its ledger on the
+// phone, which is a way to use it and not a mistake in its configuration.
+const phoneOnly = import.meta.env.VITE_APP_SHELL === "android" && !isSupabaseConfigured;
+export const isLocalDevelopmentMode = phoneOnly || (import.meta.env.DEV && (explicitLocalDevelopmentMode || !isSupabaseConfigured));
 
 // detectSessionInUrl is disabled because the app owns callback handling:
 // restoreOAuthCallbackSession maps OAuth callbacks to sign-in and recovery
