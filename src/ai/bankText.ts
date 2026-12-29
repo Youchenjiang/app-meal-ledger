@@ -139,7 +139,7 @@ function shopIn(text: string, price: Price, shops: Shops): string {
   const labelled = /(?:特約商店|商店名稱|交易商店|消費商店|商店|店家|商家|特店|消費地點|消費店家)(?:名稱)?\s*[:為是]\s*([^,。;()\n]{1,40})/u.exec(text);
   const found = labelled ? shopName(labelled[1], shops) : "";
   if (found) return found;
-  for (const match of text.matchAll(new RegExp(`(?:於|在|@)\\s*([^,。;()\\n於在]{1,40}?)\\s*(?=${SPENT}|${MOVED}|[,。;()\\n]|$)`, "gu"))) {
+  for (const match of text.matchAll(new RegExp(String.raw`(?:於|在|@)\s*([^,。;()\n於在]{1,40}?)\s*(?=${SPENT}|${MOVED}|[,。;()\n]|$)`, "gu"))) {
     const shop = shopName(match[1], shops);
     if (shop) return shop;
   }

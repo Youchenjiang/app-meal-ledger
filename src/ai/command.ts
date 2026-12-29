@@ -42,7 +42,7 @@ const TAIL = "(?:的|買的|花的|付的|刷的|才對|才是)?";
 const FIX_LAST_TO = new RegExp(`^(?:把|將)?(?:${LAST})的?(?:類別|分類|日期|帳戶)?(?:${TO}|改|應該是|是)(.{1,14}?)${TAIL}$`, "u");
 const FIX_NAMED_TO = new RegExp(`^(?:把|將)?(?:剛剛|剛才)?的?(.{1,12}?)(?:的?(?:類別|分類|日期|帳戶))?${TO}(.{1,14}?)${TAIL}$`, "u");
 // 剛剛那筆是牛肉麵 says what was bought.
-const RENAME_LAST = new RegExp(`^(?:把|將)?(?:${LAST})(?:${TO}|應該是|是)([^\\d,，錯對誰]{2,10}?)${TAIL}$`, "u");
+const RENAME_LAST = new RegExp(String.raw`^(?:把|將)?(?:${LAST})(?:${TO}|應該是|是)([^\d,，錯對誰]{2,10}?)${TAIL}$`, "u");
 const REMOVE_LAST = [
   new RegExp(`^(?:${DROP}|不要)(?:${LAST})$`, "u"),
   new RegExp(`^(?:把|將)?(?:${LAST})(?:${DROP}|不要|不算|記錯|是錯的)$`, "u"),

@@ -278,7 +278,7 @@ const DAY_WORDS: ReadonlyArray<[RegExp, number]> = [
   [/今天|今日|今早|今晚/u, 0],
   [/明天/u, 1],
 ];
-const NUMBER_WORD = "(?:\\d{1,2}|[一二三四五六七八九十]{1,3})";
+const NUMBER_WORD = String.raw`(?:\d{1,2}|[一二三四五六七八九十]{1,3})`;
 
 function numberWord(value: string): number {
   return /^\d+$/.test(value) ? Number(value) : chineseNumber(value) ?? 0;
@@ -292,11 +292,11 @@ function datePatterns(today: string): ReadonlyArray<[RegExp, (match: RegExpExecA
       const date = validDate(Number(m[1]), Number(m[2]), Number(m[3]));
       return date ? toIso(date) : null;
     }],
-    [new RegExp(`(${NUMBER_WORD})\\s*月\\s*(${NUMBER_WORD})\\s*(?:日|號)?`, "u"), (m) => monthDayToIso(today, numberWord(m[1]), numberWord(m[2]))],
+    [new RegExp(String.raw`(${NUMBER_WORD})\s*月\s*(${NUMBER_WORD})\s*(?:日|號)?`, "u"), (m) => monthDayToIso(today, numberWord(m[1]), numberWord(m[2]))],
     [/(?<![\d/])(\d{1,2})\/(\d{1,2})(?![\d/])/u, (m) => monthDayToIso(today, Number(m[1]), Number(m[2]))],
-    [new RegExp(`(?<!上)(上|這|本)個?月的?\\s*(${NUMBER_WORD})\\s*(?:日|號)(?!出口|線|餐)`, "u"), (m) => dayInMonthToIso(today, m[1] === "上" ? 1 : 0, numberWord(m[2]))],
+    [new RegExp(String.raw`(?<!上)(上|這|本)個?月的?\s*(${NUMBER_WORD})\s*(?:日|號)(?!出口|線|餐)`, "u"), (m) => dayInMonthToIso(today, m[1] === "上" ? 1 : 0, numberWord(m[2]))],
     [/([上這本]個?)?(?:週|周|星期|禮拜)([一二三四五六日天])(?!用品)/u, (m) => weekdayToIso(today, m[1] ?? "", m[2])],
-    [new RegExp(`(${NUMBER_WORD})\\s*號(?!出口|線|餐)`, "u"), (m) => dayOfMonthToIso(today, numberWord(m[1]))],
+    [new RegExp(String.raw`(${NUMBER_WORD})\s*號(?!出口|線|餐)`, "u"), (m) => dayOfMonthToIso(today, numberWord(m[1]))],
     ...DAY_WORDS.map(([pattern, days]): [RegExp, () => string] => [pattern, () => shiftDays(today, days)]),
   ];
 }
@@ -731,8 +731,8 @@ const SAVED = /^(.*?)[用有]?(?:折價券|優惠券|折扣碼|會員)?(?:省|�
 const TOTAL_OF_SEVERAL = /^(?:(?:[一二兩三四五六七八九十每]|\d{1,2})個?(?:小時|[杯份瓶盒包張人天次晚]))?[總一]?共$/u;
 
 // 爸爸付的, 公司出 and 同事請喝咖啡 cost the user nothing.
-const PAYER = "爸媽|爸爸|媽媽|老爸|老媽|爺爺|奶奶|阿公|阿嬤|哥哥|姊姊|姐姐|弟弟|妹妹|老公|老婆|男朋友|女朋友|男友|女友|朋友|同學|同事|主管|老闆|經理|公司|家人|對方|他們?|她|阿[^\\s]|小[^\\s吃時費孩菜籠七黃]";
-const THEY_PAID = new RegExp(`(?<![給幫替請])(${PAYER})(?:幫我|幫忙|全部|都)?(?:(?:付|出|買單|請客|請)(?:的|了|錢|\\s)*$|請(?:我們?|大家)?(?:吃|喝))`, "u");
+const PAYER = String.raw`爸媽|爸爸|媽媽|老爸|老媽|爺爺|奶奶|阿公|阿嬤|哥哥|姊姊|姐姐|弟弟|妹妹|老公|老婆|男朋友|女朋友|男友|女友|朋友|同學|同事|主管|老闆|經理|公司|家人|對方|他們?|她|阿[^\s]|小[^\s吃時費孩菜籠七黃]`;
+const THEY_PAID = new RegExp(String.raw`(?<![給幫替請])(${PAYER})(?:幫我|幫忙|全部|都)?(?:(?:付|出|買單|請客|請)(?:的|了|錢|\s)*$|請(?:我們?|大家)?(?:吃|喝))`, "u");
 const THEIR_PART = new RegExp(`^(?:${PAYER})(?:幫我)?(?:付|出)了?$`, "u");
 
 /** Who paid in the user's place, when that is what the sentence says. */
@@ -1065,7 +1065,7 @@ function lessDiscount(text: string): string {
 }
 
 const WEEK = "(?:週|周|星期|禮拜)";
-const WEEK_RANGE = new RegExp(`((?:上|這|本)個?)?${WEEK}([一二三四五六日天])\\s*(?:到|至|~|-)\\s*(?:(?:上|這|本)個?)?${WEEK}?([一二三四五六日天])`, "u");
+const WEEK_RANGE = new RegExp(String.raw`((?:上|這|本)個?)?${WEEK}([一二三四五六日天])\s*(?:到|至|~|-)\s*(?:(?:上|這|本)個?)?${WEEK}?([一二三四五六日天])`, "u");
 const WHOLE_WEEK = new RegExp(`(上|這|本)個?${WEEK}(?![一二三四五六日天])`, "u");
 const LAST_DAYS = new RegExp(`(?:這|最近|過去)(${NUMBER_WORD})天`, "u");
 const DAILY = /每一?[天日]|天天|各(?=\s*[\d一二兩三四五六七八九])/gu;
@@ -1129,8 +1129,8 @@ function withRepeatDays(text: string): string {
     }
     return clause
       .replace(/每個?(?:週|周|星期|禮拜)(?=[一二三四五六日天](?!用品))/u, "每週 週")
-      .replace(new RegExp(`(每(?:個|一)?月)\\s*(${NUMBER_WORD})\\s*日`, "u"), "$1 $2號")
-      .replace(new RegExp(`(每一?年)\\s*(${NUMBER_WORD})月(?!\\s*${NUMBER_WORD}\\s*(?:日|號))`, "u"), "$1 $2月1日 ");
+      .replace(new RegExp(String.raw`(每(?:個|一)?月)\s*(${NUMBER_WORD})\s*日`, "u"), "$1 $2號")
+      .replace(new RegExp(String.raw`(每一?年)\s*(${NUMBER_WORD})月(?!\s*${NUMBER_WORD}\s*(?:日|號))`, "u"), "$1 $2月1日 ");
   }).join("");
 }
 

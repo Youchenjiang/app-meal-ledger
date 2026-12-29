@@ -1515,6 +1515,7 @@ h2 {
   height: 20px;
   min-height: 20px;
   margin: 0;
+  accent-color: var(--brand);
 }
 
 .statement-row-main {
@@ -1557,10 +1558,6 @@ h2 {
   background: var(--bg-surface);
   font: inherit;
   font-size: 14px;
-}
-
-.statement-rows input[type="checkbox"] {
-  accent-color: var(--brand);
 }
 
 /* A payment by wallet: the date stands where a shop would, and a box asks for the rest. */
@@ -3582,12 +3579,9 @@ button.spending-category-name:focus-visible::after {
   flex: none;
   margin-left: 8px;
   font-style: normal;
+  color: var(--amber-strong);
   font-weight: 700;
   white-space: nowrap;
-}
-
-.ledger-record-card .record-status {
-  color: var(--amber-strong);
 }
 
 .icon-action {
