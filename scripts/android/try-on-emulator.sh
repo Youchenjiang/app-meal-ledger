@@ -67,7 +67,7 @@ fi
 step "Set up as the user would"; check setUp
 
 step "A message of the chosen sender while the app is closed"
-sms 0912345678 '【測試郵局】您的VISA金融卡末四碼1234於12/30 12:05消費249元'
+sms 0912345678 '【測試銀行】您的VISA金融卡末四碼1234於12/30 12:05消費249元'
 adb shell cmd statusbar expand-notifications; sleep 2; adb exec-out screencap -p > "$results/question.png"; adb shell cmd statusbar collapse
 check askedWhatWasBought
 step "Answer in the notification"; check answersInTheNotification
@@ -75,19 +75,19 @@ step "Another sender"
 sms 0987654321 '【別的銀行】您的VISA金融卡末四碼9999於12/30 12:06消費777元'
 check ignoresOtherSenders
 step "A one-time code of the chosen sender"
-sms 0912345678 '【測試郵局】您於蝦皮消費555元，驗證碼483920，請勿告知他人'
+sms 0912345678 '【測試銀行】您於蝦皮消費555元，驗證碼483920，請勿告知他人'
 check keepsNothingOfACode
 if adb logcat -d | grep -E '483920' | grep -F "$(adb shell pidof "$app" || echo MealLedger)" ; then fail "The code is in the app's log"; fi
 step "A shop, and the same shop again"
-sms 0912345678 '【測試郵局】您的VISA金融卡末四碼1234於12/30 13:05在全聯消費90元'
+sms 0912345678 '【測試銀行】您的VISA金融卡末四碼1234於12/30 13:05在全聯消費90元'
 check answersTheShop
-sms 0912345678 '【測試郵局】您的VISA金融卡末四碼1234於12/30 18:05在全聯消費120元'
+sms 0912345678 '【測試銀行】您的VISA金融卡末四碼1234於12/30 18:05在全聯消費120元'
 check remembersTheShop
 step "The same price twice"
-sms 0912345678 '【測試郵局】您的VISA金融卡末四碼1234於12/30 18:09在全聯消費120元'
+sms 0912345678 '【測試銀行】您的VISA金融卡末四碼1234於12/30 18:09在全聯消費120元'
 check asksWhetherTwoAreOne
 step "A message nobody can read"
-sms 0912345678 '測試郵局 VISA 扣款 88 OK'
+sms 0912345678 '測試銀行 VISA 扣款 88 OK'
 check saysItWasNotUnderstood
 step "A notification of a picked app"; check readsAPickedAppOnly
 step "The evening"; check remindsInTheEvening

@@ -56,7 +56,7 @@ beforeEach(() => {
   phone.smsAllowed = false;
   window.localStorage.clear();
   window.history.replaceState(null, "", "/");
-  window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "card", name: "郵局 VISA", currency: "TWD" }]));
+  window.localStorage.setItem("mealledger.manual-ledger.accounts", JSON.stringify([{ id: "card", name: "測試卡", currency: "TWD" }]));
 });
 
 it("records what a message brought and fills it in on the overview", async () => {

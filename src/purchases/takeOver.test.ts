@@ -5,7 +5,7 @@ import type { Purchase } from "./bridge";
 import { isWaiting, nameWaiting, recordIdOf, takeOver, takenBy, type TakeOver } from "./takeOver";
 
 const NOW = "2026-12-30T04:06:00.000Z";
-const card: LocalAccount = { id: "card", name: "郵局 VISA", currency: "TWD" };
+const card: LocalAccount = { id: "card", name: "測試卡", currency: "TWD" };
 const categories = ["日用", "午餐", "飲食", "其他"];
 
 const purchase = (over: Partial<Purchase> = {}): Purchase => ({

@@ -121,7 +121,7 @@ public class PhoneTest {
             .put("senders", new JSONArray().put("+886912345678")));
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
             eventually("the page opens", () -> inPage(app, "String(document.querySelectorAll('nav button, nav a').length > 0)").contains("true"));
-            inPage(app, "localStorage.setItem('mealledger.manual-ledger.accounts', JSON.stringify([{id:'card',name:'測試郵局 VISA',currency:'TWD'}]));"
+            inPage(app, "localStorage.setItem('mealledger.manual-ledger.accounts', JSON.stringify([{id:'card',name:'測試銀行 VISA',currency:'TWD'}]));"
                 + "localStorage.setItem('mealledger.purchases.account','card'); location.reload(); 1");
             Thread.sleep(3000);
             assertEquals("\"card\"", inPage(app, "JSON.parse(localStorage.getItem('mealledger.manual-ledger.accounts'))[0].id"));
@@ -200,7 +200,7 @@ public class PhoneTest {
         String service = context.getPackageName() + "/" + AppNotifications.class.getName();
         InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand("cmd notification allow_listener " + service).close();
         Thread.sleep(3000);
-        String shell = "cmd notification post -t 測試銀行 %s 您的VISA金融卡末四碼1234消費66元";
+        String shell = "cmd notification post -t 推播銀行 %s 您的VISA金融卡末四碼1234消費66元";
         InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand(String.format(shell, "one")).close();
         Thread.sleep(4000);
         assertEquals("read before it was picked", 4, purchases().length());
