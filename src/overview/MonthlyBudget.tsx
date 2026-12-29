@@ -73,7 +73,7 @@ export function MonthlyBudget({ currency, spentIn, comingIn, today, lastMonth }:
       <span className="monthly-budget-bar" aria-hidden="true"><i style={{ width: `${used * 100}%` }} /></span>
       <p className="field-help">
         {t("budget.of", { total: formatAccountBalance(Number(budget.amount), budget.currency) })}
-        {perDay > 0 ? ` · ${t(days === 1 ? "budget.lastDay" : "budget.perDay", { days, amount: formatAccountBalance(perDay, budget.currency) })}` : ""}
+        {perDay > 0 ? <> · {t(days === 1 ? "budget.lastDay" : "budget.perDay", { days, amount: formatAccountBalance(perDay, budget.currency) })}</> : null}
       </p>
       {coming > 0 ? <p className={`field-help${short > 0 ? " budget-short" : ""}`}>{t(short > 0 ? "budget.comingOver" : comingText, still)}</p> : null}
     </div>

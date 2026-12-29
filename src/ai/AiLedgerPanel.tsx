@@ -1,6 +1,5 @@
-import { askedRecords, findMeant, findMeantRecord, lastRecordOf, readCommand, type Command, type Fix } from "./command";
-import { formatAccountBalance } from "../manualLedger/balances";
-import { flowTotals } from "../manualLedger/ledgerGroups";
+import { findMeant, findMeantRecord, readCommand, type Command, type Fix } from "./command";
+import { answerTo } from "./commandAnswers";
 import { budgetFrom, readBudget, writeBudget } from "../overview/budget";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, ImagePlus, Mic, Square, X } from "lucide-react";
@@ -22,7 +21,7 @@ import { isOneTimeCode, readBankText } from "./bankText";
 import { requestAiJson } from "./client";
 import { EntryCard, hasInferredField, kindOf } from "./EntryCard";
 import { DEFAULT_AI_ENTITY_POLICY, type AiEntityPolicy } from "./entityPolicy";
-import { FALLBACK_INCOME_CATEGORY, paidBySomeoneElse, parseLedgerSentence, withSpokenRepeats, type LocalParseHistoryEntry } from "./localParse";
+import { FALLBACK_INCOME_CATEGORY, paidBySomeoneElse, parseLedgerSentence, withSpokenRepeats, type LocalParseContext, type LocalParseHistoryEntry } from "./localParse";
 import { expensePaidBack } from "./paidBack";
 import { ModeBPanel } from "./ModeBPanel";
 import { buildLedgerSystemPrompt, buildUserPrompt } from "./prompt";
@@ -212,60 +211,35 @@ function SentenceCapture({ accounts, categories, entityPolicy, defaultAccount, h
     setNotice({ tone: "info", text: t("command.removeAsk", about), ...(onRemoveRecord ? { action: { label: t("command.removeDo"), run } } : {}) });
   };
 
+  const askForBudget = (amount: string) => {
+    const budget = budgetFrom(amount, readBudget()?.currency ?? "TWD");
+    if (!budget) return;
+    const next = formatAmountString(budget.amount, budget.currency);
+    const run = () => setNotice(writeBudget(budget) ? { tone: "info", text: t("command.budgetSet", { next }), withBudget: true } : { tone: "error", text: t("budget.notKept") });
+    setNotice({ tone: "info", text: t("command.budgetAsk", { next }), action: { label: t("command.budgetDo", { next }), run } });
+  };
+
   /** What is still waiting on this page changes at once; the ledger only after the button is pressed. */
-  const obey = (command: Command) => {
-    if (command.kind === "budget") {
-      setNotice({ tone: "info", text: readBudget() ? "" : t("command.noBudget"), withBudget: true });
-      return;
-    }
-    if (command.kind === "set-budget") {
-      const budget = budgetFrom(command.amount, readBudget()?.currency ?? "TWD");
-      if (!budget) return;
-      const next = formatAmountString(budget.amount, budget.currency);
-      const run = () => setNotice(writeBudget(budget) ? { tone: "info", text: t("command.budgetSet", { next }), withBudget: true } : { tone: "error", text: t("budget.notKept") });
-      setNotice({ tone: "info", text: t("command.budgetAsk", { next }), action: { label: t("command.budgetDo", { next }), run } });
-      return;
-    }
-    if (command.kind === "balance") {
-      setNotice({ tone: "info", text: t("command.balance", { name: command.account, amount: balanceOf?.(command.account) ?? t("balance.unknown") }) });
-      return;
-    }
-    if (command.kind === "last") {
-      const { topic } = command;
-      const record = lastRecordOf(records, topic, localToday());
-      setNotice({ tone: "info", text: record ? t("command.last", { topic, day: friendlyDate(record.localDate, localToday()), amount: formatAmountString(record.amount, record.currency) }) : t("command.never", { topic }) });
-      return;
-    }
-    if (command.kind === "nothing") {
-      setNotice({ tone: "info", text: t("command.nothingSpent"), withBudget: true });
-      return;
-    }
-    if (command.kind === "owed") {
-      const { name, amount, toMe } = command;
-      setNotice({ tone: "info", text: t(toMe ? "command.owedToMe" : "command.iOwe", { name, amount }) });
-      return;
-    }
-    if (command.kind === "save") {
-      if (ready.length > 0) saving.start(ready.map(({ id }) => id));
-      else setNotice({ tone: "error", text: t(suggestions.length > 0 ? "command.notReady" : "command.nothingToSave") });
-      return;
-    }
-    if (command.kind === "ask") {
-      const { period, topic } = command;
-      const found = askedRecords(records, command, localToday());
-      const totals = flowTotals(found);
-      const total = (command.income ? totals.income : totals.spent).map(({ currency, amount }) => formatAccountBalance(amount, currency)).join(" · ");
-      const said = { period, topic: topic ? `「${topic}」` : "", total, count: found.length };
-      const none = command.income ? "command.noIncome" : "command.noSpending";
-      setNotice({ tone: "info", text: t(total ? (command.income ? "command.income" : "command.spent") : none, said), withBudget: !topic && !command.income });
-      return;
-    }
-    const meant = suggestions[findMeant(suggestions.map(({ input }) => input), command.name, localToday())];
-    const record = meant ? null : findMeantRecord(records, command.name, localToday());
+  const changeMeant = (command: Extract<Command, { kind: "fix" | "remove" }>) => {
+    const { name } = command;
+    const meant = suggestions[findMeant(suggestions.map(({ input }) => input), name, localToday())] as AiDraftSuggestion | undefined;
+    const record = meant ? null : findMeantRecord(records, name, localToday());
     if (record) changeRecord(record, command);
-    else if (!meant) setNotice({ tone: "error", text: command.name ? t("command.notFound", { name: command.name }) : t("command.nothing") });
+    else if (!meant) setNotice({ tone: "error", text: name ? t("command.notFound", { name }) : t("command.nothing") });
     else if (command.kind === "fix") change(meant.id, "amount" in command.to ? { ...command.to, transferAmount: "" } : command.to);
     else remove(meant.id);
+  };
+
+  const saveReady = () => {
+    if (ready.length > 0) saving.start(ready.map(({ id }) => id));
+    else setNotice({ tone: "error", text: t(suggestions.length > 0 ? "command.notReady" : "command.nothingToSave") });
+  };
+
+  const obey = (command: Command) => {
+    if (command.kind === "set-budget") askForBudget(command.amount);
+    else if (command.kind === "save") saveReady();
+    else if (command.kind === "fix" || command.kind === "remove") changeMeant(command);
+    else setNotice({ tone: "info", ...answerTo(command, records, balanceOf) });
   };
 
   const saving = useSaveQueue({ suggestions, entityPolicy, onResolveNewEntities, onSaveRecord, remove, setNotice });
@@ -442,6 +416,54 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
     accounts, categories, today, entityPolicy,
   );
 
+  /**
+   * A text message from the bank is read here and never sent to the model: it
+   * can hold a one-time code, card digits, and a balance.
+   */
+  const readMessage = (text: string, context: LocalParseContext): boolean => {
+    const message = readBankText(text, context);
+    if (message.kind === "sentence") return false;
+    if (message.kind === "purchase") {
+      receive(toSuggestions(message.inputs, context.today));
+      setNotice({ tone: "info", text: message.foreign ? t("ai.messageForeign", { price: message.foreign }) : t("ai.messageRead") });
+      return true;
+    }
+    if (message.kind === "code") forgetText();
+    setNotice({ tone: "error", text: t(message.kind === "code" ? "ai.messageCode" : "ai.messageNoPurchase") });
+    return true;
+  };
+
+  const readOrder = (text: string, today: string): boolean => {
+    const command = readCommand(text, today, { accounts, categories });
+    if (!command) return false;
+    forgetText();
+    obey(command);
+    return true;
+  };
+
+  /** `spoken` is what the rules on the device made of the text, for when the model cannot answer. */
+  const askModel = async (text: string, imageDataUrl: string | undefined, today: string, spoken: AiSuggestionInput[]) => {
+    const result = await requestAiJson({
+      system: buildLedgerSystemPrompt({ accounts, categories, today, entityPolicy }),
+      user: buildUserPrompt(text, imageDataUrl),
+      imageDataUrl,
+      ...(imageDataUrl ? {} : { timeoutMs: TEXT_TIMEOUT_MS }),
+    });
+    noteAiResult(result.ok);
+    const answered = result.ok ? toSuggestions(withSpokenRepeats(suggestionInputs(result.data), spoken), today) : [];
+    if (answered.length > 0) {
+      receive(answered);
+      return;
+    }
+    const parsed = imageDataUrl ? [] : toSuggestions(spoken, today);
+    if (parsed.length > 0) {
+      receive(parsed);
+      setNotice({ tone: "info", text: t(!result.ok && result.signedOut ? "ai.parsedSignedOut" : "ai.parsedOnDevice") });
+      return;
+    }
+    setNotice({ tone: "error", text: result.ok ? t("ai.noTransactionsError") : result.message });
+  };
+
   const submit = async (rawText: string, imageDataUrl: string | undefined) => {
     const text = rawText.trim();
     if (inFlight.current) return;
@@ -454,47 +476,24 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
     // on the reference date, even across midnight.
     const today = localToday();
     const context = { accounts, categories, today, hour: new Date().getHours(), history };
+    if (readMessage(text, context) || (!imageDataUrl && readOrder(text, today))) return;
 
-    // A text message from the bank is read here and never sent to the model:
-    // it can hold a one-time code, card digits, and a balance.
-    const message = readBankText(text, context);
-    if (message.kind !== "sentence") {
-      if (message.kind === "purchase") {
-        receive(toSuggestions(message.inputs, today));
-        setNotice({ tone: "info", text: message.foreign ? t("ai.messageForeign", { price: message.foreign }) : t("ai.messageRead") });
-        return;
-      }
-      if (message.kind === "code") forgetText();
-      setNotice({ tone: "error", text: message.kind === "code" ? t("ai.messageCode") : t("ai.messageNoPurchase") });
-      return;
-    }
-
-    const command = imageDataUrl ? null : readCommand(text, today, { accounts, categories });
-    if (command) {
-      forgetText();
-      obey(command);
-      return;
-    }
-
-    const readOnDevice = () => text ? parseLedgerSentence(text, context) : [];
-    const parseOnDevice = () => toSuggestions(readOnDevice(), today);
-    const payer = imageDataUrl ? "" : paidBySomeoneElse(text);
-    if (payer && readOnDevice().length === 0) {
+    const spoken = text ? parseLedgerSentence(text, context) : [];
+    const payer = imageDataUrl || spoken.length > 0 ? "" : paidBySomeoneElse(text);
+    if (payer) {
       setNotice({ tone: "info", text: t("ai.paidBySomeoneElse", { name: payer }) });
       return;
     }
-
     if (!isAiConfigured()) {
-      const parsed = parseOnDevice();
+      const parsed = toSuggestions(spoken, today);
       if (parsed.length > 0) receive(parsed);
-      if (imageDataUrl) setNotice({ tone: "error", text: t("ai.photoNeedsAi") });
-      else if (parsed.length === 0) setNotice({ tone: "error", text: t("ai.noTransactionsError") });
+      const problem = imageDataUrl ? "ai.photoNeedsAi" : "ai.noTransactionsError";
+      if (imageDataUrl || parsed.length === 0) setNotice({ tone: "error", text: t(problem) });
       return;
     }
-
     // The model failed a moment ago and the notice said so; a photo still
     // tries it, and so does a sentence the on-device rules make nothing of.
-    const quick = !imageDataUrl && aiIsResting() ? parseOnDevice() : [];
+    const quick = !imageDataUrl && aiIsResting() ? toSuggestions(spoken, today) : [];
     if (quick.length > 0) {
       receive(quick);
       return;
@@ -503,25 +502,7 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
     inFlight.current = true;
     setLoading(true);
     try {
-      const result = await requestAiJson({
-        system: buildLedgerSystemPrompt({ accounts, categories, today, entityPolicy }),
-        user: buildUserPrompt(text, imageDataUrl),
-        imageDataUrl,
-        ...(imageDataUrl ? {} : { timeoutMs: TEXT_TIMEOUT_MS }),
-      });
-      noteAiResult(result.ok);
-      const answered = result.ok ? toSuggestions(withSpokenRepeats(suggestionInputs(result.data), readOnDevice()), today) : [];
-      if (answered.length > 0) {
-        receive(answered);
-        return;
-      }
-      const parsed = imageDataUrl ? [] : parseOnDevice();
-      if (parsed.length > 0) {
-        receive(parsed);
-        setNotice({ tone: "info", text: t(!result.ok && result.signedOut ? "ai.parsedSignedOut" : "ai.parsedOnDevice") });
-        return;
-      }
-      setNotice({ tone: "error", text: result.ok ? t("ai.noTransactionsError") : result.message });
+      await askModel(text, imageDataUrl, today, spoken);
     } finally {
       inFlight.current = false;
       setLoading(false);

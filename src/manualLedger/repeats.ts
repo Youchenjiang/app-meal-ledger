@@ -256,6 +256,9 @@ export function planRepeats(
   const auditEvents: LocalAuditEvent[] = [];
   const due: DueRepeat[] = [];
   const openAccount = (id: string) => accounts.some((account) => account.id === id && !account.closedAt);
+  // Entries from before the app kept its word get asked about once first.
+  const isAutomatic = (source: LocalLedgerRecord) => source.recurrenceChoice === "auto-record-next-cycle" && source.repeatNext !== undefined
+    && openAccount(source.accountId) && (source.kind !== "transfer" || openAccount(source.transferAccountId));
 
   for (const first of records.filter((record) => isRepeating(record) && record.recurrenceStatus === "active")) {
     let source = first;
@@ -269,10 +272,7 @@ export function planRepeats(
         source = taken;
         continue;
       }
-      // Entries from before the app kept its word get asked about once first.
-      const automatic = source.recurrenceChoice === "auto-record-next-cycle" && source.repeatNext !== undefined
-        && openAccount(source.accountId) && (source.kind !== "transfer" || openAccount(source.transferAccountId));
-      const written = automatic ? recordRepeat(current, source, date, source.amount, accounts, options) : null;
+      const written = isAutomatic(source) ? recordRepeat(current, source, date, source.amount, accounts, options) : null;
       if (!written || options.allows?.(current, written.records) === false) {
         due.push({ record: source, date });
         break;
@@ -284,5 +284,6 @@ export function planRepeats(
     }
   }
 
-  return { records: current, created, auditEvents, due: due.sort((a, b) => a.date.localeCompare(b.date)) };
+  due.sort((a, b) => a.date.localeCompare(b.date));
+  return { records: current, created, auditEvents, due };
 }

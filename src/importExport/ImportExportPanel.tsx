@@ -138,7 +138,8 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
     setChoices({});
     setLastImport([]);
     setError(csv.ok ? "" : t("import.rejected", { errors: csv.errors.slice(0, 3).join(" ") }));
-    setFile(csv.ok ? readImportFile(csv.sheets.length > 0 ? `${chosen.name}（${csv.sheets.join("、")}）` : chosen.name, newImportId(), csv, records) : null);
+    const sheets = csv.ok && csv.sheets.length > 0 ? `（${csv.sheets.join("、")}）` : "";
+    setFile(csv.ok ? readImportFile(`${chosen.name}${sheets}`, newImportId(), csv, records) : null);
   };
 
   const decide = (items: ImportItem[], decision: Decision) => {

@@ -86,7 +86,7 @@ export function writeList<T extends { id: string }>(key: string, list: readonly 
     storage.removeItem(key + COMPACT_SUFFIX);
     return;
   }
-  const text = JSON.stringify(toTable(list as unknown as Row[]));
+  const text = JSON.stringify(toTable(list));
   const plain = storage.getItem(key);
   // The plain list goes first: near the limit there is no room for both.
   storage.removeItem(key);

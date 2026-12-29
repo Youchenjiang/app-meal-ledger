@@ -65,7 +65,8 @@ export function settleOtherSheet(rows: readonly NormalizedImportRow[], cells: re
     rows: shaped.map((row) => {
       const minus = row.amount?.startsWith("-") ?? false;
       if (!row.amount || importKindOf(row) === "adjustment") return row;
-      const kind = row.kind || (signed && !row.target_account ? (minus ? "expense" : "income") : "");
+      const bySign = minus ? "expense" : "income";
+      const kind = row.kind || (signed && !row.target_account ? bySign : "");
       return { ...row, ...(kind ? { kind } : {}), ...(minus && kind !== "收入" && kind !== "income" ? { amount: row.amount.slice(1) } : {}) };
     }),
     subcategories: cells.map((row) => row[columns.sub ?? -1]?.trim() ?? ""),

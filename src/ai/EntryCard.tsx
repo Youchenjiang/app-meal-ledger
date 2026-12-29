@@ -1,6 +1,7 @@
 import { CategoryOptions } from "../manualLedger/CategoryOptions";
 import { useId } from "react";
 import { ChevronDown, X } from "lucide-react";
+import { t } from "../i18n";
 import { useI18n } from "../i18n/react";
 import { friendlyDate } from "../appShell/dates";
 import { missingCounterpartyLabel, missingItemNameLabel, repeatEveryFields, type RepeatEvery } from "../appShell/drafts";
@@ -15,7 +16,7 @@ const KINDS = ["expense", "income", "transfer"] as const;
 type Kind = (typeof KINDS)[number];
 
 function text(value: unknown): string {
-  return value === undefined || value === null ? "" : String(value).trim();
+  return typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
 }
 
 export function kindOf(suggestion: AiDraftSuggestion): Kind | null {
@@ -95,6 +96,33 @@ export type EntryCardProps = Readonly<{
   onApplyToForm?: () => void;
 }>;
 
+type Detail = { key: string; value: string; inferred: boolean; badge?: string };
+
+/** What the closed card says under the name of the entry. */
+function detailsOf(suggestion: AiDraftSuggestion, values: EntryValues, today: string): Detail[] {
+  const { input, newAccount, newTransferAccount, newCategory } = suggestion;
+  const badge = (isNew: unknown, key: string) => isNew ? t(key) : undefined;
+  const repeats = repeatsOf(suggestion);
+  const places: Detail[] = kindOf(suggestion) === "transfer"
+    ? [{
+      key: "account",
+      value: `${values.account || "?"} → ${values.transferAccount || "?"}`,
+      inferred: isInferred(input, "account"),
+      badge: badge(newAccount || newTransferAccount, "ai.accountNotExist"),
+    }]
+    : [
+      { key: "category", value: values.category, inferred: isInferred(input, "category"), badge: badge(newCategory, "ai.categoryNotExist") },
+      { key: "account", value: values.account, inferred: isInferred(input, "account"), badge: badge(newAccount, "ai.accountNotExist") },
+    ];
+  return [
+    { key: "date", value: friendlyDate(values.date || today, today), inferred: false },
+    ...places,
+    ...(repeats === "current-cycle-only" ? [] : [{ key: "repeats", value: t(repeats === "auto-record-next-cycle" ? "ai.repeatsAuto" : "ai.repeatsAsk", { every: t(`repeat.every.${everyOf(suggestion)}`) }), inferred: false }]),
+    ...(values.itemName ? [{ key: "counterparty", value: values.counterparty, inferred: false }] : []),
+    { key: "note", value: text(input.note), inferred: false },
+  ].filter((detail) => detail.value);
+}
+
 /**
  * One entry before it is saved. Closed, it reads like the ledger row it will
  * become; open, every field is a real control, so fixing a wrong guess is one
@@ -103,34 +131,15 @@ export type EntryCardProps = Readonly<{
 export function EntryCard({ suggestion, today, open, accounts, categories, warning, paidBack, onToggle, onEdit, onRemove, onApplyToForm }: EntryCardProps) {
   const { t } = useI18n();
   const editorId = useId();
-  const { input } = suggestion;
   const kind = kindOf(suggestion);
   const values = valuesOf(suggestion);
   const saidKind = kind ? t(`kind.${kind}`) : t("ai.unknownKind");
   const kindName = suggestion.draft?.kind === "refund" ? t("kind.refund") : saidKind;
   const title = values.itemName || values.counterparty || (kind === "transfer" ? kindName : values.category) || t("ai.untitledEntry");
-  const currency = suggestion.draft?.currency ?? (text(input.currency) || "TWD");
+  const currency = suggestion.draft?.currency ?? (text(suggestion.input.currency) || "TWD");
   const expanded = open || !suggestion.ok;
-  const repeats = repeatsOf(suggestion);
-  const every = everyOf(suggestion);
 
-  const details: Array<{ key: string; value: string; inferred: boolean; badge?: string }> = [
-    { key: "date", value: friendlyDate(values.date || today, today), inferred: false },
-    ...(kind === "transfer"
-      ? [{
-        key: "account",
-        value: `${values.account || "?"} → ${values.transferAccount || "?"}`,
-        inferred: isInferred(input, "account"),
-        badge: suggestion.newAccount || suggestion.newTransferAccount ? t("ai.accountNotExist") : undefined,
-      }]
-      : [
-        { key: "category", value: values.category, inferred: isInferred(input, "category"), badge: suggestion.newCategory ? t("ai.categoryNotExist") : undefined },
-        { key: "account", value: values.account, inferred: isInferred(input, "account"), badge: suggestion.newAccount ? t("ai.accountNotExist") : undefined },
-      ]),
-    ...(repeats === "current-cycle-only" ? [] : [{ key: "repeats", value: t(repeats === "auto-record-next-cycle" ? "ai.repeatsAuto" : "ai.repeatsAsk", { every: t(`repeat.every.${every}`) }), inferred: false }]),
-    ...(values.itemName && values.counterparty ? [{ key: "counterparty", value: values.counterparty, inferred: false }] : []),
-    { key: "note", value: text(input.note), inferred: false },
-  ].filter((detail) => detail.value);
+  const details = detailsOf(suggestion, values, today);
 
   return (
     <article className={`entry-card ${suggestion.ok ? "" : "needs-input"}`}>
@@ -146,7 +155,7 @@ export function EntryCard({ suggestion, today, open, accounts, categories, warni
           <CategoryTile category={values.category} kind={kind ?? undefined} size={36} />
           <span className="entry-card-title">{title}</span>
           <span className={`entry-card-amount ${kind === "income" ? "income" : ""}`}>
-            {values.amount ? `${kind === "income" ? "+" : ""}${formatAmountString(values.amount, currency)}` : t("ai.amountNeeded")}
+            {values.amount && kind === "income" ? "+" : ""}{values.amount ? formatAmountString(values.amount, currency) : t("ai.amountNeeded")}
           </span>
           <span className="entry-card-meta">
             {kind === "expense" ? null : <span>{kindName}</span>}
@@ -180,8 +189,8 @@ export function EntryCard({ suggestion, today, open, accounts, categories, warni
           id={editorId}
           kind={kind}
           values={values}
-          repeats={repeats}
-          every={every}
+          repeats={repeatsOf(suggestion)}
+          every={everyOf(suggestion)}
           accounts={accounts}
           categories={categories}
           onEdit={onEdit}

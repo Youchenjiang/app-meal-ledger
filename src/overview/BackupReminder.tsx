@@ -16,11 +16,16 @@ export function BackupReminder({ records }: Readonly<{ records: LocalLedgerRecor
     setCount(0);
     setDone(t(`backup.${result}`));
   };
+  const close = () => {
+    if (!done) askLater();
+    setCount(0);
+    setDone("");
+  };
   return (
     <output className="import-result backup-reminder">
       <span>{done || t("backup.reminder", { count })}</span>
       {done ? null : <button className="secondary-action" type="button" onClick={() => { void save(); }}>{t("backup.save")}</button>}
-      <button className="icon-button" type="button" aria-label={t(done ? "common.close" : "backup.later")} onClick={() => { if (!done) askLater(); setCount(0); setDone(""); }}><X size={18} aria-hidden="true" /></button>
+      <button className="icon-button" type="button" aria-label={t(done ? "common.close" : "backup.later")} onClick={close}><X size={18} aria-hidden="true" /></button>
     </output>
   );
 }

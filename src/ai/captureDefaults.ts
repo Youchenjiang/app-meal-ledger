@@ -100,7 +100,7 @@ function usualName(record: LocalLedgerRecord): string {
 }
 
 function isBlank(value: unknown): boolean {
-  return value === undefined || value === null || String(value).trim() === "";
+  return value === undefined || value === null || (typeof value === "string" && value.trim() === "");
 }
 
 /**

@@ -19,7 +19,10 @@ function recordedLines(recorded: readonly LocalLedgerRecord[], today: string): {
     const text = `${recordTitle(record)} ${formatAmountString(record.amount, record.currency)}`;
     byText.set(text, [...(byText.get(text) ?? []), record.localDate]);
   }
-  return [...byText].map(([text, dates]) => ({ text, days: dates.sort((a, b) => a.localeCompare(b)).map((date) => shortDate(date, today)) }));
+  return [...byText].map(([text, dates]) => {
+    dates.sort((a, b) => a.localeCompare(b));
+    return { text, days: dates.map((date) => shortDate(date, today)) };
+  });
 }
 
 /** What came due this month: what was recorded, and what still needs a word. */
@@ -110,6 +113,15 @@ export function RepeatList({ records, today, onOpen }: Readonly<{
     .map((record) => ({ record, next: nextRepeatDate(record, today) }))
     .sort((a, b) => Number(a.record.recurrenceStatus === "paused") - Number(b.record.recurrenceStatus === "paused") || a.next.localeCompare(b.next));
   if (repeating.length === 0) return null;
+  const stateOf = (record: LocalLedgerRecord, next: string) => {
+    if (record.recurrenceStatus === "paused") return t("ledger.pausedBadge");
+    if (next <= today) return t("repeat.waiting");
+    return [
+      t(`repeat.every.${record.repeatEvery ?? "month"}`),
+      t("repeat.next", { date: friendlyDate(next, today) }),
+      t(record.recurrenceChoice === "auto-record-next-cycle" ? "repeat.byItself" : "repeat.asksFirst"),
+    ].join(" · ");
+  };
   return (
     <section className="spending-block repeats-list" aria-labelledby="repeats-list">
       <h2 id="repeats-list">{t("repeat.listTitle")}</h2>
@@ -120,11 +132,7 @@ export function RepeatList({ records, today, onOpen }: Readonly<{
             <button className="spending-category-name" type="button" onClick={() => onOpen(record.id)}>{recordTitle(record)}</button>
             <span className="spending-recent-amount">{record.recurrenceAmountMode === "variable" ? t("repeat.varies") : formatAmountString(record.amount, record.currency)}</span>
             <span className="spending-recent-meta">
-              {record.recurrenceStatus === "paused" ? t("ledger.pausedBadge") : next <= today ? t("repeat.waiting") : [
-                t(`repeat.every.${record.repeatEvery ?? "month"}`),
-                t("repeat.next", { date: friendlyDate(next, today) }),
-                t(record.recurrenceChoice === "auto-record-next-cycle" ? "repeat.byItself" : "repeat.asksFirst"),
-              ].join(" · ")}
+              {stateOf(record, next)}
             </span>
           </li>
         ))}

@@ -39,7 +39,8 @@ export function minorUnitsToText(minorUnits: bigint, currency: string): string {
   const digits = (minorUnits < 0n ? -minorUnits : minorUnits).toString().padStart(precision + 1, "0");
   const whole = digits.slice(0, digits.length - precision);
   const fraction = digits.slice(digits.length - precision).replace(/0+$/, "");
-  return `${minorUnits < 0n ? "-" : ""}${whole}${fraction ? `.${fraction}` : ""}`;
+  const sign = minorUnits < 0n ? "-" : "";
+  return sign + [whole, fraction].filter(Boolean).join(".");
 }
 
 /** What stands before an amount: `$` for the home currency, the code for any other. */

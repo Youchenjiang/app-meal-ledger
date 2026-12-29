@@ -4447,7 +4447,7 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                     <>
                       <label className="repeat-every">
                         <span>{t("repeat.howOften")}</span>
-                        <select value={form.repeatEvery ?? "month"} onChange={(event) => updateForm("repeatEvery", event.target.value as RepeatEvery)}><RepeatEveryOptions /></select>
+                        <select value={form.repeatEvery ?? "month"} onChange={(event) => updateForm("repeatEvery", event.target.value)}><RepeatEveryOptions /></select>
                       </label>
                       <label className="checkbox-field inline-checkbox">
                         <input

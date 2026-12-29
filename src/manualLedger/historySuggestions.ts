@@ -9,8 +9,27 @@ type Patch = Partial<Pick<DraftForm, "counterparty" | "itemName" | "category" | 
 /** One earlier entry to go by, holding only what a tap would fill in. */
 export type HistorySuggestion = Readonly<{ id: string; patch: Patch }>;
 
-function known(name: string, missing: boolean): string {
-  return missing ? "" : name.trim();
+type Name = "counterparty" | "itemName";
+type Names = Readonly<Record<Name, string>>;
+
+/** The names of an entry; 不詳 stands for none. */
+function namesOf(record: LocalLedgerRecord): Names {
+  return {
+    counterparty: record.counterpartyMissing ? "" : record.counterparty.trim(),
+    itemName: record.itemNameMissing ? "" : record.itemName.trim(),
+  };
+}
+
+/** What a tap would change: the name being typed, and whatever is still empty. */
+function patchFrom(field: Name, form: DraftForm, record: LocalLedgerRecord, names: Names, account: LocalAccount | undefined): Patch {
+  const other = field === "itemName" ? "counterparty" : "itemName";
+  const patch: Patch = {};
+  if (names[field] !== form[field].trim()) patch[field] = names[field];
+  if (names[other] && !form[other].trim()) patch[other] = names[other];
+  if (record.category && !form.category) patch.category = record.category;
+  if (account && account.name !== form.account) Object.assign(patch, { account: account.name, currency: account.currency });
+  if (account && !form.amount.trim()) patch.amount = record.amount;
+  return patch;
 }
 
 /**
@@ -19,7 +38,7 @@ function known(name: string, missing: boolean): string {
  * amount and category the user already chose stay as they are.
  */
 export function suggestFromHistory(
-  field: "counterparty" | "itemName",
+  field: Name,
   form: DraftForm,
   records: readonly LocalLedgerRecord[],
   accounts: readonly LocalAccount[],
@@ -29,19 +48,13 @@ export function suggestFromHistory(
   const suggestions = new Map<string, HistorySuggestion>();
   const matching = records
     .filter((record) => record.recordState === "active" && record.kind === form.kind && !record.linkedRecordId)
-    .map((record) => ({ record, names: { counterparty: known(record.counterparty, record.counterpartyMissing), itemName: known(record.itemName, record.itemNameMissing) } }))
+    .map((record) => ({ record, names: namesOf(record) }))
     .filter(({ names }) => names[field].toLocaleLowerCase().includes(typed))
     .sort((a, b) => b.record.localDate.localeCompare(a.record.localDate) || b.record.createdAt.localeCompare(a.record.createdAt));
 
   for (const { record, names } of matching) {
     const account = accounts.find((item) => item.id === record.accountId && !item.closedAt);
-    const patch: Patch = {
-      ...(names[field] !== form[field].trim() ? { [field]: names[field] } : {}),
-      ...(["counterparty", "itemName"] as const).reduce<Patch>((rest, other) => other !== field && names[other] && !form[other].trim() ? { ...rest, [other]: names[other] } : rest, {}),
-      ...(record.category && !form.category ? { category: record.category } : {}),
-      ...(account && account.name !== form.account ? { account: account.name, currency: account.currency } : {}),
-      ...(!form.amount.trim() && account ? { amount: record.amount } : {}),
-    };
+    const patch = patchFrom(field, form, record, names, account);
     // A price that changed is the same thing bought again; the latest one stands for it.
     const key = JSON.stringify([names, record.category, record.accountId]);
     if (Object.keys(patch).length > 0 && !suggestions.has(key)) suggestions.set(key, { id: record.id, patch });
