@@ -3,6 +3,7 @@
 # makes of them. Every message, number and shop here is invented.
 set -euo pipefail
 api=$1
+only=${2:-}
 app=com.youchenjiang.mealledger
 runner=$app.test/androidx.test.runner.AndroidJUnitRunner
 results=emulator-results
@@ -63,7 +64,8 @@ quiet
 
 step "The signed file opens, five times, and installs over itself"
 adb install apks/mealledger-*.apk
-for n in 1 2 3 4 5; do
+starts=5; [ -z "$only" ] || starts=25
+for n in $(seq "$starts"); do
   up=$(adb shell pidof system_server)
   adb shell am force-stop "$app"
   adb shell am start -W -n "$app/.MainActivity"
@@ -73,6 +75,7 @@ for n in 1 2 3 4 5; do
   done
 done
 adb exec-out screencap -p > "$results/first-start.png"
+if [ -n "$only" ]; then echo "::notice title=Android $api::$starts starts, none ended early"; exit 0; fi
 adb install -r apks/mealledger-*.apk
 adb uninstall "$app" > /dev/null
 echo "::endgroup::"

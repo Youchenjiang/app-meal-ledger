@@ -135,7 +135,7 @@ jobs:
           retention-days: 1
 
   emulator:
-    name: Try on an emulator (Android ${{ matrix.api }})
+    name: Try on an emulator (Android ${{ matrix.api }} ${{ matrix.only }})
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -143,6 +143,12 @@ jobs:
       fail-fast: false
       matrix:
         api: [29, 33, 35]
+        only: [""]
+        include:
+          # The same start again and again, on machines of their own.
+          - { api: 33, only: starts-1 }
+          - { api: 33, only: starts-2 }
+          - { api: 33, only: starts-3 }
     steps:
       - uses: actions/checkout@v4
 
@@ -158,12 +164,12 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Start the emulator and run the checks
-        run: bash scripts/android/try-on-emulator.sh ${{ matrix.api }}
+        run: bash scripts/android/try-on-emulator.sh ${{ matrix.api }} ${{ matrix.only }}
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: emulator-${{ matrix.api }}
+          name: emulator-${{ matrix.api }}${{ matrix.only }}
           path: emulator-results
           retention-days: 7
 
