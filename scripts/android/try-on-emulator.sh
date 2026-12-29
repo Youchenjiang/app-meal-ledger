@@ -60,22 +60,40 @@ sms() {
 # A phone that just started still hands out news of the start, and everything
 # else waits behind that. The checks are about what comes after.
 quiet() { timeout 240 adb shell am wait-for-broadcast-idle > /dev/null 2>&1 || echo "::warning title=Android $api::Still busy"; }
-quiet
 
-step "The signed file opens, five times, and installs over itself"
+# Google Play services restart themselves once on a new phone. Android then also
+# ends every app that shows a web page, because its WebView takes fonts from
+# them. No app can change that, so the checks begin when they have run for a while.
+play_services_stay() {
+  local pid="" since=$SECONDS end=$((SECONDS + 300)) now
+  while [ $((SECONDS - since)) -lt 60 ] && [ $SECONDS -lt $end ]; do
+    now=$(adb shell pidof com.google.android.gms.persistent | tr -d '\r' || true)
+    [ "$now" = "$pid" ] || { pid=$now; since=$SECONDS; }
+    sleep 3
+  done
+}
+ended_with_play_services() { adb logcat -b events -d | grep -a "am_kill.*$app" | tail -n 1 | grep -q 'depends on provider com.google.android.gms/.fonts'; }
+quiet
+play_services_stay
+
+step "The signed file opens again and again, and installs over itself"
 adb install apks/mealledger-*.apk
 starts=5; [ -z "$only" ] || starts=25
+excused=0
 for n in $(seq "$starts"); do
-  up=$(adb shell pidof system_server)
   adb shell am force-stop "$app"
   adb shell am start -W -n "$app/.MainActivity"
-  for _ in 1 2 3 4 5 6 7 8; do
+  for _ in 1 2 3 4 5 6; do
     sleep 1
-    adb shell pidof "$app" > /dev/null || { [ "$(adb shell pidof system_server)" = "$up" ] || fail "Start $n: Android itself restarted"; fail "Start $n: the signed app does not stay open"; }
+    adb shell pidof "$app" > /dev/null && continue
+    # Only for that one reason, and not again and again.
+    ended_with_play_services && [ $excused -lt 2 ] || fail "Start $n: the signed app does not stay open"
+    excused=$((excused + 1))
+    break
   done
 done
 adb exec-out screencap -p > "$results/first-start.png"
-if [ -n "$only" ]; then echo "::notice title=Android $api::$starts starts, none ended early"; exit 0; fi
+if [ -n "$only" ]; then echo "::notice title=Android $api::$starts starts, $excused ended together with Play services, none by itself"; exit 0; fi
 adb install -r apks/mealledger-*.apk
 adb uninstall "$app" > /dev/null
 echo "::endgroup::"

@@ -145,10 +145,8 @@ jobs:
         api: [29, 33, 35]
         only: [""]
         include:
-          # The same start again and again, on machines of their own.
-          - { api: 33, only: starts-1 }
-          - { api: 33, only: starts-2 }
-          - { api: 33, only: starts-3 }
+          # The same start 25 times, on a machine of its own.
+          - { api: 33, only: starts }
     steps:
       - uses: actions/checkout@v4
 

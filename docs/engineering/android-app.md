@@ -83,4 +83,7 @@ page. Photos are not part of that file.
 - Speaking an entry needs the microphone key of the phone's own keyboard.
 - Google Play Protect blocks some files that ask for `RECEIVE_SMS` when they are
   opened from a browser or file manager, depending on the country.
+- When Google Play services restart, for example for an update, Android closes
+  the app if it is open: its WebView takes fonts from them. What was recorded
+  stays, and reading a message does not use the WebView.
 - Some phones stop apps in the background; only that phone can show it.
