@@ -50,24 +50,24 @@ const REMOVE_LAST = [
 ];
 const REMOVE_NAMED = [
   /^(?:刪掉|刪除)(?:剛剛|剛才)?的?(?:那筆)?(.{1,12})$/u,
-  /^(?:把|將)(?:剛剛|剛才)?的?(?:那筆)?(.{1,12}?)(?:那筆)?(?:刪掉|刪除|拿掉)$/u,
+  /^[把將](?:剛剛|剛才)?的?(?:那筆)?(.{1,12}?)(?:那筆)?(?:刪掉|刪除|拿掉)$/u,
 ];
 
 const SAVE = /^(?:(?:全部|都|通通)?(?:存入|存起來|存檔|確認)|好|對|可以|沒問題|沒錯|ok)$/iu;
 
-const NOTHING = /^(?:我?(?:今天|昨天|早餐|午餐|晚餐|中午|晚上|早上))*(?:都|完全)?沒有?花(?:到)?(?:什麼)?錢?$/u;
-const THEY_OWE = new RegExp(String.raw`^([^\d,，]{1,6}?)(?:還|總共)?欠我(?:錢)?\s*${NUMBER}$`, "iu");
-const I_OWE = new RegExp(String.raw`^我?(?:還|總共)?欠(?!款|費|繳|稅)([^\d,，]{1,6}?)(?:錢)?\s*${NUMBER}$`, "iu");
+const NOTHING = /^(?:我?(?:今天|昨天|早餐|午餐|晚餐|中午|晚上|早上))*(?:都|完全)?沒有?花到?(?:什麼)?錢?$/u;
+const THEY_OWE = new RegExp(String.raw`^([^\d,，]{1,6}?)(?:還|總共)?欠我錢?\s*${NUMBER}$`, "iu");
+const I_OWE = new RegExp(String.raw`^我?(?:還|總共)?欠(?!款|費|繳|稅)([^\d,，]{1,6}?)錢?\s*${NUMBER}$`, "iu");
 
-const HOW_MUCH = /多少(?:錢|塊|元)?$/u;
-const MONEY_LEFT = /^(?:這個?月|本月)?的?(?:預算)?我?(?:還|只)(?:剩下?|能花|可以花|能用|可以用|有)多少(?:錢|預算)?(?:可以花|能花|可以用)?$|^預算(?:還|只)?剩下?多少(?:錢)?$/u;
+const HOW_MUCH = /多少[錢塊元]?$/u;
+const MONEY_LEFT = /^(?:這個?月|本月)?的?(?:預算)?我?[還只](?:剩下?|能花|可以花|能用|可以用|有)多少(?:錢|預算)?(?:可以花|能花|可以用)?$|^預算[還只]?剩下?多少錢?$/u;
 const SET_BUDGET = new RegExp(String.raw`^(?:把|將)?我?(?:的|每個?月的?|這個?月的?|月)?預算(?:改成|改為|改|設定?成|設定?為|設定?|調成|是)?\s*${NUMBER}$`, "iu");
-const BALANCE = /^(?:我的?)?(?:現在|目前)?(.{1,14}?)(?:裡面?)?(?:現在|目前)?(?:(?:還|只)?(?:剩下?|有|要繳|要付)多少(?:錢)?|的?餘額(?:是)?(?:多少)?)$/u;
-const WHEN_OR_PRICE = "(?:是)?(?:什麼時候|何時|哪一?天|幾號|(?:花|付|繳)?了?多少(?:錢)?)";
+const BALANCE = /^(?:我的?)?(?:現在|目前)?(.{1,14}?)(?:裡面?)?(?:現在|目前)?(?:[還只]?(?:剩下?|有|要繳|要付)多少錢?|的?餘額是?(?:多少)?)$/u;
+const WHEN_OR_PRICE = "是?(?:什麼時候|何時|哪一?天|幾號|(?:花|付|繳)?了?多少錢?)";
 const LAST_TIME = [
   new RegExp(`^我?(?:上一?次|上回|最近一次)(.{1,12}?)${WHEN_OR_PRICE}$`, "u"),
   new RegExp(`^(.{1,12}?)(?:上一?次|上回|最近一次)${WHEN_OR_PRICE}$`, "u"),
-  /^我?(.{1,10}?)(?:已經)?[付繳](?:過|了)?(?:了?沒有?|嗎)$/u,
+  /^我?(.{1,10}?)(?:已經)?[付繳][過了]?(?:了?沒有?|嗎)$/u,
 ];
 const MONEY_IN = /賺|收入|進帳/u;
 const ABOUT_SPENDING = /花|用掉|支出|吃了?|喝了?/u;
@@ -128,7 +128,7 @@ function fixTo(value: string, today: string, { accounts, categories }: Known): F
   if (found?.matched === value) return { date: found.date };
   const category = categories.find((name) => name === value || `${name}類` === value);
   if (category) return { category };
-  const payer = value.replace(/^(?:用|刷|從)/u, "").replace(/(?:付|刷)$/u, "");
+  const payer = value.replace(/^[用刷從]/u, "").replace(/[付刷]$/u, "");
   const own = (/^刷|刷$/u.test(value) ? accountNamed(`${payer}卡`, accounts) : null) ?? accountOrCard(payer, accounts);
   if (own) return { account: own.name };
   const [mention] = accountMentions(value, accounts, false);
@@ -170,7 +170,7 @@ export function readCommand(sentence: string, today: string, known: Known): Comm
   const account = holder ? accountOrCard(holder, known.accounts) : null;
   if (account) return { kind: "balance", account: account.name };
   for (const pattern of LAST_TIME) {
-    const topic = pattern.exec(whole)?.[1].replace(/^(?:買|繳|付|去)(?=.)|的$/gu, "").trim();
+    const topic = pattern.exec(whole)?.[1].replace(/^[買繳付去](?=.)|的$/gu, "").trim();
     if (topic) return { kind: "last", topic };
   }
   const last = FIX_LAST.exec(said) ?? FIX_SAID.exec(said);

@@ -45,7 +45,7 @@ const BANK_WORD = [...BANKS].sort((a, b) => b.length - a.length).join("|");
 const SUFFIX = "金融卡|簽帳金融卡|簽帳卡|信用卡|卡(?!費|款|帳單|繳|片|號)|帳戶";
 const SAID = new RegExp(`(${BANK_WORD})(?:銀行|世華|商銀)?(${SUFFIX})?`, "gu");
 const AT_THE_COUNTER = /寄|包裹|郵票|掛號|明信片|郵資/u;
-const FROM_OR_TO = /(?:用|從|刷|以|拿|到|進|入|存|轉|匯|繳|還)\s*$/u;
+const FROM_OR_TO = /[用從刷以拿到進入存轉匯繳還]\s*$/u;
 const MOVES_MONEY = /^\s*(?:提|領|扣|轉|匯|存|付|刷|利息|入帳)/u;
 
 function inClause(clause: string, accounts: readonly Named[]): string {
@@ -64,9 +64,9 @@ function inClause(clause: string, accounts: readonly Named[]): string {
     const others = ofBank(bank, accounts, false);
     // 台新卡費 is the bill of the card.
     if (/^\s*卡(?:費|款|帳單|繳)/u.test(after)) return sole(cards) ? plainName(cards[0].name).replace(/(?:信用)?卡$/u, "") : whole;
-    const byCard = suffix === "信用卡" || suffix === "卡" || /(?:刷|繳|還)\s*$/u.test(before) || /^\s*刷/u.test(after);
+    const byCard = suffix === "信用卡" || suffix === "卡" || /[刷繳還]\s*$/u.test(before) || /^\s*刷/u.test(after);
     // 晚餐 287 台新 is paid with the card when nothing else is kept at that bank.
-    const pays = !suffix && others.length === 0 && (/(?:用|以|拿)\s*$/u.test(before) || (after.trim() === "" && /(?:[\d元塊]|[十百千萬][一二三四五六七八九]?)\s*$/u.test(before)));
+    const pays = !suffix && others.length === 0 && (/[用以拿]\s*$/u.test(before) || (after.trim() === "" && /(?:[\d元塊]|[十百千萬][一二三四五六七八九]?)\s*$/u.test(before)));
     const meant = (byCard || pays ? sole(cards) : undefined) ?? (suffix === "信用卡" ? undefined : sole(others));
     return meant ? plainName(meant.name) : whole;
   });

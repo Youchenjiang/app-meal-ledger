@@ -41,7 +41,7 @@ const PROTECTED_NAMES = [
   "7-ELEVEN", "7-11", "7 11", "711", "85度C", "85度c", "85°C", "1+1", "101大樓", "台北101", "3C",
 ];
 
-const PROTECTED_PATTERNS = [/iphone\s*\d{1,2}(?:\s*(?:pro|plus|max|air))*/giu, /\bps\s*[345]\b/giu, /switch\s*2/giu, /9[258](?=無鉛|汽油|加滿)/gu, /(?:\d{1,2}|[一二三四五六七八九十]{1,2})號(?=電池|餐(?!廳|費)|套餐|出口|線)/gu];
+const PROTECTED_PATTERNS = [/iphone\s*\d{1,2}(?:\s*(?:pro|plus|max|air))*/giu, /\bps\s*[345]\b/giu, /switch\s*2/giu, /9[258](?=無鉛|汽油|加滿)/gu, /(?:\d{1,2}|[一二三四五六七八九十]{1,2})號(?=電池|餐(?![廳費])|套餐|出口|線)/gu];
 const FIRST_PLACEHOLDER = 0xe000;
 
 function escapeRegExp(value: string): string {
@@ -161,16 +161,16 @@ function arabicValue(digits: string, unit: string | undefined, tail: string | un
 
 // 五毛 after 塊, and "35*2" for two of the same.
 const DIMES = /^\s*([一二兩三四五六七八九\d])毛/u;
-const TIMES = /^\s*(?:[*x×]|乘以?)\s*(\d{1,2})(?![\d.a-z])\s*(?:個|份|杯|包|瓶|盒|張|件)?/iu;
+const TIMES = /^\s*(?:[*x×]|乘以?)\s*(\d{1,2})(?![\d.a-z])\s*[個份杯包瓶盒張件]?/iu;
 
 // 五百多 and 一百塊有找 are said of about that much.
-const ABOUT = /^\s*(?:多(?!肉|益|拿|力|芬|喝)(?:塊錢|塊|元)?|左右|上下|出頭|有找|而已)/u;
+const ABOUT = /^\s*(?:多(?![肉益拿力芬喝])(?:塊錢|塊|元)?|左右|上下|出頭|有找|而已)/u;
 
 // 五百八加一成服務費.
-const SERVICE_FEE = /^\s*[,，]?\s*(?:再|另|外)?(?:加|收)(?:一成|10\s*%|10趴)的?(?:服務費)?/u;
+const SERVICE_FEE = /^\s*[,，]?\s*[再另外]?[加收](?:一成|10\s*%|10趴)的?(?:服務費)?/u;
 const HALF_DOLLAR = /^半(?!價|糖|份|個|小時|年|天|斤|打|熟)/u;
 
-const PLUS = /^\s*(?:\+|加)\s*(\d+(?:\.\d+)?)/u;
+const PLUS = /^\s*[+加]\s*(\d+(?:\.\d+)?)/u;
 
 function withTail(text: string, amount: Amount): Amount {
   const about = ABOUT.exec(text.slice(amount.end));
@@ -295,8 +295,8 @@ function datePatterns(today: string): ReadonlyArray<[RegExp, (match: RegExpExecA
     }],
     [new RegExp(`(${NUMBER_WORD})\\s*月\\s*(${NUMBER_WORD})\\s*(?:日|號)?`, "u"), (m) => monthDayToIso(today, numberWord(m[1]), numberWord(m[2]))],
     [/(?<![\d/])(\d{1,2})\/(\d{1,2})(?![\d/])/u, (m) => monthDayToIso(today, Number(m[1]), Number(m[2]))],
-    [new RegExp(`(?<!上)(上|這|本)個?月(?:的)?\\s*(${NUMBER_WORD})\\s*(?:日|號)(?!出口|線|餐)`, "u"), (m) => dayInMonthToIso(today, m[1] === "上" ? 1 : 0, numberWord(m[2]))],
-    [/((?:上|這|本)(?:個)?)?(?:週|周|星期|禮拜)([一二三四五六日天])(?!用品)/u, (m) => weekdayToIso(today, m[1] ?? "", m[2])],
+    [new RegExp(`(?<!上)(上|這|本)個?月的?\\s*(${NUMBER_WORD})\\s*(?:日|號)(?!出口|線|餐)`, "u"), (m) => dayInMonthToIso(today, m[1] === "上" ? 1 : 0, numberWord(m[2]))],
+    [/([上這本]個?)?(?:週|周|星期|禮拜)([一二三四五六日天])(?!用品)/u, (m) => weekdayToIso(today, m[1] ?? "", m[2])],
     [new RegExp(`(${NUMBER_WORD})\\s*號(?!出口|線|餐)`, "u"), (m) => dayOfMonthToIso(today, numberWord(m[1]))],
     ...DAY_WORDS.map(([pattern, days]): [RegExp, () => string] => [pattern, () => shiftDays(today, days)]),
   ];
@@ -341,7 +341,7 @@ const MEAL_TIME_WORDS: ReadonlyArray<[RegExp, MealSlot]> = [
   [/中午/u, "午餐"],
   [/傍晚|晚上|今晚|昨晚|昨夜|半夜|凌晨/u, "晚餐"],
 ];
-const TIME_WORDS = /(?:[一二兩三四五六七八九十]{1,3}|\d{1,2})點(?:半|多|(?:[一二三四五十]{1,3}|\d{1,2})分?)?(?!心|數|餐)|早上|上午|今早|早晨|中午|下午(?!茶)|傍晚|晚上|今晚|昨晚|半夜|凌晨|剛剛|剛才/gu;
+const TIME_WORDS = /(?:[一二兩三四五六七八九十]{1,3}|\d{1,2})點(?:半|多|(?:[一二三四五十]{1,3}|\d{1,2})分?)?(?![心數餐])|早上|上午|今早|早晨|中午|下午(?!茶)|傍晚|晚上|今晚|昨晚|半夜|凌晨|剛剛|剛才/gu;
 
 export const KNOWN_SHOPS = [
   "全聯福利中心", "全聯", "7-ELEVEN", "7-11", "711", "小七", "全家", "萊爾富", "OK超商", "家樂福", "好市多", "Costco", "大潤發", "美廉社",
@@ -398,15 +398,15 @@ const INCOME_RULES: readonly CategoryRule[] = [
 ];
 
 // Money that came back or was lent to the user, and money still to come back.
-const MONEY_BACK = /還(?:給)?我|^\s*[^\s我還給跟向幫]{1,6}還錢\s*$|退款(?!手續費|給(?!我))|退(?:給)?我|^\s*(?:收到)?[^\s我還]{1,6}還(?:了|的)(?:錢)?\s*$|退費|退貨(?!運費|手續費|的?運費)|(?<!後|撤|倒)退(?:了|掉了?)\s*$|退還|退回|退(?:了)?(?:稅|押金|保證金|訂金)|(?:押金|保證金|訂金)退|(?:跟|向|找)[^借]{1,6}借(?:了|錢)?\s*$|^\s*[^借]{1,6}借(?:給)?我/u;
-const NOT_YET = /欠我|(?:要|會|再|得|應該|記得|沒|欠).{0,4}還(?:給)?我/u;
-const GIVEN = /^\s*[^\s我]{1,6}(?:給|包給|轉給|匯給)我(?:的)?(?:$|\s|.{0,4}(?:紅包|錢|零用|獎|薪|費|禮金))/u;
+const MONEY_BACK = /還給?我|^\s*[^\s我還給跟向幫]{1,6}還錢\s*$|退款(?!手續費|給(?!我))|退給?我|^\s*(?:收到)?[^\s我還]{1,6}還[了的]錢?\s*$|退費|退貨(?!運費|手續費|的?運費)|(?<![後撤倒])退(?:了|掉了?)\s*$|退還|退回|退了?(?:稅|押金|保證金|訂金)|(?:押金|保證金|訂金)退|[跟向找][^借]{1,6}借[了錢]?\s*$|^\s*[^借]{1,6}借給?我/u;
+const NOT_YET = /欠我|(?:要|會|再|得|應該|記得|沒|欠).{0,4}還給?我/u;
+const GIVEN = /^\s*[^\s我]{1,6}(?:給|包給|轉給|匯給)我的?(?:$|\s|.{0,4}(?:紅包|錢|零用|獎|薪|費|禮金))/u;
 // 公司付的薪水 and 老闆付我加班費 come in, whoever is said to pay.
-const PAID_ME = /(?:老闆|公司|客戶|主管)(?:付|給|發|匯)了?(?:給?我|的?(?:薪|獎|加班費|津貼))/u;
+const PAID_ME = /(?:老闆|公司|客戶|主管)[付給發匯]了?(?:給?我|的?(?:薪|獎|加班費|津貼))/u;
 const SOLD = /賣掉|賣了|賣出|^\s*賣(?!場)/u;
 // 給小孩零用錢 and 付員工薪水 use income words for money going out.
-const PAID_TO = /(?:給|付)(?!我|款).{1,6}(?:零用錢|薪水|薪資|獎金|紅包)|(?:零用錢|薪水|薪資|獎金|紅包)\s*給(?!我)|(?:小孩|孩子|兒子|女兒|弟弟|妹妹)的?零用錢/u;
-const INCOME_WORDS = /報帳(?:的錢)?(?:下來|撥款|核發)|薪水|薪資|發薪|月薪|獎金|年終|中獎|利息|股利|配息|中了?(?:大)?(?:彩券|樂透|刮刮樂|發票)|發票中了?|撿到|零用錢|獎學金|報銷|收入|收到|進帳|入帳|賺了?|salary|income/iu;
+const PAID_TO = /[給付](?![我款]).{1,6}(?:零用錢|薪水|薪資|獎金|紅包)|(?:零用錢|薪水|薪資|獎金|紅包)\s*給(?!我)|(?:小孩|孩子|兒子|女兒|弟弟|妹妹)的?零用錢/u;
+const INCOME_WORDS = /報帳(?:的錢)?(?:下來|撥款|核發)|薪水|薪資|發薪|月薪|獎金|年終|中獎|利息|股利|配息|中了?大?(?:彩券|樂透|刮刮樂|發票)|發票中了?|撿到|零用錢|獎學金|報銷|收入|收到|進帳|入帳|賺了?|salary|income/iu;
 export const FALLBACK_EXPENSE_CATEGORY = "其他";
 export const FALLBACK_INCOME_CATEGORY = "其他收入";
 
@@ -487,9 +487,9 @@ export function accountMentions(text: string, accounts: LocalParseContext["accou
     const after = text.slice(index + name.length);
     // 買悠遊卡 buys the card itself.
     if (!transfer && /(?:買|辦|補辦)\s*$/u.test(before)) continue;
-    const marked = /(?:用|刷|從|以|拿)\s*$/u.test(before) || /^\s*(?:付|支付|刷|結帳|領|扣|提|轉|匯|存|(?:信用|金融|簽帳)?卡(?!片|套|通))/u.test(after);
+    const marked = /[用刷從以拿]\s*$/u.test(before) || /^\s*(?:付|支付|刷|結帳|領|扣|提|轉|匯|存|(?:信用|金融|簽帳)?卡(?![片套通]))/u.test(after);
     if (!transfer && !marked && !namesPayment(name)) continue;
-    mentions.push({ name, index, length: name.length, destination: /(?:到|給|入|進|至|存)\s*$/u.test(before) || /^\s*存款/u.test(after) });
+    mentions.push({ name, index, length: name.length, destination: /[到給入進至存]\s*$/u.test(before) || /^\s*存款/u.test(after) });
   }
   return mentions.sort((a, b) => a.index - b.index);
 }
@@ -497,8 +497,8 @@ export function accountMentions(text: string, accounts: LocalParseContext["accou
 // "刷卡" and "付現" name a kind of account rather than an account.
 function impliedAccount(text: string, accounts: LocalParseContext["accounts"]): { name: string; phrase: RegExp } | null {
   const kinds: ReadonlyArray<[RegExp, (name: string) => boolean]> = [
-    [/刷(?:信用)?卡|用?信用卡(?:付)?/u, isCreditCard],
-    [/付現金?|用現金(?:付)?|現金付/u, (name) => /現金|錢包|cash|wallet/iu.test(name)],
+    [/刷(?:信用)?卡|用?信用卡付?/u, isCreditCard],
+    [/付現金?|用現金付?|現金付/u, (name) => /現金|錢包|cash|wallet/iu.test(name)],
   ];
   for (const [phrase, isKind] of kinds) {
     if (!phrase.test(text)) continue;
@@ -514,26 +514,44 @@ const WALLET_PHRASE = new RegExp(`(?:用|刷|以)\\s*(${WALLET})\\s*(?:付款|�
 
 function removeAccount(text: string, mention: AccountMention): string {
   const before = text.slice(0, mention.index).replace(/(?:用|刷|從|以|拿|到|給|存進|存入|入|進|至)\s*$/u, " ");
-  const after = text.slice(mention.index + mention.length).replace(/^\s*(?:信用|金融|簽帳)?卡(?!片|套|通)/u, " ").replace(/^\s*(?:支付|付款|付|刷卡?|結帳|扣款|扣)(?:的|了)?/u, " ");
+  const after = text.slice(mention.index + mention.length).replace(/^\s*(?:信用|金融|簽帳)?卡(?![片套通])/u, " ").replace(/^\s*(?:支付|付款|付|刷卡?|結帳|扣款|扣)[的了]?/u, " ");
   return `${before} ${after}`;
 }
 
 // --- Description ------------------------------------------------------------
 
-const LEADING_FILLER = /^(?:我|然後|加上|外加|加(?=飲料|咖啡|湯|甜點)|還有|另外|再來|接著|又|剛剛|剛才|這個月|本月|忘(?:記|了)記(?:的|了)?|漏記的?|補記|去(?=吃|喝|買|看|逛|搭|繳)|花了|付了|繳了?|買(?!.送.)了?|[+/=]|吃(?!到飽)了?|喝了?|點了|叫了|搭了?|坐了|總共|一共|大概|大約|差不多|了|的|是|\s|[,、。．.:：;；-])+/u;
-// 花 is spending after a meal, and part of the name in 爆米花 and 豆花.
-const TRAILING_FILLER = /(?:(?<=\S\s*)每期|(?<=貨)退|我?先?(?:花了|付了|付的|出的)|(?<![米豆棉雪鮮蔥椒蓮買送櫻菊桂蘭插])花|(?<=\S)我|總共|一共|共|大概|大約|差不多|不到|將近|(?<!支)付|出了|每個?人|(?<=\S)一人|自動(?:扣款|扣繳|轉帳)|(?<=餐|飯)吃|(?<=\S)AA制?|(?<=房租|管理費|學費)\s*轉帳|[+/=]|(?<=\s)都|用了|要|是|的|了|價格|\s|[,、。．.:：;；$-])+$/u;
+const LEADING_FILLER = /^(?:我|然後|加上|外加|加(?=飲料|咖啡|湯|甜點)|還有|另外|再來|接著|又|剛剛|剛才|這個月|本月|忘[記了]記[的了]?|漏記的?|補記|去(?=[吃喝買看逛搭繳])|花了|付了|繳了?|買(?!.送.)了?|[+/=]|吃(?!到飽)了?|喝了?|點了|叫了|搭了?|坐了|總共|一共|大概|大約|差不多|了|的|是|\s|[,、。．.:：;；-])+/u;
+// What a phrase can end in without it being part of the name, longer ones first.
+const TRAILING_FILLER = [
+  /我?先?(?:[花付]了|[付出]的)$/u,
+  /總共$|一共$|自動(?:扣款|扣繳|轉帳)$|每個?人$|(?<=\S)一人$|(?<=\S)AA制?$/u,
+  /大概$|大約$|差不多$|不到$|將近$|出了$|用了$|價格$/u,
+  /(?<=\S\s*)每期$|(?<=貨)退$|(?<=[餐飯])吃$|(?<=房租|管理費|學費)\s*轉帳$/u,
+  // 花 is spending after a meal, and part of the name in 爆米花 and 豆花.
+  /(?<![米豆棉雪鮮蔥椒蓮買送櫻菊桂蘭插])花$|(?<!支)付$|(?<=\S)我$|(?<=\s)都$/u,
+  /[共要是的了\s+/=,、。．.:：;；$-]$/u,
+];
+
+/** Takes the fillers off one at a time: one rule for all of them would try every way to divide 付了付了付了. */
+function withoutTrailingFiller(text: string): string {
+  let rest = text;
+  for (;;) {
+    const filler = TRAILING_FILLER.find((rule) => rule.test(rest));
+    if (!filler) return rest;
+    rest = rest.replace(filler, "");
+  }
+}
 
 function cleanDescription(text: string): string {
   const collapsed = text.replace(/\s+/gu, " ").trim();
-  const withoutTail = collapsed.replace(TRAILING_FILLER, "");
+  const withoutTail = withoutTrailingFiller(collapsed);
   const withoutHead = withoutTail.replace(LEADING_FILLER, "");
   // 買菜 and 吃飯 lose their meaning without the verb.
   return withoutHead.length >= 2 || withoutTail.length < 2 ? withoutHead.trim() : withoutTail.replace(/^(?:我|大概|大約|差不多|總共|一共|花了?|付了?|的|了|\s)+(?=.{2})/u, "").trim();
 }
 
 function splitPartyAndItem(description: string, shops: readonly string[]): { counterparty: string; itemName: string } {
-  const companion = /^(?:和|跟|與)(.{1,8}?)(?:一起)?(?:去)?(吃|喝|買|看|唱|搭)了?(.+)$/u.exec(description);
+  const companion = /^[和跟與](.{1,8}?)(?:一起)?去?([吃喝買看唱搭])了?(.+)$/u.exec(description);
   if (companion) {
     const what = cleanDescription(companion[3]);
     // 唱歌 and 看病 lose their meaning without the verb.
@@ -541,7 +559,7 @@ function splitPartyAndItem(description: string, shops: readonly string[]): { cou
   }
   const place = /^[在去](.{1,12}?)玩?(?:買|吃|喝|看|繳|付|用|(?<=在.{1,12})加)了?(.+)$/u.exec(description);
   if (place) return { counterparty: cleanDescription(place[1]), itemName: cleanDescription(place[2]) };
-  const kind = /^((?!去|到|幫|給|在).{0,6}?(?:店|藥局|郵局|超市|市場|夜市|百貨))(?:買|吃|喝)了?(.{2,})$/u.exec(description);
+  const kind = /^((?![去到幫給在]).{0,6}?(?:店|藥局|郵局|超市|市場|夜市|百貨))[買吃喝]了?(.{2,})$/u.exec(description);
   if (kind && !/^[買吃喝]/u.test(kind[1])) return { counterparty: kind[1], itemName: cleanDescription(kind[2]) };
   const text = description.replace(/^在/u, "");
   const lower = text.toLocaleLowerCase();
@@ -555,16 +573,16 @@ function splitPartyAndItem(description: string, shops: readonly string[]): { cou
 
 // Who the money went to or came from, when it is money lent, borrowed or paid back.
 const BETWEEN_PEOPLE: ReadonlyArray<[RegExp, string]> = [
-  [/^(.{1,6}?)還(?:給)?我(?:錢|的錢)?$/u, "還錢"],
-  [/^(.{1,6}?)還(?:給)?我(.{2,})$/u, ""],
-  [/^(?:收到)?([^還]{1,6})還(?:了|的)(?:錢)?$/u, "還錢"],
+  [/^(.{1,6}?)還給?我(?:錢|的錢)?$/u, "還錢"],
+  [/^(.{1,6}?)還給?我(.{2,})$/u, ""],
+  [/^(?:收到)?([^還]{1,6})還[了的]錢?$/u, "還錢"],
   [/^([^我還給跟向幫]{1,6})還錢$/u, "還錢"],
-  [/^(.{1,6}?)(?:給|包給|轉給|匯給)我(?:的)?(紅包|零用錢|獎金|生活費|禮金)?$/u, ""],
+  [/^(.{1,6}?)(?:給|包給|轉給|匯給)我的?(紅包|零用錢|獎金|生活費|禮金)?$/u, ""],
   [/^還錢給(.{1,6})$/u, "還錢"],
-  [/^還(?:給)?(?!款|債|卡|信用|錢$|書|要|是|需|.?貸)(.{1,4}?)(?:錢|的錢)?$/u, "還錢"],
-  [/^借(?:給|了)?(?!款|書|錢|車|用|閱|給我|我)(.{1,4}?)(?:錢)?$/u, "借出"],
-  [/^(?:跟|向|找)(.{1,6}?)借(?:了|錢|了錢)?$/u, "借入"],
-  [/^(.{1,6}?)借(?:給)?我(?:錢)?$/u, "借入"],
+  [/^還給?(?!款|債|卡|信用|錢$|書|要|是|需|.?貸)(.{1,4}?)(?:錢|的錢)?$/u, "還錢"],
+  [/^借[給了]?(?!款|書|錢|車|用|閱|給我|我)(.{1,4}?)錢?$/u, "借出"],
+  [/^[跟向找](.{1,6}?)借(?:了|錢|了錢)?$/u, "借入"],
+  [/^(.{1,6}?)借給?我錢?$/u, "借入"],
   [/^給(爸媽|爸爸|媽媽|老爸|老媽|父母|老婆|老公|太太|先生|家人|房東|小孩)(.{2,})$/u, ""],
 ];
 
@@ -602,12 +620,12 @@ function mealIn(text: string): MealSlot | undefined {
 // 每個月 says when, not what. The app asks before it records the next one,
 // because a sentence about a habit is not an order to write entries unseen.
 const REPEATS: readonly (readonly [RegExp, RepeatEvery])[] = [
-  [/每(?:兩|二|2)個?月|隔月|every (?:two|other) months?/iu, "two-months"],
-  [/每(?:三|3)個月|每(?:一)?季|季繳|every quarter|quarterly/iu, "quarter"],
-  [/每(?:六|6)個月|每半年|半年繳|every (?:half year|six months)/iu, "half-year"],
-  [/每(?:一)?年|年繳|every year|yearly/iu, "year"],
-  [/每(?:個|一)?(?:週|周|星期|禮拜)|every week|weekly/iu, "week"],
-  [/每(?:個|一)?月|月繳|every month|monthly/iu, "month"],
+  [/每[兩二2]個?月|隔月|every (?:two|other) months?/iu, "two-months"],
+  [/每[三3]個月|每一?季|季繳|every quarter|quarterly/iu, "quarter"],
+  [/每[六6]個月|每半年|半年繳|every (?:half year|six months)/iu, "half-year"],
+  [/每一?年|年繳|every year|yearly/iu, "year"],
+  [/每[個一]?(?:週|周|星期|禮拜)|every week|weekly/iu, "week"],
+  [/每[個一]?月|月繳|every month|monthly/iu, "month"],
 ];
 
 /** The words that say how often, and the text without them. */
@@ -627,21 +645,21 @@ function hasWords(text: string): boolean {
 }
 
 // 三個便當各 80 and 兩杯咖啡一杯 60 give the price of one of them.
-const EACH = /^(.*?)([兩二三四五六七八九十]|\d{1,2})\s*(杯|個|份|盒|包|瓶|罐|顆|片|支|件|雙|碗|盤|串|張|本|條)(.+?)\s*(?:各|每\3|一\3|單價)$/u;
+const EACH = /^(.*?)([兩二三四五六七八九十]|\d{1,2})\s*([杯個份盒包瓶罐顆片支件雙碗盤串張本條])(.+?)\s*(?:各|每\3|一\3|單價)$/u;
 
 // 電影票兩張各 320.
-const EACH_AFTER = /^(.+?)([兩二三四五六七八九十]|\d{1,2})\s*(杯|個|份|盒|包|瓶|罐|顆|片|支|件|雙|碗|盤|串|張|本|條)\s*(?:各|每\3|一\3|單價)$/u;
+const EACH_AFTER = /^(.+?)([兩二三四五六七八九十]|\d{1,2})\s*([杯個份盒包瓶罐顆片支件雙碗盤串張本條])\s*(?:各|每\3|一\3|單價)$/u;
 
 // 一瓶牛奶 89 買兩瓶.
-const EACH_THEN = /^[一1]\s*(杯|個|份|盒|包|瓶|罐|顆|片|支|件|雙|碗|盤|串|張|本|條)(.+?)\s*買了?([兩二三四五六七八九十]|\d{1,2})\s*\1$/u;
+const EACH_THEN = /^[一1]\s*([杯個份盒包瓶罐顆片支件雙碗盤串張本條])(.+?)\s*買了?([兩二三四五六七八九十]|\d{1,2})\s*\1$/u;
 // 水果一斤 60 買兩斤.
 const EACH_NAMED_THEN = /^(.+?)[一1]\s*(公斤|斤|杯|個|份|盒|包|瓶|罐|片|件|條)\s*買了?([兩二三四五六七八九十]|\d{1,2})\s*\2$/u;
 // 唱歌 2500 我出一半.
-const HALF = /\s*(?:我(?:只)?(?:出|付|分攤)了?一半|一半(?:是)?我(?:出|付)的?|(?<!我)(?:跟|和)?[^\s我跟和]{1,4}(?:出|付)了?一半|(?:我?(?:跟|和)[^\s我]{1,4})?一人一半)$/u;
+const HALF = /\s*(?:我只?(?:出|付|分攤)了?一半|一半是?我[出付]的?|(?<!我)[跟和]?[^\s我跟和]{1,4}[出付]了?一半|(?:我?[跟和][^\s我]{1,4})?一人一半)$/u;
 
 // 三個人吃燒肉 2400 平分.
 const SPLIT = /平均分攤|平均分|平分|均分|對分/u;
-const WITH_ONE = /我?(?:跟|和)[^\s我跟和]{1,4}$/u;
+const WITH_ONE = /我?[跟和][^\s我跟和]{1,4}$/u;
 const HEADCOUNT = /([兩二三四五六七八九十]|\d{1,2})個?人(?:一起)?/u;
 
 function withQuantity(entry: Entry): Entry {
@@ -670,7 +688,7 @@ const CHANGE = /^(?:找零?|找回|找我|找錢)$/u;
 const FULL_PRICE = /(?:原價|定價|標價)$/u;
 const REAL_PRICE = /^(?:特價後?|折扣後?|打折後?|打完折|折後|實付|只要|優惠價)(?:的?(.{2,}))?$/u;
 // 用折價券省 50 and 便宜了 50 is money that stayed in the pocket.
-const SAVED = /^(.*?)(?:用|有)?(?:折價券|優惠券|折扣碼|會員)?(?:省|便宜)了?$/u;
+const SAVED = /^(.*?)[用有]?(?:折價券|優惠券|折扣碼|會員)?(?:省|便宜)了?$/u;
 // 停車費 60 一小時共 120 says the price of one, and then what was paid.
 const TOTAL_OF_SEVERAL = /^(?:(?:[一二兩三四五六七八九十每]|\d{1,2})個?(?:小時|杯|份|瓶|盒|包|張|人|天|次|晚))?(?:總共|一共|共)$/u;
 
@@ -684,10 +702,10 @@ export function paidBySomeoneElse(sentence: string): string {
   const said = sentence.normalize("NFKC").replace(/[\d,.$元塊。!]+/gu, " ").trim();
   return THEY_PAID.exec(said)?.[1] ?? "";
 }
-const MY_SHARE = /(?:分|攤).{0,4}(?:我|一人|每人|一個人)(?:出|付|要付|攤)?$|^我(?:只|自己)?(?:付|出)了?(?:我|自己)?的?(?:部分|部份|那份)?$|^我的(?:部分|部份|那份)?$|^(?:平均)?(?:一人|每人|一個人)$/u;
+const MY_SHARE = /[分攤].{0,4}(?:我|一人|每人|一個人)(?:出|付|要付|攤)?$|^我(?:只|自己)?[付出]了?(?:我|自己)?的?(?:部分|部份|那份)?$|^我的(?:部分|部份|那份)?$|^(?:平均)?(?:一人|每人|一個人)$/u;
 
 const EACH_PERSON = /(?:每個?人|一個?人)$/u;
-const PAID_FOR_ALL = /我?先.*(?:付|出|刷|墊).*(?:總共|一共|共)?$/u;
+const PAID_FOR_ALL = /我?先.*[付出刷墊].*(?:總共|一共|共)?$/u;
 
 /** 飲料 50 不是 60 is one drink, and so are 飲料 60 不對是 50 and 停車付 100 找 20. */
 function dropCorrections(entries: Entry[]): Entry[] {
@@ -754,7 +772,7 @@ function clauseEntries(clause: string): Entry[] {
     previous = text;
     meal = mealIn(text) ?? meal;
     // 咖啡 45 跟御飯糰 35: the 跟 joins two things, unless something is done with somebody.
-    return { text: index > 0 ? text.replace(/^\s*(?:跟|和|以及)(?!.{1,8}(?:吃|喝|買|看|唱|搭|借|拿|分|付|出|人|半))/u, "") : text, amount: amount.value, meal };
+    return { text: index > 0 ? text.replace(/^\s*(?:跟|和|以及)(?!.{1,8}[吃喝買看唱搭借拿分付出人半])/u, "") : text, amount: amount.value, meal };
   });
 }
 
@@ -809,7 +827,7 @@ const WITHDRAWAL = /提款|領錢|提領|(?:(?:^|[^認])領[了出]?(?:現金)?\
 const PAID_OUT = /發票|獎|薪|津貼|補助|紅包|年金|退休/u;
 
 // 存錢 5000 names no account, and is not spent either.
-const JUST_SAVED = /^[\s\uF000-\uF8FF]*我?(?:去|有)?存(?:錢|款|了|起來)*\s*$/u;
+const JUST_SAVED = /^[\s\uF000-\uF8FF]*我?[去有]?存(?:錢|款|了|起來)*\s*$/u;
 const TRANSFER_WORDS = /存\s*[到進入款]|存(?=\S{0,6}(?:銀行|郵政|郵局|帳戶))|匯(?!率)|轉(?![角運賣蛋])|提款|領錢|提領/u;
 
 function transferInput(text: string, amount: string, base: AiSuggestionInput, explicit: string[], context: LocalParseContext): AiSuggestionInput | null {
@@ -831,7 +849,7 @@ function transferInput(text: string, amount: string, base: AiSuggestionInput, ex
   if (INCOME_WORDS.test(text) && !PAID_TO.test(text) && mentions.length < 2) return null;
   // 儲值悠遊卡 and 悠遊卡加值 put money on the card; it is spent on the ride.
   const topped = STORED_VALUE.test(text)
-    ? mentions.find((mention) => /(?:儲值|加值)(?:到|進)?\s*$/u.test(text.slice(0, mention.index)) || /^\s*(?:自動)?(?:儲值|加值)/u.test(text.slice(mention.index + mention.length)))
+    ? mentions.find((mention) => /(?:儲值|加值)[到進]?\s*$/u.test(text.slice(0, mention.index)) || /^\s*(?:自動)?(?:儲值|加值)/u.test(text.slice(mention.index + mention.length)))
     : undefined;
   const destination = topped ?? mentions.find((mention) => mention.destination) ?? (mentions.length > 1 ? mentions[1] : undefined);
   if (!destination && JUST_SAVED.test(text)) return { ...base, kind: "transfer", account: "", transferAccount: "", amount, explicit: ["kind", ...explicit] };
@@ -897,7 +915,7 @@ function entryInput(entry: Entry, inheritedDate: string | null, dates: readonly 
   let account = "";
   const [found] = accountMentions(remaining, context.accounts, false);
   // 繳台新信用卡費 names whose bill it is, not what paid it.
-  const mention = found && CARD_BILL.test(spoken) && !/(?:用|從|以)\s*$/u.test(spoken.slice(0, found.index)) ? undefined : found;
+  const mention = found && CARD_BILL.test(spoken) && !/[用從以]\s*$/u.test(spoken.slice(0, found.index)) ? undefined : found;
   const implied = mention || CARD_BILL.test(spoken) ? null : impliedAccount(remaining, context.accounts);
   if (mention) {
     account = mention.name;
@@ -956,7 +974,7 @@ const NOT_EATEN = /(?:早餐|早上|中午|午餐|晚餐|晚上)沒有?吃/gu;
 
 /** 外套 600 折 100 costs 500. */
 function lessDiscount(text: string): string {
-  return text.replace(/(?<![\d.])(\d{3,6})\s*(?:元|塊)?\s*(?:折價|折扣|折抵|現折|折|減)\s*(\d{1,5})(?![\d.折%])/gu, (whole, full: string, off: string) =>
+  return text.replace(/(?<![\d.])(\d{3,6})\s*[元塊]?\s*(?:折價|折扣|折抵|現折|折|減)\s*(\d{1,5})(?![\d.折%])/gu, (whole, full: string, off: string) =>
     Number(off) < Number(full) ? String(Number(full) - Number(off)) : whole);
 }
 
@@ -964,7 +982,7 @@ const WEEK = "(?:週|周|星期|禮拜)";
 const WEEK_RANGE = new RegExp(`((?:上|這|本)個?)?${WEEK}([一二三四五六日天])\\s*(?:到|至|~|-)\\s*(?:(?:上|這|本)個?)?${WEEK}?([一二三四五六日天])`, "u");
 const WHOLE_WEEK = new RegExp(`(上|這|本)個?${WEEK}(?![一二三四五六日天])`, "u");
 const LAST_DAYS = new RegExp(`(?:這|最近|過去)(${NUMBER_WORD})天`, "u");
-const DAILY = /每一?[天日]|天天|各(?=\s*(?:\d|[一二兩三四五六七八九]))/gu;
+const DAILY = /每一?[天日]|天天|各(?=\s*[\d一二兩三四五六七八九])/gu;
 const LONGEST_RANGE = 31;
 
 // `spoken` when both ends were named, not only 這禮拜.
@@ -990,7 +1008,7 @@ function weekRange(text: string, today: string): DayRange | null {
 
 function dateRange(text: string, today: string): DayRange | null {
   const first = findDate(text, today);
-  const between = first ? /^\s*(?:到|至|~|-)\s*/u.exec(text.slice(first.end)) : null;
+  const between = first ? /^\s*[到至~-]\s*/u.exec(text.slice(first.end)) : null;
   if (!first || !between) return null;
   const after = first.end + between[0].length;
   const second = findDate(text.slice(after), today);
@@ -1026,7 +1044,7 @@ function withRepeatDays(text: string): string {
     return clause
       .replace(/每個?(?:週|周|星期|禮拜)(?=[一二三四五六日天](?!用品))/u, "每週 週")
       .replace(new RegExp(`(每(?:個|一)?月)\\s*(${NUMBER_WORD})\\s*日`, "u"), "$1 $2號")
-      .replace(new RegExp(`(每(?:一)?年)\\s*(${NUMBER_WORD})月(?!\\s*${NUMBER_WORD}\\s*(?:日|號))`, "u"), "$1 $2月1日 ");
+      .replace(new RegExp(`(每一?年)\\s*(${NUMBER_WORD})月(?!\\s*${NUMBER_WORD}\\s*(?:日|號))`, "u"), "$1 $2月1日 ");
   }).join("");
 }
 
@@ -1053,7 +1071,7 @@ export function parseLedgerSentence(sentence: string, context: LocalParseContext
   const { text, dates } = markDates(onDaysOfRange(safe, context.today).replace(GLUED, "$1 $2").replace(/\d{1,2}[:：]\d{2}/gu, " "), context.today);
   const entries = onEachDay(lessDiscount(text)).replace(NOT_EATEN, "，").split(CLAUSE_BREAK).flatMap(clauseEntries);
   // 都用現金 at the end is said of everything before it.
-  const paidAlike = entries.length > 1 && /(?:都|全部|通通)(?:是)?(?:用|刷|付|從)[^,，、。;；]*$/u.test(normalized);
+  const paidAlike = entries.length > 1 && /(?:都|全部|通通)是?[用刷付從][^,，、。;；]*$/u.test(normalized);
   let inheritedDate: string | null = null;
   const inputs: AiSuggestionInput[] = [];
   for (const entry of dropSpokenTotal(dropCorrections(joinDangling(entries))).map(withQuantity)) {

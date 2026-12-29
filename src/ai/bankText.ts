@@ -27,7 +27,7 @@ const NOTICE_WORDS = /末\s*[三四五345]\s*碼|卡號|尾號|貴戶|貴客戶|
 const NOTICE_TONE = /您|貴戶|https?:/iu;
 const NOTICE_TONE_LENGTH = 15;
 
-const CARD_TAIL = /(?:(?:卡號|帳號|帳戶)?\s*(?:末|後|尾)\s*(?:[三四五345]\s*碼|號)|卡號|尾號|帳號)\s*(?:為|是|:)?\s*[x*]*(\d{3,5})(?!\d)|[x*]{2,}(\d{3,5})(?!\d)/iu;
+const CARD_TAIL = /(?:(?:卡號|帳號|帳戶)?\s*[末後尾]\s*(?:[三四五345]\s*碼|號)|卡號|尾號|帳號)\s*[為是:]?\s*[x*]*(\d{3,5})(?!\d)|[x*]{2,}(\d{3,5})(?!\d)/iu;
 const CLOCK = /(上午|早上|凌晨|中午|下午|晚上)?\s*(\d{1,2})(?::(\d{2})(?::\d{2})?|時\s*\d{1,2}\s*分(?:\s*\d{1,2}\s*秒)?)/u;
 const DATE = /\d{2,4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}\s*月\s*\d{1,2}\s*日|(?<!\d)\d{3,4}[/.-]\d{1,2}[/.-]\d{1,2}(?!\d)|(?<![\d/])\d{1,2}\/\d{1,2}(?![\d/])/gu;
 
@@ -112,8 +112,8 @@ export function knownShop(name: string, shops: readonly string[]): string | unde
 function shopName(raw: string, shops: Shops): string {
   const name = raw
     .replace(new RegExp(MONEY.source, "giu"), "\n").split("\n")[0]
-    .replace(/(?:使用|透過|(?:以|用|刷)(?=[^,]*(?:卡|pay|支付))).*$/iu, "")
-    .replace(/^[\s:「『"']*(?:於|在)?\s*/u, "")
+    .replace(/(?:使用|透過|[以用刷](?=[^,]*(?:卡|pay|支付))).*$/iu, "")
+    .replace(/^[\s:「『"']*[於在]?\s*/u, "")
     .replace(/(?:有一筆|一筆|一般|網路|線上|進行|完成|成功|的|[\s」』"'.:-])+$/u, "")
     .trim();
   if (!name || name.length > 40 || NOT_A_SHOP.test(name)) return "";

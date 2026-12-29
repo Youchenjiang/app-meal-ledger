@@ -416,4 +416,13 @@ describe("everyday sentences that used to be read wrong", () => {
     expect(first("晚餐AA350")).toMatchObject({ amount: "350", category: "晚餐" });
     expect(first("房租一萬二轉帳從台銀", { ...context, accounts: [{ name: "臺灣銀行" }] })).toMatchObject({ itemName: "房租", amount: "12000", account: "臺灣銀行" });
   });
+
+  test("takes every filler off the end, however often it was said", () => {
+    expect(first("我買咖啡我先付了大概100")).toMatchObject({ itemName: "咖啡", amount: "100" });
+    expect(first("爆米花120")).toMatchObject({ itemName: "爆米花" });
+    // One rule for all of them tried every way to divide this, and froze the page.
+    const start = performance.now();
+    expect(first(`午餐100${"我付了".repeat(60)}象`)).toMatchObject({ amount: "100" });
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
 });
