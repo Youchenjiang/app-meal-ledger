@@ -1,0 +1,5 @@
+android.permission.INTERNET
+android.permission.POST_NOTIFICATIONS
+android.permission.RECEIVE_BOOT_COMPLETED
+android.permission.RECEIVE_SMS
+com.youchenjiang.mealledger.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION

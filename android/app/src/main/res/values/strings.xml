@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MealLedger</string>
+    <string name="title_activity_main">MealLedger</string>
+    <string name="package_name">com.youchenjiang.mealledger</string>
+    <string name="custom_url_scheme">com.youchenjiang.mealledger</string>
+
+    <string name="money">%1$s 元</string>
+    <string name="channel_ask">VISA 消費</string>
+    <string name="channel_ask_about">刷卡後問你買了什麼</string>
+    <string name="channel_evening">晚上的提醒</string>
+    <string name="channel_evening_about">還有幾筆消費沒寫清楚</string>
+    <string name="ask_title">VISA 刷了 %1$s，買了什麼？</string>
+    <string name="ask_text">按「填寫」直接打字就好</string>
+    <string name="write">填寫</string>
+    <string name="what">買了什麼</string>
+    <string name="filled_title">VISA 刷了 %1$s，記成「%2$s」</string>
+    <string name="filled_text">%1$s，和上次一樣</string>
+    <string name="change">修改</string>
+    <string name="unsure_title">又收到一筆 %1$s，和剛才那筆是同一筆嗎？</string>
+    <string name="unsure_text">你選之前不會算進帳裡</string>
+    <string name="same">同一筆</string>
+    <string name="different">不同筆</string>
+    <string name="saved">已記下 %1$s：%2$s</string>
+    <string name="not_saved">沒有存成功，請打開 MealLedger 補上</string>
+    <string name="test_done">試成功了：%1$s（沒有記進帳裡）</string>
+    <string name="not_read_title">有一則消費訊息看不懂</string>
+    <string name="not_read_text">沒有記帳，請看一下原本的訊息</string>
+    <string name="evening_title">還有 %1$d 筆消費待補</string>
+    <string name="evening_text">點一下，補上買了什麼</string>
+    <string name="locked_title">MealLedger 有新通知</string>
+</resources>
