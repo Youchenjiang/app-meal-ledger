@@ -1,0 +1,146 @@
+# Builds an installable Android file (APK) of the test version and tries it on
+# an emulator. Publishes nothing: the file is kept with the run for 30 days.
+# See docs/engineering/android-app.md.
+name: Android app
+
+on:
+  push:
+    branches:
+      - feature/android-app
+    paths-ignore:
+      - "docs/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Typecheck and unit tests
+        run: npm run typecheck && npm test
+
+      - name: Put the page and the message reader into the app
+        run: npm run build:android
+
+      - name: Test and build
+        working-directory: android
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          if ! ./gradlew --no-daemon testDebugUnitTest lintDebug assembleRelease assembleDebug assembleDebugAndroidTest > build.log 2>&1; then
+            grep -E "error:|warning: \[|FAILED|What went wrong|^e: |Exception|> .*" build.log | head -c 3500 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g;s/^/::error title=Gradle::/'
+            tail -n 80 build.log
+            exit 1
+          fi
+
+      # The key is worked out from the secret, used once, and gone with this machine.
+      - name: Sign
+        env:
+          ANDROID_SIGNING_SECRET: ${{ secrets.ANDROID_SIGNING_SECRET }}
+        run: |
+          python3 -m pip install --quiet --break-system-packages "cryptography>=44"
+          kind=test
+          if [ -z "$ANDROID_SIGNING_SECRET" ]; then
+            # Good for a first look only: nothing can be installed over it later.
+            echo "::warning title=Signature::ANDROID_SIGNING_SECRET is not set, so this file has a key of its own."
+            ANDROID_SIGNING_SECRET=$(openssl rand -hex 32)
+            kind=onetime
+          fi
+          export ANDROID_SIGNING_SECRET
+          python3 scripts/android/signing-key.py "$RUNNER_TEMP/signing"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          version=$(node -p 'require("./package.json").version')
+          file="mealledger-$version-$kind${{ github.run_number }}.apk"
+          "$tools/zipalign" -c -P 16 4 android/app/build/outputs/apk/release/app-release-unsigned.apk || echo "::warning::Not aligned for 16 KB pages"
+          "$tools/apksigner" sign --key "$RUNNER_TEMP/signing/key.pk8" --cert "$RUNNER_TEMP/signing/cert.pem" --out "$file" android/app/build/outputs/apk/release/app-release-unsigned.apk
+          rm -rf "$RUNNER_TEMP/signing"
+          "$tools/apksigner" verify --print-certs "$file" > certs.txt
+          cert=$(sed -n 's/.*certificate SHA-256 digest: //p' certs.txt | head -n 1)
+          "$tools/aapt2" dump badging "$file" > badging.txt
+          echo "::notice title=APK::$file $(stat -c %s "$file") bytes, sha256 $(sha256sum "$file" | cut -d' ' -f1)"
+          echo "::notice title=Signature::$cert"
+          echo "::notice title=Asks for::$(sed -n "s/^uses-permission[^:]*: name='\([^']*\)'.*/\1/p" badging.txt | sort -u | tr '\n' ' ')"
+          # Another signature could not be installed over the earlier version.
+          if [ "$kind" = test ] && [ -f android/signing-cert.sha256 ] && [ "$cert" != "$(cat android/signing-cert.sha256)" ]; then
+            echo "::error::Signed with another key than the earlier versions."
+            exit 1
+          fi
+          sed -n "s/^uses-permission[^:]*: name='\([^']*\)'.*/\1/p" badging.txt | sort -u > asked.txt
+          if grep -vxFf android/permissions.txt asked.txt; then
+            echo "::error::Asks for a permission that is not in android/permissions.txt."
+            exit 1
+          fi
+          echo "FILE=$file" >> "$GITHUB_ENV"
+
+      # As the file itself: a phone cannot install from inside a zip.
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.FILE }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: for-emulator
+          path: |
+            ${{ env.FILE }}
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          retention-days: 1
+
+  emulator:
+    name: Try on an emulator (Android ${{ matrix.api }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 35]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: for-emulator
+          path: apks
+
+      - name: Allow the emulator to use the processor's virtualization
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Start the emulator and run the checks
+        run: bash scripts/android/try-on-emulator.sh ${{ matrix.api }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-${{ matrix.api }}
+          path: emulator-results
+          retention-days: 7
