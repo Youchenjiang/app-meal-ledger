@@ -76,6 +76,7 @@ import { BackupReminder } from "./overview/BackupReminder";
 import { SpendingOverview } from "./overview/SpendingOverview";
 import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
 import { readList, writeList } from "./appShell/listStorage";
+import { matchSystemBars } from "./appShell/systemBars";
 import { usePersisted } from "./appShell/usePersisted";
 import { PurchasesPanel } from "./purchases/PurchasesPanel";
 import { PurchaseSettings } from "./purchases/PurchaseSettings";
@@ -864,7 +865,11 @@ function useThemeMode() {
   const [mode, setMode] = useState<ThemeMode>(readStoredTheme);
 
   useEffect(() => {
-    const apply = () => applyResolvedTheme(resolveTheme(mode));
+    const apply = () => {
+      const theme = resolveTheme(mode);
+      applyResolvedTheme(theme);
+      matchSystemBars(theme);
+    };
     apply();
     writeStoredTheme(mode);
     if (mode === "system") {

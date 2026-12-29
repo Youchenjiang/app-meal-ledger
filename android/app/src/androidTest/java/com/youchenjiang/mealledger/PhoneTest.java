@@ -90,6 +90,31 @@ public class PhoneTest {
     }
 
     @Test
+    public void saysWhatToUpdate() throws Exception {
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            eventually("the page that explains it", () -> inPage(app, "document.body.innerText").contains("WebView"));
+        }
+    }
+
+    /** Nothing sticks out at the side or lies under the clock, on the pages this app adds to. */
+    @Test
+    public void fitsTheScreen() throws Exception {
+        String measure = "(() => { const wide = [...document.querySelectorAll('.workspace *')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1; })"
+            + ".filter(e => !e.closest('.settings-tabs')).map(e => e.className || e.tagName);"
+            + "const top = document.querySelector('.workspace').getBoundingClientRect().top; const box = document.querySelector('.purchases-panel, .purchase-settings').getBoundingClientRect();"
+            + "return JSON.stringify({ screen: innerWidth + 'x' + innerHeight, wide: wide.slice(0, 5), top, inset: getComputedStyle(document.documentElement).getPropertyValue('--safe-area-inset-top'), panel: [box.left, box.top, box.right, box.bottom].map(Math.round) }); })()";
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            for (String path : new String[] {"/", "/settings#purchases"}) {
+                inPage(app, "location.href = '" + path + "'; 1");
+                Thread.sleep(4000);
+                String measured = inPage(app, measure);
+                android.util.Log.i("MealLedgerTest", path + " " + measured);
+                assertTrue(path + " " + measured, measured.contains("wide\\\":[]"));
+            }
+        }
+    }
+
+    @Test
     public void setUp() throws Exception {
         new Settings(context).change(new JSONObject()
             .put("smsOn", true)

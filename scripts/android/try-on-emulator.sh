@@ -57,6 +57,13 @@ adb install -g apks/android/app/build/outputs/apk/debug/app-debug.apk
 adb install apks/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c
 
+if [ "$api" = 29 ]; then
+  # Its browser part was never updated and is too old for the page.
+  step "A phone that has to be updated first"; check saysWhatToUpdate
+  echo "::notice title=Android $api::Says what to update."
+  exit 0
+fi
+
 step "Set up as the user would"; check setUp
 
 step "A message of the chosen sender while the app is closed"
@@ -85,7 +92,8 @@ check saysItWasNotUnderstood
 step "A notification of a picked app"; check readsAPickedAppOnly
 step "The evening"; check remindsInTheEvening
 step "The ledger in the app"; check ledgerHasThemAll
+step "The pages fit the screen"; check fitsTheScreen
 adb shell am start -W -n "$app/.MainActivity"; sleep 8
 adb exec-out screencap -p > "$results/overview.png"
 adb logcat -d > "$results/logcat.txt"
-echo "::notice title=Android $api::Every check passed."
+echo "::notice title=Android $api::Every check passed. $(adb logcat -d -s MealLedgerTest:I | sed -n 's/.*MealLedgerTest: //p' | tr '\n' ' ' | head -c 1500)"
