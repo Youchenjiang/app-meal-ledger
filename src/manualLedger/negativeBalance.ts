@@ -60,8 +60,17 @@ export function negativeBalanceRejectionReason(
     return null;
   }
 
-  const before = calculateAccountBalances(accounts, records);
-  const after = calculateAccountBalances(accounts, [...records, ...bundle.records]);
+  return belowZeroReason(accounts, records, [...records, ...bundle.records]);
+}
+
+/** The same check for a change to what is already in the ledger. */
+export function belowZeroReason(
+  accounts: LocalAccount[],
+  recordsBefore: LocalLedgerRecord[],
+  recordsAfter: LocalLedgerRecord[],
+): string | null {
+  const before = calculateAccountBalances(accounts, recordsBefore);
+  const after = calculateAccountBalances(accounts, recordsAfter);
   const beforeById = new Map(before.map((account) => [account.id, account.balance]));
   const below = after.find((account) => (beforeById.get(account.id) ?? 0) >= 0 && account.balance < 0);
 

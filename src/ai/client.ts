@@ -6,20 +6,31 @@ export type AiRequest = {
   system: string;
   user: string;
   imageDataUrl?: string;
+  // Gives up earlier than the default when the caller has another way to
+  // answer, such as the on-device parser.
+  timeoutMs?: number;
 };
 
-export type AiResult = { ok: true; data: unknown } | { ok: false; message: string };
+export type AiResult = { ok: true; data: unknown } | { ok: false; message: string; signedOut?: boolean };
+
+class SignInNeeded extends Error {}
 
 // Returns a fresh access token for the edge-function proxy, or an empty
-// string when the user has no usable session. getUser validates the stored
-// session against the auth server and refreshes the access token when it has
-// expired, so the proxy never receives a stale bearer token.
-async function currentAccessToken(): Promise<string> {
+// string when the user has no usable session. getSession renews a token that
+// has expired; when the server is gone it keeps trying for half a minute, so
+// the wait for it ends with the wait for the answer.
+async function currentAccessToken(patienceMs: number): Promise<string> {
   if (!supabase) return "";
-  const { data: userData } = await supabase.auth.getUser();
-  if (!userData.user) return "";
-  const { data } = await supabase.auth.getSession();
-  return data.session?.access_token ?? "";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLate = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(t("ai.unavailable"))), patienceMs);
+  });
+  try {
+    const { data } = await Promise.race([supabase.auth.getSession(), tooLate]);
+    return data.session?.access_token ?? "";
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // The Supabase API gateway requires the publishable (anon) key on
@@ -31,10 +42,11 @@ function publicApiKey(): string {
 }
 
 const REQUEST_TIMEOUT_MS = 90_000;
+const TOKEN_TIMEOUT_MS = 8_000;
 
-async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit): Promise<Response> {
+async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(input, { ...init, signal: controller.signal });
   } finally {
@@ -43,7 +55,7 @@ async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit): Pr
 }
 
 async function requestAiViaEdgeFunction(edgeFunctionUrl: string, request: AiRequest): Promise<unknown> {
-  const token = await currentAccessToken();
+  const token = await currentAccessToken(Math.min(request.timeoutMs ?? REQUEST_TIMEOUT_MS, TOKEN_TIMEOUT_MS));
   let response: Response;
   try {
     response = await fetchWithTimeout(edgeFunctionUrl, {
@@ -58,13 +70,16 @@ async function requestAiViaEdgeFunction(edgeFunctionUrl: string, request: AiRequ
       user: request.user,
       imageDataUrl: request.imageDataUrl ?? undefined,
     }),
-  });
+  }, request.timeoutMs);
   } catch {
     // The request never produced an HTTP response: the proxy is unreachable
     // (local Supabase down, or a misconfigured remote URL), or the gateway
     // dropped an error response before the browser could read it (which is
     // how a provider overload surfaces here after the proxy's retries). The
     // client cannot distinguish these, so stay honest and actionable.
+    // The gateway turns a request without a session away in the same silent
+    // way, and then signing in is what helps.
+    if (!token && navigator.onLine) throw new SignInNeeded(t("ai.loginRequired"));
     throw new Error(t("ai.unavailable"));
   }
   if (!response.ok) {
@@ -73,9 +88,8 @@ async function requestAiViaEdgeFunction(edgeFunctionUrl: string, request: AiRequ
     // rejected (stale, or issued by a different Supabase instance). Give an
     // actionable message instead of a bare HTTP status.
     if (response.status === 401) {
-      throw new Error(token
-        ? t("ai.sessionExpired")
-        : t("ai.loginRequired"));
+      if (!token) throw new SignInNeeded(t("ai.loginRequired"));
+      throw new Error(t("ai.sessionExpired"));
     }
     throw new Error(t("ai.requestFailed", { status: response.status }));
   }
@@ -143,7 +157,7 @@ async function requestOpenAi(baseUrl: string, apiKey: string, model: string, req
       messages,
       response_format: { type: "json_object" },
     }),
-  });
+  }, request.timeoutMs);
   if (!response.ok) {
     throw new Error(t("ai.requestFailed", { status: response.status }));
   }
@@ -172,6 +186,7 @@ async function requestGemini(baseUrl: string, apiKey: string, model: string, req
         generationConfig: { responseMimeType: "application/json" },
       }),
     },
+    request.timeoutMs,
   );
   if (!response.ok) {
     throw new Error(t("ai.requestFailed", { status: response.status }));
@@ -203,6 +218,6 @@ export async function requestAiJson(request: AiRequest): Promise<AiResult> {
       : await requestOpenAi(baseUrl, config.apiKey, model, request);
     return { ok: true, data };
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : t("ai.requestError") };
+    return { ok: false, message: error instanceof Error ? error.message : t("ai.requestError"), ...(error instanceof SignInNeeded ? { signedOut: true } : {}) };
   }
 }

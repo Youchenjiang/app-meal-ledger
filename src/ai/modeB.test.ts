@@ -31,8 +31,8 @@ describe("mode B step sequence", () => {
     expect(modeBStepsFor("expense")).toEqual(["date", "kind", "account", "category", "counterparty", "itemName", "amount"]);
   });
 
-  test("inserts a transfer destination and drops the category step for transfers", () => {
-    expect(modeBStepsFor("transfer")).toEqual(["date", "kind", "account", "transferAccount", "counterparty", "itemName", "amount"]);
+  test("inserts a transfer destination and drops category, shop, and item for transfers", () => {
+    expect(modeBStepsFor("transfer")).toEqual(["date", "kind", "account", "transferAccount", "amount"]);
   });
 });
 

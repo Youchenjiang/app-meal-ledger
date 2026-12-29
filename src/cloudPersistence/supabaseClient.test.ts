@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { createSupabasePersistenceClient, createSupabaseReferenceBootstrapClient, type RawSupabaseClient } from "./supabaseClient";
+import { createSupabasePersistenceClient, createSupabaseReader, createSupabaseReferenceBootstrapClient, type RawSupabaseClient } from "./supabaseClient";
 
 function rawClient(): RawSupabaseClient & { upsert: ReturnType<typeof vi.fn>; eq: ReturnType<typeof vi.fn> } {
   const upsert = vi.fn(() => Promise.resolve({ data: null, error: null }));
@@ -41,5 +41,28 @@ describe("Supabase client boundary", () => {
     const result = await client.from("categories").upsert([{ name: "Daily" }], { onConflict: "user_id,name" }).select("id,name");
 
     expect(result).toEqual({ data: [{ id: "remote-1", name: "Daily" }], error: null });
+  });
+
+  test("reads a table page by page until it ends, and hands over nothing after an error", async () => {
+    const all = Array.from({ length: 2500 }, (_, id) => ({ id }));
+    const ranges: number[] = [];
+    const raw = (failAt?: number) => ({
+      from: () => ({
+        select: () => {
+          const query = {
+            order: () => query,
+            range: (from: number, to: number) => {
+              ranges.push(from);
+              return Promise.resolve(from === failAt ? { data: null, error: { message: "offline" } } : { data: all.slice(from, to + 1), error: null });
+            },
+          };
+          return query;
+        },
+      }),
+    }) as unknown as RawSupabaseClient;
+
+    expect((await createSupabaseReader(raw()).rows("ledger_records", "id", ["id"])).data).toHaveLength(2500);
+    expect(ranges).toEqual([0, 1000, 2000]);
+    expect(await createSupabaseReader(raw(1000)).rows("ledger_records", "id", ["id"])).toEqual({ data: [], error: { message: "offline" } });
   });
 });

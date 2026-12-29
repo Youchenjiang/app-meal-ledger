@@ -35,6 +35,7 @@ function client(options: { existing?: CloudRow | null; failTable?: string; rpc?:
     } : {}),
     from(table: string) {
       return {
+        remove: () => Promise.resolve({ error: null }),
         select() {
           return {
             eq() { return this; },

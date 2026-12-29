@@ -55,11 +55,14 @@ function writeStoredLocale(locale: LocaleCode): void {
   }
 }
 
-// Spec: "WHEN no language preference exists THE SYSTEM SHALL default to
-// zh-TW for users whose browser language starts with zh, and en-US otherwise."
+// Spec: WHEN no language preference exists THE SYSTEM SHALL default to zh-TW
+// for users whose browser lists Chinese at any place, or whose clock is set to
+// Taiwan, and to en-US otherwise. Many phones in Taiwan are kept in English.
 export function detectBrowserLocale(): LocaleCode {
   if (typeof navigator === "undefined") return "zh-TW";
-  return navigator.language.toLowerCase().startsWith("zh") ? "zh-TW" : "en-US";
+  const languages = navigator.languages?.length ? navigator.languages : [navigator.language];
+  if (languages.some((language) => language.toLowerCase().startsWith("zh"))) return "zh-TW";
+  return Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Taipei" ? "zh-TW" : "en-US";
 }
 
 export function resolveInitialLocale(): LocaleCode {

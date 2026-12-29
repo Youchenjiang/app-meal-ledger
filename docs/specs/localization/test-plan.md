@@ -22,7 +22,7 @@ Test missing `zh-TW` keys fall back to `en-US`.
 
 Test dates display with the selected locale.
 
-Test TWD, JPY, and USD amounts display with the selected locale and currency code.
+Test that TWD amounts display with `$`, and JPY and USD amounts with their currency code.
 
 Test locale formatting does not mutate stored draft data.
 

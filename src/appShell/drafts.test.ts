@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { canCreateManualDraft, createTransactionDraft, monthToPeriodRange, type DraftForm } from "./drafts";
+import { canCreateManualDraft, createTransactionDraft, monthToPeriodRange, withBlankNames, type DraftForm } from "./drafts";
 
 const completeExpense: DraftForm = {
   date: "2026-07-11",
@@ -45,22 +45,21 @@ const canCreate = (form: DraftForm) => canCreateManualDraft(form, accounts);
 const createDraft = (form: DraftForm, id: string) => createTransactionDraft(form, id, accounts);
 
 describe("manual transaction drafts", () => {
-  test.each(["account", "category", "counterparty", "itemName", "amount"] as const)("rejects blank expense %s after trimming", (field) => {
+  test.each(["account", "category", "amount"] as const)("rejects blank expense %s after trimming", (field) => {
     expect(canCreate({ ...completeExpense, [field]: "   " })).toBe(false);
   });
 
-  test("accepts fixed missing-value labels but rejects arbitrary replacements", () => {
-    const missingExpense = {
-      ...completeExpense,
-      counterparty: "商家不詳",
-      counterpartyMissing: true,
-      itemName: "品項不詳",
-      itemNameMissing: true,
-    };
+  test("an expense without a shop or an item is saved as unknown, whatever the old flags say", () => {
+    expect(createDraft({ ...completeExpense, counterparty: "  ", itemName: "" }, "d")).toMatchObject({
+      counterparty: "商家不詳", counterpartyMissing: true, itemName: "品項不詳", itemNameMissing: true,
+    });
+    expect(createDraft({ ...completeExpense, counterparty: "全聯", counterpartyMissing: true }, "d")).toMatchObject({ counterparty: "全聯", counterpartyMissing: false });
+    expect(canCreate({ ...completeExpense, kind: "income", counterparty: "" })).toBe(false);
+  });
 
-    expect(canCreate(missingExpense)).toBe(true);
-    expect(canCreate({ ...missingExpense, counterparty: "Unknown merchant" })).toBe(false);
-    expect(canCreate({ ...missingExpense, itemName: "Unknown item" })).toBe(false);
+  test("an unknown name is an empty field when the form opens again", () => {
+    const saved = createDraft({ ...completeExpense, counterparty: "", itemName: "茶" }, "d");
+    expect(withBlankNames(saved as DraftForm)).toMatchObject({ counterparty: "", counterpartyMissing: false, itemName: "茶" });
   });
 
   test("allows auto-record only for complete fixed-amount records", () => {

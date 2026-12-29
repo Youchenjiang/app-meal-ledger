@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Mic } from "lucide-react";
 import { t } from "../i18n";
 import { useI18n } from "../i18n/react";
 import type { TransactionDraft } from "../appShell/drafts";
 import type { LocalAccount } from "../manualLedger/accounts";
+import type { LocalLedgerRecord } from "../manualLedger/records";
+import { BudgetNote } from "../overview/BudgetNote";
 import { isAiConfigured } from "./config";
+import { aiIsResting, noteAiResult } from "./availability";
 import { requestAiJson } from "./client";
 import { DEFAULT_AI_ENTITY_POLICY, type AiEntityPolicy } from "./entityPolicy";
 import {
   buildFieldCorrectionSystemPrompt,
   buildModeBDraft,
+  canSkipField,
   localToday,
   modeBFieldLabel,
   modeBFieldPrompt,
@@ -17,12 +22,16 @@ import {
   parseSpokenDate,
   type ModeBField,
 } from "./modeB";
+import { readPendingSteps, writePendingSteps } from "./pendingCapture";
 import type { NewEntityCarrier } from "./parse";
+import { readSpokenField } from "./spokenField";
 import { speechRecognition, type SpeechRecognitionLike } from "./speech";
 
 export type ModeBPanelProps = Readonly<{
   accounts: Array<{ name: string; currency: string }>;
   categories: string[];
+  // Filled in when the account step opens: the account used last.
+  defaultAccount?: string;
   entityPolicy?: AiEntityPolicy;
   // Creates the not-yet-existing accounts/categories the user mentioned
   // (ADR 0012), right before the confirmed write. Returns the created
@@ -32,7 +41,15 @@ export type ModeBPanelProps = Readonly<{
   // for this write so validation sees them before the caller re-renders.
   onSaveRecord: (draft: TransactionDraft, extraAccounts?: LocalAccount[]) => string | null;
   onSaveDraft?: (draft: TransactionDraft) => void;
+  // Takes back the record that was just saved.
+  onUndoSave?: (draftIds: string[]) => void;
+  onOpenLedger?: () => void;
+  // Everything recorded, to say what is left of the budget after a save.
+  records?: readonly LocalLedgerRecord[];
 }>;
+
+// One field is one short answer; past this, typing it is faster than waiting.
+const FIELD_TIMEOUT_MS = 8_000;
 
 function micNoteText(
   starting: boolean,
@@ -88,19 +105,33 @@ function useModeBSpeech({
 
   const applyTranscript = (field: ModeBField, raw: string) => {
     setTranscript(raw);
+    const today = localToday();
+    // Most answers are plain enough to read here, with no wait and nothing sent.
+    const read = readSpokenField(field, raw, { accounts, categories, today });
+    if (read) {
+      onTranscript(field, raw, read);
+      return;
+    }
     if (!configured) {
       onTranscript(field, raw, "");
       return;
     }
+    // The model failed a moment ago: what was heard goes in as it is.
+    if (aiIsResting()) {
+      onTranscript(field, raw, "");
+      return;
+    }
     setCorrecting(true);
-    const today = localToday();
     requestAiJson({
       system: buildFieldCorrectionSystemPrompt(field, { accounts, categories, today, entityPolicy }),
       user: raw,
+      timeoutMs: FIELD_TIMEOUT_MS,
     })
       .then((result) => {
+        noteAiResult(result.ok);
         onTranscript(field, raw, result.ok ? parseFieldCorrection(result.data) : "");
       })
+      .catch(() => onTranscript(field, raw, ""))
       .finally(() => setCorrecting(false));
   };
 
@@ -131,7 +162,7 @@ function useModeBSpeech({
     recognition.onresult = (event) => {
       const last = event.results[event.results.length - 1];
       const text = last?.[0]?.transcript ?? "";
-      if (last?.[0]?.isFinal) {
+      if (last?.isFinal) {
         lastInterim = "";
         setLiveText("");
         applyTranscript(currentField, text);
@@ -194,25 +225,45 @@ function useModeBSpeech({
 function useModeBCapture({
   accounts,
   categories,
+  defaultAccount,
   entityPolicy,
   onResolveNewEntities,
   onSaveRecord,
   onSaveDraft,
+  onUndoSave,
 }: Readonly<{
   accounts: ModeBPanelProps["accounts"];
   categories: string[];
+  defaultAccount?: string;
   entityPolicy: AiEntityPolicy;
   onResolveNewEntities: ModeBPanelProps["onResolveNewEntities"];
   onSaveRecord: ModeBPanelProps["onSaveRecord"];
   onSaveDraft: ModeBPanelProps["onSaveDraft"];
+  onUndoSave: ModeBPanelProps["onUndoSave"];
 }>) {
-  const [values, setValues] = useState<Partial<Record<ModeBField, string>>>({});
-  const [step, setStep] = useState(0);
-  const [inputValue, setInputValue] = useState("");
+  const { t } = useI18n();
+  // What most entries say for these fields. Filled in beforehand, so an
+  // ordinary expense of today is a tap per field instead of a sentence.
+  const usual = (field: ModeBField | undefined): string => {
+    if (field === "date") return localToday();
+    if (field === "kind") return t("kind.expense");
+    return field === "account" ? defaultAccount ?? "" : "";
+  };
+  const [pending] = useState(readPendingSteps);
+  const [values, setValues] = useState(pending.values);
+  const [step, setStep] = useState(pending.step);
+  const [inputValue, setInputValue] = useState(() => {
+    const field = modeBStepsFor(pending.values.kind)[pending.step];
+    return pending.values[field] ?? usual(field);
+  });
   const [corrected, setCorrected] = useState<string | null>(null);
   const [error, setError] = useState("");
   // Which completion banner is showing after a confirmed write.
   const [done, setDone] = useState<"" | "saved" | "draft">("");
+  const [savedId, setSavedId] = useState("");
+
+  // Answers survive leaving the page; what is saved no longer waits.
+  useEffect(() => writePendingSteps(done ? { values: {}, step: 0 } : { values, step }), [done, step, values]);
 
   const steps = useMemo(() => modeBStepsFor(values.kind), [values.kind]);
   const isComplete = step >= steps.length;
@@ -232,15 +283,14 @@ function useModeBCapture({
 
   const enterField = (index: number) => {
     setStep(index);
-    setInputValue(values[steps[index]] ?? "");
+    setInputValue(values[steps[index]] ?? usual(steps[index]));
     setCorrected(null);
     setError("");
   };
 
-  const { t } = useI18n();
   const confirmField = () => {
     const value = inputValue.trim();
-    if (!value) {
+    if (!value && !canSkipField(currentField, values.kind)) {
       setError(t("ai.fieldBlank"));
       return;
     }
@@ -251,7 +301,7 @@ function useModeBCapture({
     // destination step and drops the category step); the counter advancing
     // by one still lands on the right next field.
     setStep((current) => current + 1);
-    setInputValue("");
+    setInputValue(usual(modeBStepsFor(nextValues.kind)[step + 1]));
     setCorrected(null);
     setError("");
   };
@@ -264,7 +314,7 @@ function useModeBCapture({
   const resetAll = () => {
     setValues({});
     setStep(0);
-    setInputValue("");
+    setInputValue(usual("date"));
     setCorrected(null);
     setError("");
     setDone("");
@@ -301,7 +351,14 @@ function useModeBCapture({
       setError(saveReason);
       return;
     }
+    setSavedId(result.draft.id);
     setDone("saved");
+  };
+
+  // Back to the summary with every field as it was, ready to be corrected.
+  const undoSave = () => {
+    onUndoSave?.([savedId]);
+    setDone("");
   };
 
   const saveDraft = () => {
@@ -334,6 +391,7 @@ function useModeBCapture({
     retryField,
     resetAll,
     save,
+    undoSave,
     saveDraft,
     handleTranscript,
     setError,
@@ -343,13 +401,18 @@ function useModeBCapture({
 export function ModeBPanel({
   accounts,
   categories,
+  defaultAccount,
   entityPolicy = DEFAULT_AI_ENTITY_POLICY,
   onResolveNewEntities,
   onSaveRecord,
   onSaveDraft,
+  onUndoSave,
+  onOpenLedger,
+  records = [],
 }: ModeBPanelProps) {
+  const { t } = useI18n();
   const configured = isAiConfigured();
-  const capture = useModeBCapture({ accounts, categories, entityPolicy, onResolveNewEntities, onSaveRecord, onSaveDraft });
+  const capture = useModeBCapture({ accounts, categories, defaultAccount, entityPolicy, onResolveNewEntities, onSaveRecord, onSaveDraft, onUndoSave });
   const speech = useModeBSpeech({
     configured,
     currentField: capture.currentField,
@@ -363,10 +426,20 @@ export function ModeBPanel({
   const micNote = micNoteText(speech.starting, speech.listening, hasTranscript, capture.corrected, capture.inputValue);
 
   if (capture.done) {
-    return <ModeBDoneView done={capture.done} onReset={capture.resetAll} />;
+    return (
+      <ModeBDoneView
+        done={capture.done}
+        records={records}
+        onReset={() => {
+          capture.resetAll();
+          speech.clearTranscript();
+        }}
+        onUndo={capture.done === "saved" && onUndoSave ? capture.undoSave : undefined}
+        onOpenLedger={onOpenLedger}
+      />
+    );
   }
 
-  const { t } = useI18n();
   return (
     <div className="mode-b-panel">
       <p className="field-help">
@@ -390,6 +463,7 @@ export function ModeBPanel({
           correcting={speech.correcting}
           micNote={micNote}
           inputValue={capture.inputValue}
+          canSkip={canSkipField(capture.currentField, capture.values.kind)}
           onToggleListening={speech.toggleListening}
           onInputChange={capture.setInputValue}
           onRetry={() => {
@@ -440,7 +514,7 @@ function ModeBProgress({
         {steps.slice(0, step).map((field) => (
           <span className="mode-b-chip" key={field}>
             <span>{modeBFieldLabel(field)}</span>
-            <b>{values[field]}</b>
+            <b>{values[field] || t("ai.leftBlank")}</b>
           </span>
         ))}
       </div>
@@ -448,16 +522,27 @@ function ModeBProgress({
   );
 }
 
-function ModeBDoneView({ done, onReset }: Readonly<{ done: "saved" | "draft"; onReset: () => void }>) {
+function ModeBDoneView({ done, records, onReset, onUndo, onOpenLedger }: Readonly<{
+  done: "saved" | "draft";
+  records: readonly LocalLedgerRecord[];
+  onReset: () => void;
+  onUndo?: () => void;
+  onOpenLedger?: () => void;
+}>) {
   const { t } = useI18n();
   return (
     <div className="mode-b-panel">
       <div className="mode-b-done">
         <span className="mode-b-done-icon">✓</span>
         <p>{done === "saved" ? t("ai.confirmedWritten") : t("ai.savedToQueue")}</p>
+        {done === "saved" ? <BudgetNote records={records} /> : null}
         <button className="primary-action" type="button" onClick={onReset}>
-          {t("ai.restart")}
+          {t("ai.recordAnother")}
         </button>
+        <div className="mode-b-done-links">
+          {onUndo ? <button className="quiet-action" type="button" onClick={onUndo}>{t("ai.undo")}</button> : null}
+          {onOpenLedger ? <button className="quiet-action" type="button" onClick={onOpenLedger}>{t("ai.openLedger")}</button> : null}
+        </div>
       </div>
     </div>
   );
@@ -474,6 +559,7 @@ function ModeBStage({
   correcting,
   micNote,
   inputValue,
+  canSkip,
   onToggleListening,
   onInputChange,
   onRetry,
@@ -489,6 +575,7 @@ function ModeBStage({
   correcting: boolean;
   micNote: string;
   inputValue: string;
+  canSkip: boolean;
   onToggleListening: () => void;
   onInputChange: (value: string) => void;
   onRetry: () => void;
@@ -522,6 +609,7 @@ function ModeBStage({
         listening={listening}
         correcting={correcting}
         inputValue={inputValue}
+        canSkip={canSkip}
         onRetry={onRetry}
         onConfirm={onConfirm}
       />
@@ -553,7 +641,7 @@ function ModeBMicControl({
         aria-label={active ? t("ai.stopListening") : t("ai.sayIt")}
         onClick={onToggle}
       >
-        🎙
+        <Mic size={36} aria-hidden="true" />
       </button>
       <div className={`mode-b-wave${listening ? " on" : ""}`} aria-hidden="true">
         <i /><i /><i /><i /><i /><i /><i />
@@ -608,6 +696,7 @@ function ModeBStageActions({
   listening,
   correcting,
   inputValue,
+  canSkip,
   onRetry,
   onConfirm,
 }: Readonly<{
@@ -615,6 +704,7 @@ function ModeBStageActions({
   listening: boolean;
   correcting: boolean;
   inputValue: string;
+  canSkip: boolean;
   onRetry: () => void;
   onConfirm: () => void;
 }>) {
@@ -624,8 +714,8 @@ function ModeBStageActions({
       <button className="secondary-action" type="button" onClick={onRetry} disabled={!hasTranscript || listening}>
         {t("ai.sayAgain")}
       </button>
-      <button className="primary-action" type="button" onClick={onConfirm} disabled={!inputValue.trim() || listening || correcting}>
-        {t("ai.fillField")}
+      <button className="primary-action" type="button" onClick={onConfirm} disabled={(!inputValue.trim() && !canSkip) || listening || correcting}>
+        {t(inputValue.trim() || !canSkip ? "ai.fillField" : "ai.skipField")}
       </button>
     </div>
   );
@@ -652,7 +742,7 @@ function ModeBSummaryView({
         {steps.map((field) => (
           <div className="mode-b-s-row" key={field}>
             <dt>{modeBFieldLabel(field)}</dt>
-            <dd>{values[field]}</dd>
+            <dd>{values[field] || t("ai.leftBlank")}</dd>
           </div>
         ))}
       </div>

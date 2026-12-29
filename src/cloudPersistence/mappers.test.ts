@@ -80,6 +80,7 @@ describe("cloud row mappers", () => {
       currency: "TWD",
       account_type: "cash",
       allow_negative_balance: true,
+      disabled_at: null,
     });
   });
 
@@ -235,6 +236,12 @@ describe("cloud row mappers", () => {
       expect(result.value.refundLinks[0]).toMatchObject({ refund_subtype: "refund" });
       expect(result.value.ledgerRecordTags[0]).toMatchObject({ tag_id: "77777777-7777-4777-8777-777777777777" });
     }
+  });
+
+  test("backs up a shop refund that names no expense, but not such a payback", () => {
+    const shop = mapLedgerRecord(record({ kind: "refund", refundSubtype: "refund" }), "user-1", references);
+    expect(shop).toMatchObject({ ok: true, value: { refundLinks: [] } });
+    expect(mapLedgerRecord(record({ kind: "refund", refundSubtype: "payback" }), "user-1", references)).toMatchObject({ ok: false });
   });
 
   test("rejects ambiguous multiple payback links without allocations", () => {

@@ -39,10 +39,16 @@ WHEN primary navigation is visible
 THE SYSTEM SHALL render 新增 (Add) as the center item, visually dominant as a raised circular "+" button that links to /capture.
 
 WHEN the user selects 概覽 (Overview)
-THE SYSTEM SHALL show account summary, confirmed ledger records, and draft review status placeholders.
+THE SYSTEM SHALL show, in this order, what was spent today and this month, where this month's spending went by category, the latest entries, and each account's balance summary. Totals are kept per currency, refunds lower spending, and transfers, added funds, and voided entries count as neither spending nor income.
 
 WHEN the user selects 明細 (Ledger)
-THE SYSTEM SHALL show an empty confirmed ledger state and any local drafts waiting for review.
+THE SYSTEM SHALL show the confirmed records grouped by day, newest first, with each day's spending and income, plus any local drafts waiting for review; or an empty confirmed ledger state when there are none.
+
+WHEN the ledger spans more than one month
+THE SYSTEM SHALL show each month's spending and income above its days.
+
+WHEN the user sorts by anything other than date
+THE SYSTEM SHALL show one flat list in which each record carries its own date.
 
 WHEN the user selects 新增 (Add)
 THE SYSTEM SHALL show the voice-capture flow (mode A 整段口說 / mode B 逐欄口說) defined by the [voice capture spec](../voice-capture/requirements.md); manual entry, scan, meal, and attachment tools are not part of the 新增 page.

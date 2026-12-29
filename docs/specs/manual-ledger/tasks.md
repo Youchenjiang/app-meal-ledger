@@ -2,7 +2,7 @@
 
 ## Current Implementation Boundary
 
-The current branch implements the first local Manual Ledger slice. Valid manual entries create official local-only records, persist in browser storage, preserve audit events, expose stable idempotency keys, support local edit/void lifecycle actions, project per-account reports, represent explicitly unavailable expense merchant/item fields with fixed system labels, store recurrence intent with local pause/resume/cancel controls, convert unresolved expenses in place while preserving record identity, provide selectable inline-created income/funding sources, validate CSV files, preview legacy header mappings, classify rows and ambiguous category aliases for review, confirm valid CSV rows through the shared official-record boundary, and offer clean CSV/JSON plus multi-table ZIP exports without media bytes. The Capture shell now uses a compact intent picker, direct camera capture plus gallery multi-select for meals, and account sign-out is available from Settings rather than every page header. Cloud sync, scheduled next-cycle generation, durable cross-device review state, media workflows, and advanced debt tracking remain outside this slice.
+The current branch implements the first local Manual Ledger slice. Valid manual entries create official local-only records, persist in browser storage, preserve audit events, expose stable idempotency keys, support local edit/void lifecycle actions, project per-account reports, represent expense merchant/item fields left empty with fixed system labels, store recurrence intent with local pause/resume/cancel controls, convert unresolved expenses in place while preserving record identity, provide selectable inline-created income/funding sources, validate CSV files, preview legacy header mappings, classify rows and ambiguous category aliases for review, confirm valid CSV rows through the shared official-record boundary, and offer clean CSV/JSON plus multi-table ZIP exports without media bytes. The Capture shell now uses a compact intent picker, direct camera capture plus gallery multi-select for meals, and account sign-out is available from Settings rather than every page header. Cloud sync, durable cross-device review state, media workflows, and advanced debt tracking remain outside this slice.
 
 ## Task 1: Define Form State And Kind Configuration
 
@@ -26,7 +26,7 @@ Expected verification:
 
 ## Task 3: Implement Expense And Income Forms
 
-Status: Partial. Expense and income records save locally as official records, history suggestions are available, explicitly unavailable expense merchant/item fields use fixed labels and persisted flags, and income/funding sources can be selected or created inline. Richer category management remains.
+Status: Partial. Expense and income records save locally as official records, history suggestions are available, expense merchant/item fields left empty get fixed labels and persisted flags, and income/funding sources can be selected or created inline. Richer category management remains.
 
 Add expense and income validation, fixed missing merchant/item controls, and inline category/source creation.
 
@@ -104,7 +104,7 @@ Expected verification:
 
 ## Task 9: Add Recurrence Intent Control
 
-Status: Complete for local recurrence intent and lifecycle controls. Scheduled generation of future records remains outside this slice.
+Status: Complete on this device, including recording or asking about each month when it comes due (`src/manualLedger/repeats.ts`). Repeats are not in the cloud, so they do not come back on another device.
 
 Add recurrence choice and auto-record safety disabling.
 

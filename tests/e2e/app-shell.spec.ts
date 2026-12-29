@@ -20,7 +20,7 @@ async function openWorkspace(page: Page) {
 
 async function addAccount(page: Page, name: string) {
   await page.getByRole("button", { name: "設定", exact: true }).click();
-  await page.getByRole("tab", { name: "相關設定", exact: true }).click();
+  await page.getByRole("tab", { name: "帳戶", exact: true }).click();
   await page.getByLabel("帳戶名稱").fill(name);
   await page.getByRole("button", { name: "新增帳戶" }).click();
   await expect(page.getByLabel("可用帳戶")).toContainText(name);
@@ -64,12 +64,12 @@ test("creates a local official record and shows it in Ledger", async ({ page }) 
   await page.getByLabel("金額", { exact: true }).fill("417");
   await page.getByRole("button", { name: "儲存記錄" }).click();
 
-  await expect(page.getByText("記錄已存入本機明細。")).toBeVisible();
+  await expect(page.getByText("已存入明細。")).toBeVisible();
   await page.getByRole("button", { name: "開啟明細" }).click();
 
   await expect(page.getByRole("heading", { name: "明細", exact: true })).toBeVisible();
   await expect(page.getByLabel("已確認的明細記錄")).toContainText("全聯");
-  await expect(page.getByText("尚無已確認的明細記錄。")).not.toBeVisible();
+  await expect(page.getByText("還沒有明細。")).not.toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -98,14 +98,14 @@ test("keeps compact ledger rows readable at 320px", async ({ page }) => {
     const name = element.querySelector(".record-name")?.getBoundingClientRect();
     const meta = element.querySelector(".record-meta")?.getBoundingClientRect();
     const detail = element.querySelector(".record-detail-line");
-    const iconTops = [...element.querySelectorAll(".record-actions button")].map((button) => Math.round(button.getBoundingClientRect().top));
+    const target = element.querySelector(".record-open")?.getBoundingClientRect();
     return {
       rowHeight: cardBox.height,
       nameWidth: Math.round(name?.width ?? 0),
       metaWidth: Math.round(meta?.width ?? 0),
       detailWidth: Math.ceil(detail?.getBoundingClientRect().width ?? 0),
       detailScrollWidth: detail?.scrollWidth ?? 0,
-      iconRows: new Set(iconTops).size,
+      targetHeight: Math.round(target?.height ?? 0),
     };
   }));
   // The name must stay visible (it collapsed to 0px before the two-line layout).
@@ -118,11 +118,10 @@ test("keeps compact ledger rows readable at 320px", async ({ page }) => {
   // column and shared its track with the status badge.
   expect(metrics[0].detailWidth).toBeGreaterThan(50);
   expect(metrics[0].detailScrollWidth).toBeLessThanOrEqual(metrics[0].detailWidth + 1);
-  // The two icon actions must stay on a single row.
-  expect(metrics[0].iconRows).toBe(1);
-  // Below the 440px breakpoint the meta wraps to its own row, so a row is three
-  // text lines tall there but never more.
-  expect(metrics[0].rowHeight).toBeLessThan(100);
+  // The whole row opens the entry, so it has to be a comfortable tap target.
+  expect(metrics[0].targetHeight).toBeGreaterThanOrEqual(44);
+  // Two text lines at every width.
+  expect(metrics[0].rowHeight).toBeLessThan(70);
   expect(errors).toEqual([]);
 });
 
@@ -133,7 +132,7 @@ test("opens the account page with provider sign-in actions", async ({ page }) =>
   // /account merged into Settings: the 登入 section is the default tab.
   await page.getByRole("button", { name: "設定", exact: true }).click();
 
-  await expect(page.getByRole("heading", { name: "選用雲端同步", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "雲端備份", exact: true })).toBeVisible();
   expect(page.url()).toMatch(/\/settings$/);
   const emailInput = page.getByLabel("電子郵件", { exact: true });
   if (await emailInput.count()) {
@@ -143,7 +142,7 @@ test("opens the account page with provider sign-in actions", async ({ page }) =>
     await expect(page.getByRole("button", { name: "使用 Google 繼續", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "使用 Facebook 繼續", exact: true })).toBeVisible();
   } else {
-    await expect(page.getByText("此本機預覽中無法使用雲端驗證。", { exact: false })).toBeVisible();
+    await expect(page.getByText("這個版本不能登入，資料只存在這台裝置。", { exact: false })).toBeVisible();
   }
   await expectNoHorizontalOverflow(page);
 
@@ -172,9 +171,9 @@ test("captures a meal with multiple photos without a ledger write", async ({ pag
   ]);
   await page.getByRole("button", { name: "儲存餐點" }).click();
 
-  await expect(page.getByText("餐點已存至本機,含 2 張照片。")).toBeVisible();
+  await expect(page.getByText("餐點記好了。")).toBeVisible();
   await page.getByRole("button", { name: "明細", exact: true }).click();
-  await expect(page.getByText("尚無已確認的明細記錄。")).toBeVisible();
+  await expect(page.getByText("還沒有明細。")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -184,18 +183,19 @@ test("keeps invoice scans in review without creating a ledger record", async ({ 
   await openWorkspace(page);
   await page.getByRole("button", { name: "專區" }).click();
   await page.getByRole("button", { name: /掃描發票/ }).click();
-  await page.getByLabel("掃描圖片").setInputFiles({
+  await page.getByLabel("發票或收據照片").setInputFiles({
     name: "invoice.jpg",
     mimeType: "image/jpeg",
     buffer: Buffer.from("invoice"),
   });
-  await page.getByRole("button", { name: "保留掃描草稿" }).click();
-
-  await expect(page.getByText("1 筆掃描草稿已存至本機待審核。")).toBeVisible();
   await expect(page.getByText("invoice.jpg")).toBeVisible();
+  // The photo itself is kept by the browser, so it is still there after a reload.
+  await page.reload();
+  await page.getByRole("button", { name: /掃描發票/ }).click();
+  await expect(page.getByRole("img", { name: "invoice.jpg 的預覽" })).toBeVisible();
   await page.getByRole("button", { name: /^明細/u }).click();
-  await expect(page.getByRole("button", { name: /^明細/u }).locator(".nav-badge")).toHaveText("1");
-  await expect(page.getByText("尚無已確認的明細記錄。")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^專區/u }).locator(".nav-badge")).toHaveText("1");
+  await expect(page.getByText("還沒有明細。")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -244,7 +244,7 @@ test("keeps the account page compact and aligned on mobile", async ({ page }) =>
 
   await openWorkspace(page);
   await page.getByRole("button", { name: "設定", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "選用雲端同步", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "雲端備份", exact: true })).toBeVisible();
   const tabRows = await page.getByRole("tab").evaluateAll((tabs) => new Set(tabs.map((tab) => Math.round(tab.getBoundingClientRect().top))).size);
   expect(tabRows).toBe(1);
   await expectNoHorizontalOverflow(page);
@@ -259,7 +259,14 @@ test("keeps mobile navigation usable without horizontal overflow", async ({ page
   await page.getByRole("button", { name: "專區" }).click();
   await expect(page.getByRole("heading", { name: "專區", exact: true })).toBeVisible();
   await expect(page.locator(".capture-intent-button")).toHaveCount(6);
-  await expect(page.getByRole("heading", { name: "你要記錄什麼?" })).toBeVisible();
+  // The browser's blue flash would draw a square behind the raised button.
+  expect(await page.locator(".nav-create").evaluate((item) => getComputedStyle(item).getPropertyValue("-webkit-tap-highlight-color"))).toBe("rgba(0, 0, 0, 0)");
+  // On a phone the question is there for screen readers only, and the choices
+  // take two rows, so the form below them fits the screen.
+  await expect(page.getByRole("heading", { name: "你要記錄什麼？" })).toHaveCount(1);
+  await expect(page.getByRole("toolbar", { name: "記錄類型" })).toBeVisible();
+  const rows = await page.locator(".capture-intent-button").evaluateAll((buttons) => new Set(buttons.map((button) => Math.round(button.getBoundingClientRect().top))).size);
+  expect(rows).toBe(2);
   await page.getByRole("button", { name: "明細", exact: true }).click();
   await expect(page.getByRole("heading", { name: "明細", exact: true })).toBeVisible();
   await expectHorizontallyWithinViewport(page, "nav[aria-label='MealLedger 導覽'] .nav-item");
@@ -543,7 +550,7 @@ test("keeps the first-account flow usable at 320px", async ({ page }) => {
 
   await openWorkspace(page);
   await page.getByRole("button", { name: "專區" }).click();
-  await page.getByRole("button", { name: "建立第一個帳戶" }).click();
+  await page.getByRole("button", { name: "建立別的帳戶" }).click();
 
   const dialog = page.getByRole("dialog", { name: "新增帳戶" });
   await expect(dialog).toBeVisible();
@@ -565,9 +572,9 @@ test("keeps compact navigation stable near its breakpoint", async ({ page }) => 
 
   await openWorkspace(page);
   await page.getByRole("button", { name: "設定", exact: true }).click();
-  await page.getByRole("tab", { name: "相關設定", exact: true }).click();
+  await page.getByRole("tab", { name: "帳戶", exact: true }).click();
   await expect(page.getByRole("heading", { name: "設定", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "明細帳戶", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "帳戶", exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   expect(errors).toEqual([]);
 });

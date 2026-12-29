@@ -28,7 +28,7 @@ describe("import row validation", () => {
     const [result] = validateImportRows([{ date: "2026-07-13", account: "Cash", amount: "70" }], accounts);
 
     expect(result.ok).toBe(false);
-    expect(result.errors).toContain("類型為必填,且必須是受支援的明細類型。");
+    expect(result.errors).toContain("看不出是支出、收入還是轉帳，請補上「類型」。");
   });
 
   test("validates same-currency and cross-currency transfer fields", () => {
@@ -38,7 +38,7 @@ describe("import row validation", () => {
     ], accounts);
 
     expect(sameCurrency.ok).toBe(false);
-    expect(sameCurrency.errors).toContain("來源與目標帳戶必須不同。");
+    expect(sameCurrency.errors).toContain("轉出和轉入要是不同的帳戶。");
     expect(crossCurrency).toMatchObject({ ok: true });
     expect(crossCurrency.normalized).toMatchObject({ target_currency: "JPY", currency: "TWD" });
   });
@@ -50,7 +50,7 @@ describe("import row validation", () => {
     ], accounts);
 
     expect(unresolved.errors).toContain("期間開始不得晚於期間結束。");
-    expect(payback.errors).toContain("還款需要連結一筆支出。");
+    expect(payback.errors).toContain("朋友還的錢要選原本是哪一筆支出。");
   });
 
   test("rejects invalid currency precision and unknown accounts", () => {

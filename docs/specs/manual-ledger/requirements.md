@@ -48,15 +48,18 @@ THE SYSTEM SHALL keep the same idempotency key across retries.
 ## Expense
 
 WHEN creating an expense
-THE SYSTEM SHALL require date, account, amount, merchant, item name or description, and category.
+THE SYSTEM SHALL require date, account, amount, and category.
 
-WHEN merchant is unknown
-THE SYSTEM SHALL let the user explicitly mark merchant missing and fill a fixed missing-merchant label.
+WHEN a new manual entry starts and an account exists
+THE SYSTEM SHALL preselect the account used last, or the first account.
 
-WHEN item name is unknown
-THE SYSTEM SHALL let the user explicitly mark item/name missing and fill a fixed missing-item label.
+WHEN the merchant or item name of an expense is left empty
+THE SYSTEM SHALL save it with the fixed 不詳 label and flag, without asking for a separate choice.
 
-WHEN merchant or item name is marked missing
+WHEN such an expense is opened again
+THE SYSTEM SHALL show the unknown name as an empty field that can be filled in later.
+
+WHEN merchant or item name is unknown
 THE SYSTEM SHALL not invent arbitrary values.
 
 ## Income
@@ -98,10 +101,13 @@ THE SYSTEM SHALL persist the transfer and a linked fee expense.
 WHEN a transfer is saved
 THE SYSTEM SHALL not count it as income or expense.
 
+WHEN an expense or income was money moved between the user's own accounts
+THE SYSTEM SHALL offer to turn it into a transfer in one step, keep its date, names, note and repeat, void the original, and offer one undo.
+
 ## Refund And Payback
 
 WHEN creating a refund
-THE SYSTEM SHALL require date, account, amount, merchant or source, category, and refund reason or linked expense when available.
+THE SYSTEM SHALL require date, account, amount, merchant or source, and category. The refund reason is optional and defaults to the refund type; the linked expenses are optional for a shop refund and required for a payback.
 
 WHEN the refund is a friend payback
 THE SYSTEM SHALL save it as `kind=refund` with `refund_subtype=payback`.
@@ -158,18 +164,26 @@ WHEN suggestions are shown
 THE SYSTEM SHALL visually distinguish suggested values from confirmed user input.
 
 WHEN the user accepts a suggestion
-THE SYSTEM SHALL apply it field by field.
+THE SYSTEM SHALL complete the name being typed and fill only fields that are still empty, plus the account the suggestion names.
 
-WHEN the user clears a suggested field
-THE SYSTEM SHALL clear only that field.
+WHEN a suggestion is offered
+THE SYSTEM SHALL show every value a tap would fill in.
 
 WHEN a suggestion includes amount, account, kind, recurrence, or official posting behavior
 THE SYSTEM SHALL require explicit user confirmation before save.
 
+## Changing Several Entries Together
+
+WHEN the user chooses several entries in the ledger
+THE SYSTEM SHALL give them one category in one step, change only entries the page shows, and offer one undo.
+
+WHEN an entry was changed again after that step
+THE SYSTEM SHALL keep the later change when the step is undone.
+
 ## Recurrence Intent
 
 WHEN saving income, expense, or transfer
-THE SYSTEM SHALL allow recurrence choice: current cycle only, prompt next cycle, or auto-record next cycle.
+THE SYSTEM SHALL allow recurrence choice: current cycle only, prompt next cycle, or auto-record next cycle, and a cycle of a week, a month, two months, a quarter, half a year, or a year.
 
 WHEN amount is variable or missing
 THE SYSTEM SHALL disallow auto-record and allow only current cycle or prompt next cycle.

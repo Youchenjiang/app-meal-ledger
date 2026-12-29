@@ -317,5 +317,5 @@ Exit criteria:
 - Full media backup export.
 - Strong multi-day native offline guarantee with Capacitor/SQLite.
 - Full debt tracking.
-- Budget limits and envelope budgeting.
+- Category budget limits and envelope budgeting.
 - Local/offline AI model.

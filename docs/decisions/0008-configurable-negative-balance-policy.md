@@ -19,7 +19,8 @@ editable accounts may hold a negative balance:
 - **Off by default** — preserves the current allow-negative model and stays
   consistent with the accounting rules.
 - When enabled, expenses and balance adjustments that would push an editable
-  account below zero are rejected.
+  account below zero are rejected. Changing an existing record is held to the
+  same check.
 
 ## Consequences
 

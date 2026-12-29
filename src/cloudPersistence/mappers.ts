@@ -1,7 +1,7 @@
 import { t } from "../i18n";
 import { parseMinorUnits } from "../manualLedger/money";
 import type { LocalAccount } from "../manualLedger/accounts";
-import type { LocalAuditEvent, LocalLedgerRecord } from "../manualLedger/records";
+import { refundedIds, type LocalAuditEvent, type LocalLedgerRecord } from "../manualLedger/records";
 import type { TransactionDraft } from "../appShell/drafts";
 import type { MealEntry } from "../captureMedia/meals";
 import type { TemporaryScan } from "../captureMedia/media";
@@ -44,6 +44,23 @@ export function stableCloudUuid(value: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(12, 15)}-8${hex.slice(15, 18)}-${hex.slice(18, 30)}`;
 }
 
+const restoredAccountPrefix = "cloud:";
+
+/** An account that came from the cloud keeps the id it has there, so a new name lands on the same account. */
+export function restoredAccountId(cloudId: string): string {
+  return `${restoredAccountPrefix}${cloudId}`;
+}
+
+export function cloudAccountId(accountId: string, userId: string): string {
+  return accountId.startsWith(restoredAccountPrefix)
+    ? accountId.slice(restoredAccountPrefix.length)
+    : stableCloudUuid(`account:${userId}:${accountId}`);
+}
+
+export function cloudRecordId(recordId: string, userId: string): string {
+  return isUuid(recordId) ? recordId : stableCloudUuid(`ledger:${userId}:${recordId}`);
+}
+
 function issue(code: CloudMappingIssue["code"], field: string, message: string): CloudMappingIssue {
   return { code, field, message };
 }
@@ -67,7 +84,7 @@ function ledgerReference(
   userId: string,
   field: string,
 ): CloudMappingResult<string> {
-  const remoteId = values?.[localId] ?? (isUuid(localId) ? localId : stableCloudUuid(`ledger:${userId}:${localId}`));
+  const remoteId = values?.[localId] ?? cloudRecordId(localId, userId);
   return remoteId
     ? { ok: true, value: remoteId }
     : { ok: false, issues: [issue("missing-reference", field, t("cloud.mappingNoReference", { id: localId }))] };
@@ -87,12 +104,13 @@ function collect<T>(results: CloudMappingResult<T>[]): CloudMappingIssue[] {
 
 export function mapLocalAccount(account: LocalAccount, userId: string): CloudRow {
   return {
-    id: stableCloudUuid(`account:${userId}:${account.id}`),
+    id: cloudAccountId(account.id, userId),
     user_id: userId,
     name: account.name,
     currency: account.currency?.trim().toUpperCase() || "TWD",
     account_type: account.accountType ?? "cash",
     allow_negative_balance: account.allowNegativeBalance ?? true,
+    disabled_at: account.closedAt ?? null,
   };
 }
 
@@ -348,10 +366,9 @@ function mapRefundLinks(
   const allocations = references.refundAllocations?.[record.id];
   if (allocations && allocations.length > 0) return mapRefundAllocations(record, userId, references, recordId, allocations);
 
-  const linkedIds = record.refundLinkedRecordIds ?? [];
-  if (linkedIds.length === 0 && record.refundLinkedRecordId) {
-    linkedIds.push(record.refundLinkedRecordId);
-  }
+  const linkedIds = refundedIds(record);
+  // Money back from a shop is recorded without naming the purchase.
+  if (linkedIds.length === 0 && record.refundSubtype === "refund") return { ok: true, value: [] };
   if (linkedIds.length !== 1) {
     return { ok: false, issues: [issue("missing-refund-allocation", "refundLinkedRecordIds", t("cloud.mappingRefundAllocation"))] };
   }

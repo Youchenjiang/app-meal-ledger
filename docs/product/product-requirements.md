@@ -642,7 +642,7 @@ Batch import resource limits:
 - `登山` should be available as an event and can also have suggested child categories.
 - Split bills and shared meals should be represented by accurate account cash flow first. Friend payback can be recorded as refund-like negative spending. Shared context can be stored as optional event/meal metadata. The app does not need full debt tracking in the first version.
 - A receipt or invoice can link to multiple user ledger records, but the user's ledger records only need to represent the user's own spending.
-- First version should not include full category budget limits, remaining-budget warnings, envelope budgeting, or monthly budget planning. The old spreadsheet's "新增預算" maps to `初始資金` or fund additions, not a spending-budget feature.
+- First version includes one monthly budget amount, with what is left of it on the overview (decided 2026-12-26). It should not include category budget limits, budget notifications, envelope budgeting, or planning across months. The old spreadsheet's "新增預算" maps to `初始資金` or fund additions, not a spending-budget feature.
 - MealLedger is a personal ledger first. It should not claim tax or legal compliance in the first version.
 - The data model should still preserve enough tags, events, categories, sources, invoice links, statement links, and source record ids to support future reimbursement or tax-oriented exports.
 - Future reimbursement exports should be filterable by date range, category, event, source, account, invoice link, statement link, and merchant. They should export structured fields and optional source identifiers, not image bytes.

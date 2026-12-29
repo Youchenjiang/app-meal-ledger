@@ -22,12 +22,12 @@ describe("media privacy and cleanup boundaries", () => {
     ]);
   });
 
-  test("propagates signed upload errors without exposing a storage URL", async () => {
+  test("reports a refused upload in plain words, without exposing a storage URL", async () => {
     const invoke = vi.fn().mockResolvedValue({ data: null, error: { message: "unauthorized" } });
 
     await expect(requestSignedUpload({ functions: { invoke } }, { contentType: "image/jpeg", kind: "meal-photo" })).resolves.toEqual({
       ok: false,
-      error: "unauthorized",
+      error: "連不上上傳的地方，請稍後再試。",
     });
   });
 
@@ -37,11 +37,11 @@ describe("media privacy and cleanup boundaries", () => {
 
     await expect(requestSignedUpload({ functions: { invoke: malformed } }, { contentType: "image/jpeg", kind: "receipt-scan" })).resolves.toEqual({
       ok: false,
-      error: "上傳端點回傳無效回應。",
+      error: "上傳沒有完成，請再試一次。",
     });
     await expect(requestSignedUpload({ functions: { invoke: publicUrlOnly } }, { contentType: "image/jpeg", kind: "receipt-scan" })).resolves.toEqual({
       ok: false,
-      error: "上傳端點回傳無效回應。",
+      error: "上傳沒有完成，請再試一次。",
     });
   });
 });

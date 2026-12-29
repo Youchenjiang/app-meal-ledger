@@ -26,9 +26,11 @@ V1 does not implement a full receivable/payable system.
 
 Shared payments are represented through accurate cash flow, refund/payback records, tags, links, and optional event context.
 
-### Budgeting
+### Budgeting Beyond One Monthly Amount
 
-V1 does not implement envelope budgeting, monthly category limits, remaining-budget warnings, or budget planning.
+On 2026-12-26 the product owner moved a simple monthly budget into V1: one amount for the whole month, with the overview showing what is left of it. See [settings](../specs/settings/design.md#monthly-budget).
+
+V1 does not implement envelope budgeting, monthly category limits, notifications about a budget, or budget planning across months.
 
 `初始資金` and fund additions are balance/funding records, not spending-budget features.
 

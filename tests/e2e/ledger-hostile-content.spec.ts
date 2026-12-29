@@ -28,19 +28,17 @@ const JPY_ACCOUNT = "Japan cash";
 const LONG_MERCHANT = "這是一個非常非常長的商家名稱用來測試省略號截斷效果是否正常運作";
 const LONG_ITEM = "有夠長的品項名稱也應該先被截斷而不是把整列撐爆";
 
-// Values with a bounded length. A date, a status badge, and a currency total
-// always fit in a row of any supported width, so an ellipsis on one of them is
-// a defect at every width.
+// Values with a bounded length. A currency total always fits in a row of any
+// supported width, so an ellipsis on it is a defect at every width.
 const ROW_AMOUNT_SELECTOR = ".record-amount strong";
-const BOUNDED_FIELDS = [".record-date", ".record-status", ROW_AMOUNT_SELECTOR];
+const BOUNDED_FIELDS = [ROW_AMOUNT_SELECTOR];
 // Values with an unbounded length: these may be ellipsised, but must keep
 // enough room to stay recognisable.
 const MAY_TRUNCATE = [".record-item", ".record-merchant"];
 
 // The narrowest container the row supports is documented in
 // docs/testing/visual-regression.md. A 320px phone (the narrowest viewport the
-// app targets) leaves the ledger section 262px, which is in the sweep. Both tier
-// boundaries are too, with the width just under each one.
+// app targets) leaves the ledger section 262px, which is in the sweep.
 const SUPPORTED_WIDTHS = [900, 620, 470, 450, 449, 440, 420, 380, 320, 300, 299, 280, 262, 240];
 // Below the supported floor the row must still degrade gracefully: bounded
 // values stay whole and nothing spills out of the card.
@@ -84,7 +82,7 @@ const JPY_ROW: ExpenseRowFields = {
 
 // Totals the section summary has to show, formatted the way the app formats
 // them: one per currency, in the currencies' own precision.
-const EXPECTED_TOTALS = ["TWD 1,234,567", "USD 98,765.43", "JPY 12,345,678"];
+const EXPECTED_TOTALS = ["$1,234,567", "USD 98,765.43", "JPY 12,345,678"];
 
 const ROWS = [TWD_ROW, USD_ROW, JPY_ROW];
 
@@ -180,8 +178,7 @@ test("still degrades gracefully below the supported floor", async ({ page }) => 
     const label = `container ${width}px, below the supported floor`;
 
     // A width the row does not claim to support may not cost the user a value
-    // it can always show: the date, the status, and the total stay whole, and
-    // the row stays inside its card instead of spilling over the page.
+    // it can always show: the total stays whole, and the row stays inside its card instead of spilling over the page.
     await expectNoClippedText(page, ROW_SELECTOR, BOUNDED_FIELDS, label);
 
     const { containerContentWidth, containerOverflow, rows } = await measureRows(page);

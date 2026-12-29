@@ -2,6 +2,7 @@ import { t } from "../i18n";
 import type { LocalAccount } from "../manualLedger/accounts";
 import type { TaxonomyAliasSeed } from "../taxonomy/defaults";
 import { mapLocalAccount } from "./mappers";
+import { classifyCloudError } from "./retry";
 import type { CloudMutationError, CloudReferenceMap, CloudRow } from "./contracts";
 
 type ReferenceTable = {
@@ -11,12 +12,16 @@ type ReferenceTable = {
 };
 
 export type ReferenceBootstrapClient = {
+  /** The id and name of every account the user has in the cloud. */
+  accounts(): PromiseLike<{ data?: unknown; error: CloudMutationError | null }>;
   from(table: string): ReferenceTable;
 };
 
 export type ReferenceBootstrapInput = {
   userId: string;
   accounts: LocalAccount[];
+  /** Accounts edited on this device since the last sync; the others keep what the cloud has. */
+  changedAccountIds?: ReadonlySet<string>;
   categories?: string[];
   aliases?: TaxonomyAliasSeed[];
   merchants?: string[];
@@ -93,7 +98,7 @@ async function upsertAndMap(
 
   const result = await client.from(table).upsert(rows, { onConflict }).select("id,name");
   if (result.error) {
-    return { ok: false, table, message: result.error.message };
+    return { ok: false, table, message: classifyCloudError(result.error, table).message };
   }
 
   const returnedRows = Array.isArray(result.data) ? result.data as CloudRow[] : [];
@@ -114,12 +119,44 @@ async function upsertAndMap(
   return { ok: true, ids };
 }
 
+/**
+ * An account in the cloud never changes its id, because entries point at it.
+ * One that is already there under its own id takes the new name; one that is
+ * there only by name, from another phone, is used as it is.
+ */
+async function bootstrapAccounts(
+  client: ReferenceBootstrapClient,
+  { accounts, changedAccountIds, userId }: ReferenceBootstrapInput,
+): Promise<{ ok: true; ids: Record<string, string> } | ReferenceBootstrapFailure> {
+  if (accounts.length === 0) return { ok: true, ids: {} };
+
+  const known = await client.accounts();
+  if (known.error) return { ok: false, table: "accounts", message: classifyCloudError(known.error, "accounts").message };
+
+  const cloudRows = Array.isArray(known.data) ? known.data as CloudRow[] : [];
+  const cloudIds = new Set(cloudRows.map((row) => String(row.id)));
+  const idByName = new Map(cloudRows.map((row) => [String(row.name), String(row.id)]));
+
+  const rows = new Map<string, CloudRow>();
+  const ids: Record<string, string> = {};
+  for (const account of accounts) {
+    const row = mapLocalAccount(account, userId);
+    const id = idByName.get(account.name) ?? String(row.id);
+    ids[account.id] = id;
+    const unchanged = cloudIds.has(id) && changedAccountIds !== undefined && !changedAccountIds.has(account.id);
+    if (!unchanged && !rows.has(id)) rows.set(id, { ...row, id });
+  }
+
+  const saved = await upsertAndMap(client, "accounts", [...rows.values()], "id");
+  if (!saved.ok) return saved;
+  return { ok: true, ids: Object.fromEntries(accounts.map((account) => [account.id, saved.ids[account.name] ?? ids[account.id]])) };
+}
+
 export async function bootstrapReferences(
   client: ReferenceBootstrapClient,
   input: ReferenceBootstrapInput,
 ): Promise<ReferenceBootstrapResult> {
-  const accountRows = input.accounts.map((account) => mapLocalAccount(account, input.userId));
-  const accounts = await upsertAndMap(client, "accounts", accountRows);
+  const accounts = await bootstrapAccounts(client, input);
   if (!accounts.ok) return accounts;
 
   const merchants = await upsertAndMap(
@@ -149,13 +186,13 @@ export async function bootstrapReferences(
   const tags = await upsertAndMap(client, "tags", rowsForNames(input.userId, uniqueNames(input.tags)));
   if (!tags.ok) return tags;
 
-  const events = await upsertAndMap(client, "events", rowsForNames(input.userId, uniqueNames(input.events)));
+  const events = await upsertAndMap(client, "events", uniqueNames(input.events).map((name) => ({ user_id: input.userId, name })));
   if (!events.ok) return events;
 
   return {
     ok: true,
     references: {
-      accountIds: Object.fromEntries(input.accounts.map((account) => [account.id, accounts.ids[account.name]])),
+      accountIds: accounts.ids,
       categoryIds: categories.ids,
       merchantIds: merchants.ids,
       tagIds: tags.ids,

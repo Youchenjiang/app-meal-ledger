@@ -14,6 +14,8 @@ V1 should document which data classes are collected:
 - uploaded meal photos and retained attachments
 - temporary receipt or invoice scans
 - import files and source payloads
+- bank statements chosen for import (opened in the browser; the file, its text, and its password are neither stored nor sent)
+- connected Gmail addresses and the ids of handled statement mails (on the device only; the access token is kept in memory, and mail text is never fetched)
 - AI/OCR extraction payloads
 - audit logs and security events
 
@@ -70,6 +72,8 @@ External credentials for future invoice or bank sync must be encrypted with appl
 Bulk export, account deletion, credential changes, and unusual signed URL activity should create security audit events.
 
 ## Privacy Copy Before Launch
+
+`/privacy` covers the points below in plain words, except that a cloud account cannot be deleted from the app yet. Keep it true when a feature changes where data goes; it is not a reviewed policy.
 
 Before public launch, the app should have user-facing copy for:
 

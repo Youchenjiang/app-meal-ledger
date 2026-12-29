@@ -35,7 +35,7 @@ Feature specs should add keys in the same group style when new UI appears.
 
 Dates should be stored as ISO strings and formatted only at display boundaries.
 
-Amounts should keep their numeric value and currency code separate. Display should use `Intl.NumberFormat` with the selected locale and currency code.
+Amounts should keep their numeric value and currency code separate. Display should use `Intl.NumberFormat` with the selected locale and currency code. New Taiwan dollars, the home currency, show as `$180` instead of a code; every other currency keeps its code, such as `USD 180`, so the two are never mistaken for each other.
 
 Do not infer accounting meaning from locale formatting. Currency, account type, and transaction kind remain explicit data.
 

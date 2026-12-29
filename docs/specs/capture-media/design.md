@@ -8,6 +8,10 @@ short-lived signed PUT URLs before media metadata is marked synced. It does not
 yet claim complete media lifecycle management because physical R2 deletion,
 thumbnail generation, and scheduled cleanup remain deferred.
 
+Photo bytes are kept in IndexedDB through `src/captureMedia/mediaStore.ts`,
+keyed by upload queue id; `localStorage` keeps only the queue entry. The store is
+best effort: when the browser refuses it, a photo lasts as long as the page.
+
 ## Capture Choices
 
 Capture page choices:

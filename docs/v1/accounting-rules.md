@@ -26,6 +26,8 @@ If the user only knows the balance is wrong, use `adjustment`. Examples: old wal
 
 If the user only knows money was spent but lacks details, use `unresolved_expense` rather than `adjustment`.
 
+The balance check on the overview asks how much is really in an account. Less than the ledger says offers both: an `unresolved_expense` for the gap, which counts as spending, or an `adjustment`. More than the ledger says offers an `adjustment`, and a `fund_addition` while the account has no opening balance; it never offers income, because calling it income is the user's decision.
+
 ## Unresolved Expense Lifecycle
 
 An unresolved expense can be saved with time or period, account, and amount. It remains official spending, but reports group it under `缺漏支出` or `未分類支出`.
@@ -42,7 +44,7 @@ V1 may allow reverting a converted expense back to `unresolved_expense` if requi
 
 Refunds are negative spending, not income. They should keep an expense-related category so reports can subtract them from the matching spending area.
 
-A refund can link to one or more original expenses. One original expense can also have multiple partial refunds.
+A refund can link to one or more original expenses. One original expense can also have multiple partial refunds. A refund for several expenses is shared out by what each one cost, and evenly when their currencies differ.
 
 Refund accounts do not need to match original expense accounts. The refund account should reflect where money actually returned.
 
@@ -83,6 +85,8 @@ V1 variable-amount recurrence creates a reminder or draft with amount pending. I
 Monthly recurrence on the 29th, 30th, or 31st should default to "last valid day of month" when the target day does not exist. The user can later adjust recurrence rules when V2 scheduling options exist.
 
 Recurrence changes affect future occurrences only by default. Retroactive changes require an explicit user action and audit trail.
+
+The latest occurrence carries the repeat. When the next one is recorded, by the app or on the user's answer, it takes the repeat over, so an edited amount or account applies from there on. Occurrences missed while the app was closed are recorded, or asked about, on the day they were due when it is next opened. An entry with the same names and account within ten days of the due day (and the same amount, when it is fixed) counts as that month's occurrence. Auto-record falls back to asking when the account is no longer in use or the negative-balance rule refuses it. Deleting an occurrence leaves the repeat running.
 
 Pause stops creating future reminders or records. Resume starts from the next eligible cycle and should not backfill skipped cycles unless the user asks.
 

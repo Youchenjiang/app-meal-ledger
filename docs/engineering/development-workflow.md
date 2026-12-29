@@ -59,6 +59,7 @@ Ports are pinned in `package.json` scripts (single source of truth):
 | `npm run dev` | `http://127.0.0.1:4173/` |
 | `npm run dev:5200` (auth review server) | `http://127.0.0.1:5200/` |
 | `npm run dev:e2e` (Playwright server) | `http://127.0.0.1:4174/` |
+| `npm run preview:e2e` (built copy for the offline check) | `http://127.0.0.1:4175/` |
 | `npm run preview` | `http://127.0.0.1:4173/` |
 
 Default local app URL: `http://127.0.0.1:4173/`.

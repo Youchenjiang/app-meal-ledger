@@ -25,10 +25,20 @@ export default defineConfig({
     // browser would flip the app to the en-US fallback (see src/i18n).
     locale: "zh-TW",
   },
-  webServer: {
-    command: "npm run dev:e2e",
-    url: "http://127.0.0.1:4174",
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  webServer: [
+    {
+      command: "npm run dev:e2e",
+      url: "http://127.0.0.1:4174",
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+    {
+      // The service worker exists only in a built app; tests/e2e/offline.spec.ts
+      // uses this one.
+      command: "npm run preview:e2e",
+      url: "http://127.0.0.1:4175",
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+  ],
 });

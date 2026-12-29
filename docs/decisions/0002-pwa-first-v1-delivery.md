@@ -14,6 +14,8 @@ The project accepts that browser storage can be evicted and that PWA offline sup
 
 V1 uses Vite, React, and TypeScript as a PWA.
 
+The app can be added to the home screen (`public/manifest.webmanifest`) and opens without a network. A service worker (`src/pwa/serviceWorker.js`, written to `/sw.js` at build time) stores the files of the current build. The page itself still comes from the network whenever there is one, so a deploy is never hidden behind an old copy. Cloud, AI, and write requests are never stored.
+
 Local state uses browser storage behind replaceable adapters. The app requests persistent storage when available and clearly marks local-only data.
 
 Capacitor/native persistence remains a future option if strong multi-day offline capture becomes a launch requirement.

@@ -1,4 +1,4 @@
-import type { TransactionDraft } from "../appShell/drafts";
+import { missingCounterpartyLabel, missingItemNameLabel, type TransactionDraft } from "../appShell/drafts";
 import type { NormalizedImportRow } from "./rowValidation";
 
 export function toImportedTransactionDraft(row: NormalizedImportRow, id: string): TransactionDraft | null {
@@ -7,16 +7,18 @@ export function toImportedTransactionDraft(row: NormalizedImportRow, id: string)
   }
 
   const transferMode = transferModeFor(row);
+  const counterparty = expenseName(row, firstText(row.merchant, row.source), missingCounterpartyLabel);
+  const itemName = expenseName(row, textValue(row.item_name), missingItemNameLabel);
   return {
     id,
     date: textValue(row.date),
     account: row.account,
     kind: row.kind as TransactionDraft["kind"],
     category: textValue(row.category),
-    counterparty: firstText(row.merchant, row.source),
-    counterpartyMissing: false,
-    itemName: textValue(row.item_name),
-    itemNameMissing: false,
+    counterparty,
+    counterpartyMissing: counterparty === missingCounterpartyLabel,
+    itemName,
+    itemNameMissing: itemName === missingItemNameLabel,
     transferAccount: textValue(row.target_account),
     transferMode,
     amount: row.amount,
@@ -44,6 +46,11 @@ export function toImportedTransactionDraft(row: NormalizedImportRow, id: string)
     event: textValue(row.event),
     sourceLabel: textValue(row.source_label),
   };
+}
+
+/** The shop or item of an expense, or the label that says it is not known. */
+function expenseName(row: NormalizedImportRow, name: string, missingLabel: string): string {
+  return row.kind === "expense" ? name || missingLabel : name;
 }
 
 function textValue(value: string | undefined): string {

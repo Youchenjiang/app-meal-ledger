@@ -73,3 +73,10 @@ describe("i18n dictionaries", () => {
     }
   });
 });
+
+// Someone reading Chinese was told "Authentication failed. Try again." Names,
+// marks, and patterns made of placeholders are the only text that may stay.
+it("leaves no English sentence in the Chinese text", () => {
+  const english = Object.entries(zhTW).filter(([, text]) => !/\p{Script=Han}/u.test(text) && /[a-z]{3,} [a-z]{2,}/iu.test(text.replace(/\{\w+\}/gu, "")));
+  expect(english).toEqual([]);
+});

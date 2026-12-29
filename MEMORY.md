@@ -12,6 +12,11 @@
 ---
 
 ## 📋 Current Active Tasks
+- **`feature/daily-use-polish` 迭代中**：草稿 PR **[app-meal-ledger#28](https://github.com/Youchenjiang/app-meal-ledger/pull/28)**，疊在 #27 上（2026-12-25）。使用者要求一輪一輪優化到喊停；同意推新分支與草稿 PR，**未同意 merge / release / 動 #26、#27**。
+  - 已完成：沒有 AI 也能把一句話拆成多筆（`src/ai/localParse.ts`）、存入後可復原、未存入的內容離開頁面仍保留、概覽先看今天與本月花費、明細依日期分組且日期與帳戶可改、設定說明直接顯示、逐欄口說先帶入常用值。
+  - **取代先前定案**：明細從「固定一行＋類型分區」改為「依日期、固定兩行」，待使用者確認。
+  - **e2e 只剩一項紅燈**：`ledger-layout` 截圖基準。舊 win32 基準已刪（版面不同），新的 win32 / linux 基準需在能跑 Playwright 的機器（或 Docker）以 `--update-snapshots` 產生。
+  - 未驗證：真實麥克風、真實手機、登入後的雲端 AI。
 - **`feature/ledger-row-compact` 落地中**：已 push，PR **[app-meal-ledger#27](https://github.com/Youchenjiang/app-meal-ledger/pull/27)** 開在 `main`（2026-10-11）。
   - **Repo 已搬家**：`Youchenjiang/MealLedger` → `Youchenjiang/app-meal-ledger`（舊 URL 仍 redirect；`origin` 尚未更新，gh 指令需 `--repo Youchenjiang/app-meal-ledger`）。
   - **Windows e2e 驗收**：第一次跑出 7 個真實失敗（乾淨 Linux 檢查抓不到，因截圖基準只有 win32、且重整後 e2e 從未重跑）。已修復並 `npm run test:e2e` 全綠 28/28：

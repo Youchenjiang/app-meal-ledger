@@ -6,7 +6,7 @@ import type { TemporaryScan } from "../captureMedia/media";
 import type { UploadQueueItem } from "../captureMedia/upload";
 import { nextRetryAt } from "./retry";
 
-export type CloudSyncTarget = "account" | "record" | "draft" | "meal" | "media" | "scan";
+export type CloudSyncTarget = "account" | "record" | "draft" | "meal" | "media" | "scan" | "removal";
 export type CloudSyncState = "pending" | "syncing" | "retryable-error" | "failed" | "conflict" | "synced";
 
 export type CloudSyncQueueItem = {
@@ -64,7 +64,7 @@ export function enqueueAccountSync(
   now: string,
 ): CloudSyncQueueItem[] {
   const idempotencyKey = `account:${account.id}`;
-  const requestHash = `account:${account.id}:${account.name}:${account.currency}:${account.accountType ?? ""}:${String(account.allowNegativeBalance ?? true)}`;
+  const requestHash = `account:${account.id}:${account.name}:${account.currency}:${account.accountType ?? ""}:${String(account.allowNegativeBalance ?? true)}${account.closedAt ? ":closed" : ""}`;
   const refreshed = refreshExisting(current, "account", account.id, requestHash, idempotencyKey, now);
   if (refreshed) return refreshed;
   return [...current, {
@@ -106,6 +106,42 @@ export function enqueueRecordSync(
     createdAt: now,
     updatedAt: now,
   }];
+}
+
+/**
+ * Stops sending entries the user deleted for good. One the cloud may already
+ * have is taken out there too; otherwise it would come back with the backup.
+ */
+export function enqueueRecordRemoval(
+  current: CloudSyncQueueItem[],
+  records: readonly LocalLedgerRecord[],
+  now: string,
+  /** Signed in, an entry waiting its turn may be on its way at this moment. */
+  mayBeSending = false,
+): CloudSyncQueueItem[] {
+  const ids = new Set(records.map((record) => record.id));
+  const mayBeThere = (record: LocalLedgerRecord) => {
+    const prior = existing(current, "record", record.id);
+    return record.status === "synced" || record.restoredVersion !== undefined
+      || (prior !== undefined && (mayBeSending || prior.attempts > 0 || record.version > 1));
+  };
+  return [
+    ...current.filter((item) => item.target !== "record" || !ids.has(item.targetId)),
+    ...records.filter(mayBeThere).map((record): CloudSyncQueueItem => ({
+      id: queueId("removal", record.id),
+      target: "removal",
+      targetId: record.id,
+      actionType: "record-removal",
+      idempotencyKey: `removal:${record.id}`,
+      requestHash: `removal:${record.id}`,
+      state: "pending",
+      attempts: 0,
+      nextAttemptAt: now,
+      lastError: "",
+      createdAt: now,
+      updatedAt: now,
+    })),
+  ];
 }
 
 export function enqueueDraftSync(
@@ -220,6 +256,14 @@ export function pendingCloudSyncItems(items: CloudSyncQueueItem[], now: string):
     (item.state === "pending" || item.state === "syncing" || item.state === "retryable-error")
     && (item.nextAttemptAt === null || new Date(item.nextAttemptAt).getTime() <= currentTime)
   ));
+}
+
+/** How long until an item is to be sent, 0 when one is due now, or null when nothing waits for a time. */
+export function nextCloudSyncIn(items: CloudSyncQueueItem[], now: string): number | null {
+  const waits = items
+    .filter((item) => item.state === "pending" || item.state === "syncing" || item.state === "retryable-error")
+    .map((item) => item.nextAttemptAt === null ? 0 : Math.max(0, Date.parse(item.nextAttemptAt) - Date.parse(now)));
+  return waits.length > 0 ? Math.min(...waits) : null;
 }
 
 export function markCloudSyncing(items: CloudSyncQueueItem[], id: string, now: string): CloudSyncQueueItem[] {

@@ -158,3 +158,17 @@ describe("clean export and import round-trip", () => {
     expect(JSON.stringify(toCleanExportRow(record()))).not.toContain("media");
   });
 });
+
+test("a transfer exports the fee as it is now, so an import does not charge it twice", () => {
+  const transfer = record({ id: "t", kind: "transfer", amount: "1000", transferAccountName: "Bank", feeAccountName: "Cash", feeAmount: "15", feeCurrency: "TWD", feeCategory: "Fee" });
+  const fee = record({ id: "t-fee", amount: "15", category: "Fee", linkedRecordId: "t" });
+  const feeOf = (records: LocalLedgerRecord[]) => {
+    const { headers, rows } = validateCsvText(serializeCleanCsv(records));
+    return ["fee_account", "fee_amount", "fee_currency", "fee_category"].map((name) => rows[0][headers.indexOf(name)]);
+  };
+  expect(feeOf([transfer, fee])).toEqual(["Cash", "15", "TWD", "Fee"]);
+  expect(feeOf([transfer, { ...fee, amount: "10", category: "Daily" }])).toEqual(["Cash", "10", "TWD", "Daily"]);
+  // Deleted, or moved to another day, where it stands by itself.
+  expect(feeOf([transfer, { ...fee, recordState: "voided" }])).toEqual(["", "", "", ""]);
+  expect(feeOf([transfer, { ...fee, localDate: "2026-07-14" }])).toEqual(["", "", "", ""]);
+});

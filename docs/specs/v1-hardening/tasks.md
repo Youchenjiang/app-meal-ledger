@@ -70,7 +70,7 @@ Three read-only reviews were requested before closeout:
 Non-blocking follow-ups remain outside this hardening pass:
 
 - live Supabase RLS integration tests
-- durable IndexedDB/SQLite media bytes
+- durable native (SQLite/filesystem) media bytes; the browser keeps them in IndexedDB
 - signed GET URL and object deletion workers
 - full OCR/manual-takeover and batch grouping workflows
 - provider invoice/bank synchronization

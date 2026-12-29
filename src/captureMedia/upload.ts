@@ -80,12 +80,8 @@ export async function uploadMediaFile(
       kind,
       capturedAt,
     });
-  } catch (error: unknown) {
-    return {
-      ...item,
-      status: "failed",
-      error: error instanceof Error ? error.message : t("upload.endpointUnreachable"),
-    };
+  } catch {
+    return { ...item, status: "failed", error: t("upload.endpointUnreachable") };
   }
   if (!signed.ok) {
     return { ...item, status: "failed", error: signed.error };
@@ -110,12 +106,8 @@ export async function uploadMediaFile(
       objectKey: signed.value.objectKey,
       metadataStatus: "local-only",
     };
-  } catch (error: unknown) {
-    return {
-      ...item,
-      status: "failed",
-      error: error instanceof Error ? error.message : t("upload.mediaFailed"),
-    };
+  } catch {
+    return { ...item, status: "failed", error: t("upload.mediaFailed") };
   }
 }
 
@@ -128,7 +120,8 @@ export async function requestSignedUpload(
   });
 
   if (error) {
-    return { ok: false, error: error.message };
+    // What the client library says is English and names a server part.
+    return { ok: false, error: t("upload.endpointUnreachable") };
   }
 
   if (!data || typeof data !== "object" || !("mediaId" in data) || !("putUrl" in data) || !("objectKey" in data) || !("expiresInSeconds" in data)) {

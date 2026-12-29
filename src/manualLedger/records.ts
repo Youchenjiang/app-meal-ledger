@@ -1,5 +1,5 @@
 import type { LocalAccount } from "./accounts";
-import { canCreateManualDraft, type DraftAccount, type DraftKind, type RecurrenceChoice, type TransactionDraft } from "../appShell/drafts";
+import { canCreateManualDraft, repeatEveryFields, withUnknownNames, type DraftAccount, type DraftKind, type RecurrenceChoice, type RepeatEvery, type TransactionDraft } from "../appShell/drafts";
 
 export type LocalRecordStatus = "local-only" | "synced";
 export type LocalRecordState = "active" | "voided";
@@ -41,6 +41,13 @@ export type LocalLedgerRecord = {
   recurrenceChoice: RecurrenceChoice;
   recurrenceAmountMode: TransactionDraft["recurrenceAmountMode"];
   recurrenceStatus: LocalRecurrenceStatus;
+  /** When this entry comes back next, and the day of the month it was set for (the 31st stays the 31st after February). */
+  repeatNext?: string;
+  repeatDay?: number;
+  /** Left out for every month, as entries from before there was a choice. */
+  repeatEvery?: RepeatEvery;
+  /** The month before, when this entry is a later occurrence of it. */
+  repeatOf?: string;
   reason: string;
   timePrecision: TransactionDraft["timePrecision"];
   periodStart: string;
@@ -52,6 +59,12 @@ export type LocalLedgerRecord = {
   createdAt: string;
   updatedAt: string;
   linkedRecordId?: string;
+  /** The day the user's figure for an account was true, when older entries moved its start to an earlier one. */
+  startKnownOn?: string;
+  /** The id this entry had in the file it was imported from, so later files can still refer to it. */
+  importedFromId?: string;
+  /** The version the cloud had when this entry was brought back from it. */
+  restoredVersion?: number;
 };
 
 export type LocalAuditEvent = {
@@ -80,6 +93,11 @@ export type OfficialRecordOptions = {
 
 export type EditableRecordFields = Pick<
   LocalLedgerRecord,
+  | "localDate"
+  | "accountId"
+  | "accountName"
+  | "transferAccountName"
+  | "feeAccountName"
   | "amount"
   | "category"
   | "counterparty"
@@ -90,12 +108,20 @@ export type EditableRecordFields = Pick<
   | "recurrenceChoice"
   | "recurrenceAmountMode"
   | "recurrenceStatus"
+  | "repeatEvery"
+  | "startKnownOn"
 >;
 
 export type UnresolvedExpenseConversion = Pick<
   LocalLedgerRecord,
-  "localDate" | "category" | "counterparty" | "counterpartyMissing" | "itemName" | "itemNameMissing"
+  "localDate" | "category" | "counterparty" | "itemName"
 >;
+
+/** The expenses a refund gives back; older records only kept the first one. */
+export function refundedIds(record: LocalLedgerRecord): string[] {
+  if (record.refundLinkedRecordIds?.length) return record.refundLinkedRecordIds;
+  return record.refundLinkedRecordId ? [record.refundLinkedRecordId] : [];
+}
 
 function accountByName(accounts: LocalAccount[], name: string): LocalAccount | undefined {
   return accounts.find((account) => account.name === name);
@@ -169,6 +195,7 @@ function createRecord(
     recurrenceChoice: draft.recurrenceChoice,
     recurrenceAmountMode: draft.recurrenceAmountMode,
     recurrenceStatus: draft.recurrenceChoice === "current-cycle-only" ? "inactive" : "active",
+    ...repeatEveryFields(draft.repeatEvery),
     reason: draft.reason,
     timePrecision: draft.timePrecision,
     periodStart: draft.periodStart,
@@ -201,7 +228,7 @@ export function createOfficialRecordBundle(
     return null;
   }
 
-  const record = createRecord(draft, accounts, options);
+  const record = createRecord(withUnknownNames(draft), accounts, options);
   if (!record) {
     return null;
   }
@@ -292,9 +319,23 @@ export function updateOfficialRecord(
   const changedFields = (Object.keys(patch) as Array<keyof EditableRecordFields>).filter(
     (field) => patch[field] !== undefined && patch[field] !== record[field],
   );
+  // 不詳 describes an empty name, so it follows the name: filling one in clears
+  // it, and clearing one sets it. Otherwise a name typed later never shows.
+  const missingFlags = {
+    ...(patch.itemName !== undefined && patch.itemName !== record.itemName ? { itemNameMissing: patch.itemName.trim() === "" } : {}),
+    ...(patch.counterparty !== undefined && patch.counterparty !== record.counterparty ? { counterpartyMissing: patch.counterparty.trim() === "" } : {}),
+  };
+  // An imported transfer names what arrived as well; when that was the same
+  // amount, it goes on being the same one.
+  const arrived = patch.amount !== undefined && record.kind === "transfer" && record.destinationAmount
+    && record.transferMode === "same-currency" && Number(record.destinationAmount) === Number(record.amount)
+    ? { destinationAmount: patch.amount }
+    : {};
   const updatedRecord = {
     ...record,
     ...patch,
+    ...missingFlags,
+    ...arrived,
     status: "local-only" as const,
     version: record.version + 1,
     idempotencyKey: nextRecordActionKey(record, record.version + 1),
@@ -317,16 +358,16 @@ export function convertUnresolvedExpense(
     return null;
   }
 
-  const draft: TransactionDraft = {
+  const draft: TransactionDraft = withUnknownNames({
     id: record.id,
     date: fields.localDate.trim(),
     account: record.accountName,
     kind: "expense",
     category: fields.category,
     counterparty: fields.counterparty,
-    counterpartyMissing: fields.counterpartyMissing,
+    counterpartyMissing: false,
     itemName: fields.itemName,
-    itemNameMissing: fields.itemNameMissing,
+    itemNameMissing: false,
     transferAccount: "",
     transferMode: "same-currency",
     amount: record.amount,
@@ -349,7 +390,7 @@ export function convertUnresolvedExpense(
     periodStart: "",
     periodEnd: "",
     note: record.note,
-  };
+  });
 
   if (!canCreateManualDraft(draft, asDraftAccounts(accounts))) {
     return null;
@@ -364,6 +405,10 @@ export function convertUnresolvedExpense(
     counterpartyMissing: draft.counterpartyMissing,
     itemName: draft.itemName,
     itemNameMissing: draft.itemNameMissing,
+    // It has a day now, instead of the month or the stretch it was somewhere in.
+    timePrecision: "day",
+    periodStart: "",
+    periodEnd: "",
     status: "local-only",
     version: record.version + 1,
     idempotencyKey: nextRecordActionKey(record, record.version + 1),
@@ -392,5 +437,25 @@ export function voidOfficialRecord(
   return {
     record: voidedRecord,
     auditEvent: auditEvent(voidedRecord, "record-voided", ["recordState"], updatedAt),
+  };
+}
+
+/** Brings a voided record back, so a mistaken delete costs nothing. */
+export function restoreOfficialRecord(
+  record: LocalLedgerRecord,
+  updatedAt: string,
+): { record: LocalLedgerRecord; auditEvent: LocalAuditEvent } {
+  const restoredRecord = {
+    ...record,
+    recordState: "active" as const,
+    status: "local-only" as const,
+    version: record.version + 1,
+    idempotencyKey: nextRecordActionKey(record, record.version + 1),
+    updatedAt,
+  };
+
+  return {
+    record: restoredRecord,
+    auditEvent: auditEvent(restoredRecord, "record-updated", ["recordState"], updatedAt),
   };
 }

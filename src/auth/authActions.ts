@@ -41,6 +41,7 @@ export type LinkedIdentity = {
   identity_id: string;
   provider: string;
   provider_id?: string;
+  identity_data?: { email?: string };
 };
 
 export type IdentityLinkClient = {
@@ -51,6 +52,7 @@ export type IdentityLinkClient = {
 };
 
 import { t } from "../i18n";
+import { isUnanswered } from "./serverCheck";
 
 export type PasswordSession = { user?: { id?: string } } | null;
 export type PasswordAuthResult = { ok: true; session: PasswordSession } | { ok: false; message: string };
@@ -66,7 +68,8 @@ function validatePasswordCredentials(email: string, password: string): PasswordA
   return null;
 }
 
-function authFailureMessage(error: unknown): string {
+export function authFailureMessage(error: unknown): string {
+  if (isUnanswered(error)) return t("auth.serverDown");
   return error instanceof Error ? error.message : t("auth.failed");
 }
 
@@ -143,7 +146,7 @@ export async function updatePassword(client: PasswordResetClient, password: stri
   const { error } = await client.auth.updateUser({ password });
   return error
     ? { ok: false, message: authFailureMessage(error) }
-    : { ok: true, message: t("auth.passwordUpdated") };
+    : { ok: true, message: t("auth.resetDone") };
 }
 
 export async function signInWithOAuth(client: OAuthClient, provider: OAuthProvider, redirectTo: string): Promise<{ ok: boolean; message: string }> {

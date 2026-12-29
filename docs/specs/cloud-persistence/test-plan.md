@@ -31,6 +31,13 @@
 - Transport failures are retryable; ownership and validation failures are not
   retried indefinitely.
 
+- A record edited several times between syncs reaches the cloud, and one whose
+  cloud version came from another device is held back.
+- Renaming an account, or signing in on a second device with an account of the
+  same name, keeps the cloud account and its id.
+- An empty device gets the whole ledger back with its links, and a second
+  restore adds nothing.
+
 ## Local Fallback
 
 - No Supabase configuration continues to save records locally.
