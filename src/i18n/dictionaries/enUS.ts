@@ -1162,7 +1162,7 @@ export const enUS: Record<string, string> = {
   "purchases.removeSender": "Stop reading {sender}",
   "purchases.account": "Account to record to",
   "purchases.chooseAccount": "Choose one",
-  "purchases.noAccount": "Add one under Ledger accounts first",
+  "purchases.noAccount": "Add one under Accounts above first",
   "purchases.remindAt": "When to remind in the evening",
   "purchases.appsTitle": "Also read a bank app's notifications",
   "purchases.appsHint": "Not needed when text messages arrive. The phone asks for notification access, but MealLedger only reads the apps you tick here.",

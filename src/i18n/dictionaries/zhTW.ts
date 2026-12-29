@@ -1163,7 +1163,7 @@ export const zhTW: Record<string, string> = {
   "purchases.removeSender": "不再讀 {sender}",
   "purchases.account": "記到哪個帳戶",
   "purchases.chooseAccount": "請選擇",
-  "purchases.noAccount": "先到「記帳帳戶」新增一個",
+  "purchases.noAccount": "先到上面的「帳戶」新增一個",
   "purchases.remindAt": "晚上幾點提醒還有幾筆待補",
   "purchases.appsTitle": "也讀銀行 App 的通知",
   "purchases.appsHint": "只收得到簡訊就不用開。手機會要求「通知存取權」，但 MealLedger 只讀你在這裡勾的 App。",
