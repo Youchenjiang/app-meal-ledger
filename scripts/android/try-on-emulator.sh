@@ -12,9 +12,20 @@ export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/c
 image="system-images;android-$api;google_apis;x86_64"
 # Uses the license files that are on this machine already and accepts none.
 sdkmanager --install "$image" "emulator" "platform-tools" < /dev/null > "$results/sdk.log" 2>&1 || { tail -n 20 "$results/sdk.log"; echo "::error::The system image could not be installed."; exit 1; }
+# The two tools do not agree on their own about where virtual phones are kept.
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 echo no | avdmanager create avd --force --name test --package "$image" --device pixel_5 > /dev/null
 emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > "$results/emulator.log" 2>&1 &
-timeout 600 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+emulator_id=$!
+for ((i = 0; ; i++)); do
+  [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && break
+  if [ $i -ge 150 ] || ! kill -0 "$emulator_id" 2> /dev/null; then
+    echo "::error title=Android $api did not start::$(tail -n 25 "$results/emulator.log" | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"
+    exit 1
+  fi
+  sleep 2
+done
 adb shell settings put global window_animation_scale 0
 
 step() { echo "::group::$1"; }

@@ -73,7 +73,7 @@ jobs:
           python3 scripts/android/signing-key.py "$RUNNER_TEMP/signing"
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           version=$(node -p 'require("./package.json").version')
-          file="mealledger-$version-$kind${{ github.run_number }}.apk"
+          file="mealledger-$version-${kind}${{ github.run_number }}.apk"
           "$tools/zipalign" -c -P 16 4 android/app/build/outputs/apk/release/app-release-unsigned.apk || echo "::warning::Not aligned for 16 KB pages"
           "$tools/apksigner" sign --key "$RUNNER_TEMP/signing/key.pk8" --cert "$RUNNER_TEMP/signing/cert.pem" --out "$file" android/app/build/outputs/apk/release/app-release-unsigned.apk
           rm -rf "$RUNNER_TEMP/signing"
