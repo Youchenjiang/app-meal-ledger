@@ -42,7 +42,7 @@
         var failed = false;
         window.addEventListener("error", function (event) {
           var file = event.target && (event.target.src || event.target.href);
-          if (failed || typeof file !== "string" || file.indexOf("/assets/") < 0) return;
+          if (failed || typeof file !== "string" || !file.includes("/assets/")) return;
           failed = true;
           try {
             var times = Number(sessionStorage.getItem(key)) || 0;

@@ -60,9 +60,16 @@ const THEY_OWE = new RegExp(String.raw`^([^\d,，]{1,6}?)(?:還|總共)?欠我�
 const I_OWE = new RegExp(String.raw`^我?(?:還|總共)?欠(?!款|費|繳|稅)([^\d,，]{1,6}?)錢?\s*${NUMBER}$`, "iu");
 
 const HOW_MUCH = /多少[錢塊元]?$/u;
-const MONEY_LEFT = /^(?:這個?月|本月)?的?(?:預算)?我?[還只](?:剩下?|能花|可以花|能用|可以用|有)多少(?:錢|預算)?(?:可以花|能花|可以用)?$|^預算[還只]?剩下?多少錢?$/u;
+const MONEY_LEFT = [
+  /^(?:這個?月|本月)?的?(?:預算)?我?[還只](?:剩下?|有|(?:能|可以)[花用])多少(?:錢|預算)?(?:可以[花用]|能花)?$/u,
+  /^預算[還只]?剩下?多少錢?$/u,
+];
 const SET_BUDGET = new RegExp(String.raw`^(?:把|將)?我?(?:的|每個?月的?|這個?月的?|月)?預算(?:改成|改為|改|設定?成|設定?為|設定?|調成|是)?\s*${NUMBER}$`, "iu");
-const BALANCE = /^(?:我的?)?(?:現在|目前)?(.{1,14}?)(?:裡面?)?(?:現在|目前)?(?:[還只]?(?:剩下?|有|要繳|要付)多少錢?|的?餘額是?(?:多少)?)$/u;
+const HOLDER = "^(?:我的?)?(?:現在|目前)?(.{1,14}?)(?:裡面?)?(?:現在|目前)?";
+const BALANCE = [
+  new RegExp(`${HOLDER}[還只]?(?:剩下?|有|要繳|要付)多少錢?$`, "u"),
+  new RegExp(`${HOLDER}的?餘額是?(?:多少)?$`, "u"),
+];
 const WHEN_OR_PRICE = "是?(?:什麼時候|何時|哪一?天|幾號|(?:花|付|繳)?了?多少錢?)";
 const LAST_TIME = [
   new RegExp(`^我?(?:上一?次|上回|最近一次)(.{1,12}?)${WHEN_OR_PRICE}$`, "u"),
@@ -138,7 +145,7 @@ function fixTo(value: string, today: string, { accounts, categories }: Known): F
 }
 
 function question(said: string, today: string): Command | null {
-  if (MONEY_LEFT.test(said)) return { kind: "budget" };
+  if (MONEY_LEFT.some((words) => words.test(said))) return { kind: "budget" };
   if (!HOW_MUCH.test(said)) return null;
   const period = findPeriod(said, today);
   const income = MONEY_IN.test(said);
@@ -169,7 +176,7 @@ function budgetIn(said: string): Command | null {
 }
 
 function balanceIn(said: string, accounts: Known["accounts"]): Command | null {
-  const holder = BALANCE.exec(said)?.[1];
+  const holder = BALANCE.map((words) => words.exec(said)?.[1]).find(Boolean);
   const account = holder ? accountOrCard(holder, accounts) : null;
   return account && { kind: "balance", account: account.name };
 }
@@ -205,8 +212,12 @@ function removeIn(said: string): Command | null {
   return null;
 }
 
+// Nobody orders in more words than this, so a long text is not searched for it.
+const LONGEST_COMMAND = 200;
+
 /** What a sentence asks the ledger to do, or null when it tells of money. */
 export function readCommand(sentence: string, today: string, known: Known): Command | null {
+  if (sentence.length > LONGEST_COMMAND) return null;
   const whole = sentence.normalize("NFKC").trim()
     .replace(/^(?:幫我|請|麻煩|欸|那個)+/u, "")
     .replace(/[\s。.!?~]+$/u, "")

@@ -66,20 +66,32 @@ export function BalanceCheck({ account, meaning = "money", onFix }: BalanceCheck
           <p className="field-help">{t("balance.saveHint")}</p>
         </>
       ) : null}
-      {gap !== null && gap > 0 && !filling ? (
-        <>
-          <p className="balance-gap">{t(words.more, { amount: formatAccountBalance(gap, currency) })}</p>
-          {noOpening ? (
-            <>
-              <button className="primary-action" type="button" onClick={() => fix("fund-addition", gap)}>{t("balance.asOpening")}</button>
-              <p className="field-help">{t("balance.asOpeningHint")}</p>
-            </>
-          ) : null}
-          <button className={noOpening ? "secondary-action" : "primary-action"} type="button" onClick={() => fix("adjustment", gap)}>{t("balance.onlyBalance")}</button>
-          <p className="field-help">{t(meaning === "owed" ? "balance.onlyBalanceHint" : "balance.moreHint")}</p>
-        </>
-      ) : null}
+      {gap !== null && gap > 0 && !filling ? <MoreThanRecorded gap={gap} currency={currency} noOpening={noOpening} meaning={meaning} onFix={fix} /> : null}
       {problem ? <p className="form-error" role="alert">{problem}</p> : null}
     </div>
+  );
+}
+
+/** The money is more than the ledger says: the account started with it, or the balance was off. */
+function MoreThanRecorded({ gap, currency, noOpening, meaning, onFix }: Readonly<{
+  gap: number;
+  currency: string;
+  noOpening: boolean;
+  meaning: BalanceMeaning;
+  onFix: (kind: BalanceFix["kind"], amount: number) => void;
+}>) {
+  const { t } = useI18n();
+  return (
+    <>
+      <p className="balance-gap">{t(WORDS[meaning].more, { amount: formatAccountBalance(gap, currency) })}</p>
+      {noOpening ? (
+        <>
+          <button className="primary-action" type="button" onClick={() => onFix("fund-addition", gap)}>{t("balance.asOpening")}</button>
+          <p className="field-help">{t("balance.asOpeningHint")}</p>
+        </>
+      ) : null}
+      <button className={noOpening ? "secondary-action" : "primary-action"} type="button" onClick={() => onFix("adjustment", gap)}>{t("balance.onlyBalance")}</button>
+      <p className="field-help">{t(meaning === "owed" ? "balance.onlyBalanceHint" : "balance.moreHint")}</p>
+    </>
   );
 }

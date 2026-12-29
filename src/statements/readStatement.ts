@@ -63,11 +63,17 @@ export const COLUMN_WORDS: ReadonlyArray<[ColumnKind, readonly string[]]> = [
 const MONEY_COLUMNS: ReadonlySet<ColumnKind> = new Set(["out", "in", "amount", "balance"]);
 
 const DATE = String.raw`(?:\d{2,4}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{1,2}|\d{2,4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日|(?:1\d{2}|20\d{2})(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])|\d{1,2}\/\d{1,2})`;
+const MONTH = "0?[1-9]|1[0-2]";
+const DAY = String.raw`0?[1-9]|[12]\d|3[01]`;
+const TWO_DIGITS = String.raw`(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])`;
 // Only under a heading for dates: without one, 1103 and 11-03 are just numbers.
-const SHORT_DATE = /^((?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])|(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))(?![\d/.,-])\s*/u;
-const SPACED_DATE = /^((?:1\d{2}|20\d{2}) (?:0?[1-9]|1[0-2]) (?:0?[1-9]|[12]\d|3[01]))(?![\d/.,-])\s*/u;
+const SHORT_DATE = new RegExp(String.raw`^((?:${MONTH})-(?:${DAY})|${TWO_DIGITS})(?![\d/.,-])\s*`, "u");
+const SPACED_DATE = new RegExp(String.raw`^((?:1\d{2}|20\d{2}) (?:${MONTH}) (?:${DAY}))(?![\d/.,-])\s*`, "u");
 const LEADING_DATE = new RegExp(String.raw`^(${DATE})(?![\d/.-])\s*`, "u");
-const MONEY = /^\**\s*(?:(?:NT\$?|TWD|\$)\s*)?(?:([-+(])\s*)?(?:(?:NT\$?|\$)\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(\)|-|CR|DR|元)?$/iu;
+// NT$1,280, -500, (200), $-35.50 and 60 CR.
+const SIGN = String.raw`(?:([-+(])\s*)?`;
+const MARK = String.raw`(?:(?:NT\$?|TWD|\$)\s*)?`;
+const MONEY = new RegExp(String.raw`^\**\s*${MARK}${SIGN}${MARK}(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(\)|-|CR|DR|元)?$`, "iu");
 const TOTAL_LINE = /合計|總計|小計|總額|累計|共計/u;
 const SECTION_CURRENCY = /幣別:?(新台幣|台幣|NTD|TWD|美[元金]|日[圓元幣]|歐元|人民幣|港幣|[A-Z]{3})/iu;
 const LOCAL_CURRENCY = /台幣|NTD|TWD/iu;
@@ -376,7 +382,7 @@ function directionOf(row: Row, money: Money, column: EntryDirection | null, minu
 
 function signOf(row: Row, previousBalance: number | null, minusIsSpent: boolean): { value: number; direction: EntryDirection | null; checked: boolean | null } | null {
   const { money, column } = amountOf(row);
-  if (!money || !(money.value > 0)) return null;
+  if (!money || money.value <= 0) return null;
   const direction = directionOf(row, money, column, minusIsSpent);
   const { value } = money;
   const after = balanceOf(row);
@@ -429,6 +435,17 @@ function broughtForward(row: Row): number | null {
   return balanceOf(row) ?? row.amounts.amount?.value ?? row.loose[0]?.value ?? null;
 }
 
+/** Whether the rows below are in a foreign currency, or null when the line does not say. */
+function isForeign(text: string): boolean | null {
+  const currency = SECTION_CURRENCY.exec(text)?.[1];
+  return currency ? !LOCAL_CURRENCY.test(currency) : null;
+}
+
+/** A balance brought forward, or a total that is no row of its own. */
+function isNoEntry(text: string, row: Row | null): boolean {
+  return NOT_A_ROW.test(text) || (!row && TOTAL_LINE.test(text));
+}
+
 /** Reads the rows of a statement. Without a heading, the order of the numbers decides. */
 export function readStatement(lines: readonly StatementLine[], today: string): StatementReading {
   const period = periodOf(lines, today);
@@ -453,14 +470,13 @@ export function readStatement(lines: readonly StatementLine[], today: string): S
       continue;
     }
     const text = compact(line.cells.map((cell) => cell.text).join(" "));
-    const currency = SECTION_CURRENCY.exec(text);
-    if (currency) inForeign = !LOCAL_CURRENCY.test(currency[1]);
+    inForeign = isForeign(text) ?? inForeign;
     const row = readRow(line, columns, period);
     if (row === "unread") {
       unread += 1;
       current = null;
-    } else if (NOT_A_ROW.test(text) || (TOTAL_LINE.test(text) && !row)) {
-      if (row && NOT_A_ROW.test(text) && rows.length === 0) opening = broughtForward(row);
+    } else if (isNoEntry(text, row)) {
+      if (row && rows.length === 0) opening = broughtForward(row);
       totals.push(...numbersIn(text));
       current = null;
     } else if (row) {
@@ -532,6 +548,12 @@ function closingOf(entries: readonly StatementEntry[], balances: ReadonlyArray<n
   return { date, balance: Number(balances.reduce((sum: number, balance) => sum + (balance ?? 0), 0).toFixed(2)) };
 }
 
+/** Whether the numbers of the statement bear out what was read from it. */
+function checkOf(entries: readonly StatementEntry[], totals: readonly number[], { fits, differs }: { fits: number; differs: number }): StatementReading["check"] {
+  if (differs > 0) return "differs";
+  return fits > 0 || fitsTotal(entries, totals) ? "agrees" : "unknown";
+}
+
 function finish(rows: Row[], { unread, opening, totals, heading, isCard: oneAmount }: { unread: number; opening: number | null; totals: number[]; heading: string; isCard: boolean }): StatementReading {
   const ordered = runsUpwards(rows) ? [...rows].reverse() : rows;
   const entries: StatementEntry[] = [];
@@ -545,8 +567,8 @@ function finish(rows: Row[], { unread, opening, totals, heading, isCard: oneAmou
   let lost = unread;
   const local = ordered.filter((row) => !row.foreign);
   for (const row of local) {
-    const known = balances.has(row.account);
-    const previous = balances.get(row.account) ?? (known || balances.size > 0 ? null : opening);
+    // What was brought forward is of the first account.
+    const previous = balances.get(row.account) ?? (balances.size > 0 ? null : opening);
     const signed = signOf(row, previous, minusIsSpent);
     balances.set(row.account, balanceOf(row) ?? previous);
     if (!signed) {
@@ -558,9 +580,7 @@ function finish(rows: Row[], { unread, opening, totals, heading, isCard: oneAmou
     entries.push(entryOf(row, entries.length, signed, isCard, showsAccount));
   }
 
-  let check: StatementReading["check"] = "unknown";
-  if (differs > 0) check = "differs";
-  else if (fits > 0 || fitsTotal(entries, totals)) check = "agrees";
+  const check = checkOf(entries, totals, { fits, differs });
   const closing = check === "agrees" && lost === 0 ? closingOf(entries, [...balances.values()]) : null;
   return { entries, unread: lost, foreign: rows.length - local.length, check, closing, heading };
 }

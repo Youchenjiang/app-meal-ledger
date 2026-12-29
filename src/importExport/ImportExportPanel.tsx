@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent, type ReactNode } from "react";
+import { useMemo, useState, type ChangeEvent, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { friendlyDate, localToday } from "../appShell/dates";
 import { useI18n } from "../i18n/react";
 import { AccountStartOffer } from "../manualLedger/AccountStartOffer";
@@ -108,6 +108,56 @@ const NOT_MOVED: { starts: EarlierStart[]; message: string } = { starts: [], mes
 
 type Decision = "imported" | "same" | "draft";
 
+/** What the file leaves open, each asked once for all of its rows. */
+function ImportQuestions({ review, accounts, categories, choices, onChoose, onAddAccount }: Readonly<{
+  review: ReturnType<typeof reviewImport>;
+  choices: ImportChoices;
+  onChoose: Dispatch<SetStateAction<ImportChoices>>;
+}> & Pick<ImportExportPanelProps, "accounts" | "categories" | "onAddAccount">) {
+  const { t } = useI18n();
+  const createAccount = (name: string, currency: string) => {
+    const account = createLocalAccount(name, currency, crypto.randomUUID());
+    if (account) onAddAccount(account);
+  };
+  return (
+    <>
+      {review.unknownKinds > 0 ? (
+        <div className="import-question">
+          <span>{t("import.unknownKinds", { count: review.unknownKinds })}</span>
+          <div className="import-answers">
+            <button className="secondary-action" type="button" onClick={() => onChoose((current) => ({ ...current, kind: "expense" }))}>{t("import.allExpenses")}</button>
+            <button className="secondary-action" type="button" onClick={() => onChoose((current) => ({ ...current, kind: "income" }))}>{t("import.allIncome")}</button>
+          </div>
+        </div>
+      ) : null}
+      {review.unknownAccounts > 0 && !choices.account ? (
+        <label className="import-question">
+          <span>{t("import.noAccountRows", { count: review.unknownAccounts })}</span>
+          <select aria-label={t("import.accountForRows")} value="" onChange={(event) => onChoose((current) => ({ ...current, account: event.target.value }))}>
+            <option value="" disabled>{t("import.selectAccount")}</option>
+            {accounts.map(({ id, name }) => <option key={id}>{name}</option>)}
+          </select>
+        </label>
+      ) : null}
+      {review.missingAccounts.map(({ name, currency, count }) => (
+        <div className="import-question" key={name}>
+          <span>{t("import.missingAccount", { name, count })}</span>
+          <button className="secondary-action" type="button" onClick={() => createAccount(name, currency)}>{t("import.createAccount", { name, currency })}</button>
+        </div>
+      ))}
+      {review.unclearCategories.map(({ label, count, reason }) => (
+        <label className="import-question" key={label}>
+          <span>{t("import.unclearCategory", { label, count })}<small>{reason}</small></span>
+          <select aria-label={t("import.categoryFor", { label })} value="" onChange={(event) => onChoose((current) => ({ ...current, categories: { ...current.categories, [label]: event.target.value } }))}>
+            <option value="" disabled>{t("capture.selectCategory")}</option>
+            {categories.map((category) => <option key={category}>{category}</option>)}
+          </select>
+        </label>
+      ))}
+    </>
+  );
+}
+
 function ImportSection({ accounts, records, categories, onAddAccount, onImport, onUndoImport, onMoveStart, onDraft, onOpenLedger }: ImportExportPanelProps) {
   const { t } = useI18n();
   const [file, setFile] = useState<ImportFile | null>(null);
@@ -170,11 +220,6 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
     if (onDraft({ importId: item.importId, sourceId: item.sourceId, row: item.normalized })) decide([item], "draft");
   };
 
-  const createAccount = (name: string, currency: string) => {
-    const account = createLocalAccount(name, currency, crypto.randomUUID());
-    if (account) onAddAccount(account);
-  };
-
   const duplicateOf = (item: ImportItem): string => {
     const [first] = item.duplicates;
     if (first.candidateType === "transfer-fee") return t("import.feeOfRow", { row: (first.candidateRowNumber ?? 0) + (file?.skippedRows ?? 0) });
@@ -212,39 +257,7 @@ function ImportSection({ accounts, records, categories, onAddAccount, onImport, 
       {file && file.unusedHeaders.length > 0 ? <p className="field-help">{t("import.unused", { fields: file.unusedHeaders.join("、") })}</p> : null}
       {review ? (
         <>
-          {review.unknownKinds > 0 ? (
-            <div className="import-question">
-              <span>{t("import.unknownKinds", { count: review.unknownKinds })}</span>
-              <div className="import-answers">
-                <button className="secondary-action" type="button" onClick={() => setChoices((current) => ({ ...current, kind: "expense" }))}>{t("import.allExpenses")}</button>
-                <button className="secondary-action" type="button" onClick={() => setChoices((current) => ({ ...current, kind: "income" }))}>{t("import.allIncome")}</button>
-              </div>
-            </div>
-          ) : null}
-          {review.unknownAccounts > 0 && !choices.account ? (
-            <label className="import-question">
-              <span>{t("import.noAccountRows", { count: review.unknownAccounts })}</span>
-              <select aria-label={t("import.accountForRows")} value="" onChange={(event) => setChoices((current) => ({ ...current, account: event.target.value }))}>
-                <option value="" disabled>{t("import.selectAccount")}</option>
-                {accounts.map(({ id, name }) => <option key={id}>{name}</option>)}
-              </select>
-            </label>
-          ) : null}
-          {review.missingAccounts.map(({ name, currency, count }) => (
-            <div className="import-question" key={name}>
-              <span>{t("import.missingAccount", { name, count })}</span>
-              <button className="secondary-action" type="button" onClick={() => createAccount(name, currency)}>{t("import.createAccount", { name, currency })}</button>
-            </div>
-          ))}
-          {review.unclearCategories.map(({ label, count, reason }) => (
-            <label className="import-question" key={label}>
-              <span>{t("import.unclearCategory", { label, count })}<small>{reason}</small></span>
-              <select aria-label={t("import.categoryFor", { label })} value="" onChange={(event) => setChoices((current) => ({ ...current, categories: { ...current.categories, [label]: event.target.value } }))}>
-                <option value="" disabled>{t("capture.selectCategory")}</option>
-                {categories.map((category) => <option key={category}>{category}</option>)}
-              </select>
-            </label>
-          ))}
+          <ImportQuestions review={review} accounts={accounts} categories={categories} choices={choices} onChoose={setChoices} onAddAccount={onAddAccount} />
           {lostLinks > 0 ? <p className="field-help">{t("import.lostRefundLinks", { count: lostLinks })}</p> : null}
           {ready.length > 0 ? (
             <button className="primary-action align-start" type="button" onClick={() => importItems(ready)}>{t("import.importAll", { count: ready.length })}</button>

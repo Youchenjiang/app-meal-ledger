@@ -75,7 +75,7 @@ function dateStyles(styles: Document | null): boolean[] {
     const id = Number(style.getAttribute("numFmtId"));
     const code = written.get(id);
     // Quoted words and [colours] are no part of the pattern.
-    if (code !== undefined) return /[yde]/iu.test(code.replace(/"[^"]*"|\[[^\]]*\]|General/giu, ""));
+    if (code !== undefined) return /[yde]/iu.test(code.replace(/"[^"]*"|\[[^[\]]*\]|General/giu, ""));
     return (id >= 14 && id <= 22) || (id >= 27 && id <= 36) || (id >= 50 && id <= 58);
   });
 }

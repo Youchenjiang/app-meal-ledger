@@ -193,18 +193,34 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
           onMoveStart={onMoveStart}
           onSaved={(next) => { setSaved(next); markDone(opened.mail, true); }}
           saved={saved}
-          result={saved ? (
-            <output className="import-result">
-              <span>{saved.message}<BudgetNote records={records} /></span>
-              {waiting.length > 0 ? <button className="primary-action" type="button" disabled={busy} onClick={() => { openFirst(waiting).catch(unreadable); }}>{t("statement.next", { count: waiting.length })}</button> : null}
-              {opened.mail ? <button className="primary-action" type="button" onClick={startOver}>{t("statement.backToMail")}</button> : null}
-              <button className="quiet-action" type="button" onClick={undo}>{t("ai.undo")}</button>
-              <button className="quiet-action" type="button" onClick={onOpenLedger}>{t("capture.openLedger")}</button>
-            </output>
-          ) : null}
+          result={saved ? <SavedStatement message={saved.message} records={records} busy={busy} waiting={waiting.length} onNext={() => { openFirst(waiting).catch(unreadable); }} onBackToMail={opened.mail && startOver} onUndo={undo} onOpenLedger={onOpenLedger} /> : null}
         />
       ) : null}
     </section>
+  );
+}
+
+/** What was saved, with the way back and the way on. */
+function SavedStatement({ message, records, busy, waiting, onNext, onBackToMail, onUndo, onOpenLedger }: Readonly<{
+  message: string;
+  records: LocalLedgerRecord[];
+  busy: boolean;
+  /** How many more statements were chosen. */
+  waiting: number;
+  onNext: () => void;
+  onBackToMail?: () => void;
+  onUndo: () => void;
+  onOpenLedger: () => void;
+}>) {
+  const { t } = useI18n();
+  return (
+    <output className="import-result">
+      <span>{message}<BudgetNote records={records} /></span>
+      {waiting > 0 ? <button className="primary-action" type="button" disabled={busy} onClick={onNext}>{t("statement.next", { count: waiting })}</button> : null}
+      {onBackToMail ? <button className="primary-action" type="button" onClick={onBackToMail}>{t("statement.backToMail")}</button> : null}
+      <button className="quiet-action" type="button" onClick={onUndo}>{t("ai.undo")}</button>
+      <button className="quiet-action" type="button" onClick={onOpenLedger}>{t("capture.openLedger")}</button>
+    </output>
   );
 }
 
@@ -275,6 +291,60 @@ function AccountQuestion({ account, bank, accounts, onChoose, onAddAccount }: Re
   );
 }
 
+/** How far the reading can be trusted, and what it left out. */
+function ReadingNotes({ reading: { check, unread, foreign } }: Readonly<{ reading: StatementReading }>) {
+  const { t } = useI18n();
+  return (
+    <>
+      <p className={`statement-check ${check}`}>{t(`statement.check.${check}`)}</p>
+      {unread > 0 ? <p className="quick-account-error">{t("statement.unread", { count: unread })}</p> : null}
+      {foreign > 0 ? <p className="field-help">{t("statement.foreign", { count: foreign })}</p> : null}
+    </>
+  );
+}
+
+/** Rows that need nothing from the user, folded away. */
+function FoldedRows({ title, hint, rows, open = false }: Readonly<{ title: string; hint: string; rows: ReactNode[]; open?: boolean }>) {
+  if (rows.length === 0) return null;
+  return (
+    <details className="import-rows" open={open || undefined}>
+      <summary>{title}</summary>
+      <p className="field-help">{hint}</p>
+      <ul className="statement-rows">{rows}</ul>
+    </details>
+  );
+}
+
+/** What was paid with one wallet: the statement does not say where. */
+function WalletRows({ wallet, category, categories, rows, onCategory }: Readonly<{
+  wallet: string;
+  category: string;
+  categories: string[];
+  rows: ReactNode[];
+  onCategory: (category: string) => void;
+}>) {
+  const { t } = useI18n();
+  return (
+    <section className="statement-wallet" aria-label={wallet}>
+      <header>
+        <h4>{t("statement.walletRows", { name: wallet, count: rows.length })}</h4>
+        <select aria-label={t("statement.walletCategory", { name: wallet })} value={category} onChange={(event) => onCategory(event.target.value)}>
+          <option value="">{t("statement.walletCategoryNone")}</option>
+          <CategoryOptions categories={categories} />
+        </select>
+      </header>
+      <p className="field-help">{t("statement.walletHint")}</p>
+      <ul className="statement-rows">{rows}</ul>
+    </section>
+  );
+}
+
+/** Whether a row is of the same shop, with nothing better than 其他 known for it. */
+function followsShop(row: StatementChoice, chosen: StatementChoice): boolean {
+  if (chosen.wallet || !chosen.entry.party || row.entry.party !== chosen.entry.party) return false;
+  return row.kind === chosen.kind && (!row.category || row.category === FALLBACK_EXPENSE_CATEGORY);
+}
+
 function StatementReview({ opened, accounts, records, categories, onAddAccount, onImport, onMoveStart, onSaved, saved, result }: Readonly<{
   opened: Opened;
   accounts: LocalAccount[];
@@ -317,12 +387,8 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
     ?? ((choice.wallet && (namedFor(choice).category || walletCategories.get(choice.wallet))) || choice.category);
   /** The other rows of the same shop follow, as long as nothing better than 其他 is known for them. */
   const correct = (choice: StatementChoice, category: string) => setCorrected((current) => {
-    const next = new Map(current).set(choice.entry.id, category);
-    for (const other of choices) {
-      const undecided = !current.has(other.entry.id) && (!other.category || other.category === FALLBACK_EXPENSE_CATEGORY);
-      if (undecided && other.kind === choice.kind && choice.entry.party && !choice.wallet && other.entry.party === choice.entry.party) next.set(other.entry.id, category);
-    }
-    return next;
+    const followers = choices.filter((other) => !current.has(other.entry.id) && followsShop(other, choice));
+    return new Map([...current, ...[choice, ...followers].map(({ entry }) => [entry.id, category] as const)]);
   });
   const currency = account?.currency ?? "TWD";
   const chosen = choices.filter(isPicked);
@@ -386,42 +452,22 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
 
   return (
     <>
-      <p className={`statement-check ${reading.check}`}>{t(`statement.check.${reading.check}`)}</p>
-      {reading.unread > 0 ? <p className="quick-account-error">{t("statement.unread", { count: reading.unread })}</p> : null}
-      {reading.foreign > 0 ? <p className="field-help">{t("statement.foreign", { count: reading.foreign })}</p> : null}
+      <ReadingNotes reading={reading} />
       <AccountQuestion account={account} bank={likely.bank} accounts={accounts} onChoose={setChosenAccount} onAddAccount={onAddAccount} />
       {purchases.length === 0 ? <p className="panel-copy">{t("statement.noPurchases")}</p> : null}
       {shops.length > 0 ? <ul className="statement-rows" aria-label={t("statement.purchases")}>{shops.map(row)}</ul> : null}
-      {wallets.map((wallet) => {
-        const paid = purchases.filter((choice) => choice.wallet === wallet);
-        return (
-          <section className="statement-wallet" key={wallet} aria-label={wallet}>
-            <header>
-              <h4>{t("statement.walletRows", { name: wallet, count: paid.length })}</h4>
-              <select aria-label={t("statement.walletCategory", { name: wallet })} value={walletCategories.get(wallet) ?? ""} onChange={(event) => setWalletCategories((current) => new Map(current).set(wallet, event.target.value))}>
-                <option value="">{t("statement.walletCategoryNone")}</option>
-                <CategoryOptions categories={categories} />
-              </select>
-            </header>
-            <p className="field-help">{t("statement.walletHint")}</p>
-            <ul className="statement-rows">{paid.map(row)}</ul>
-          </section>
-        );
-      })}
-      {recorded.length > 0 ? (
-        <details className="import-rows">
-          <summary>{t("statement.recorded", { count: recorded.length })}</summary>
-          <p className="field-help">{t("statement.recordedHint")}</p>
-          <ul className="statement-rows">{recorded.map(row)}</ul>
-        </details>
-      ) : null}
-      {rest.length > 0 ? (
-        <details className="import-rows" open={purchases.length === 0 || undefined}>
-          <summary>{t("statement.others", { count: rest.length })}</summary>
-          <p className="field-help">{t("statement.othersHint")}</p>
-          <ul className="statement-rows">{rest.map(row)}</ul>
-        </details>
-      ) : null}
+      {wallets.map((wallet) => (
+        <WalletRows
+          key={wallet}
+          wallet={wallet}
+          category={walletCategories.get(wallet) ?? ""}
+          categories={categories}
+          rows={purchases.filter((choice) => choice.wallet === wallet).map(row)}
+          onCategory={(category) => setWalletCategories((current) => new Map(current).set(wallet, category))}
+        />
+      ))}
+      <FoldedRows title={t("statement.recorded", { count: recorded.length })} hint={t("statement.recordedHint")} rows={recorded.map(row)} />
+      <FoldedRows title={t("statement.others", { count: rest.length })} hint={t("statement.othersHint")} rows={rest.map(row)} open={purchases.length === 0} />
       {error ? <p className="quick-account-error" role="alert">{error}</p> : null}
       <div className="statement-save">
         {result}
@@ -442,7 +488,7 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
             onError={setError}
           />
         ) : null}
-        {!account ? <p className="field-help">{t("statement.accountFirst")}</p> : null}
+        {account ? null : <p className="field-help">{t("statement.accountFirst")}</p>}
         {result && chosen.length === 0 ? null : (
           <button className="primary-action" type="button" disabled={!account || chosen.length === 0} onClick={save}>
             {spent > 0 ? t("statement.saveTotal", { count: chosen.length, total }) : t("statement.save", { count: chosen.length })}
@@ -457,6 +503,53 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
 // Marks an account in the list of categories.
 const MOVE = "\u2192";
 
+/** What the statement says beside the name, and what became of the row. */
+function RowFacts({ choice: { entry, recorded, kind, other }, said }: Readonly<{ choice: StatementChoice; said: string }>) {
+  const { t } = useI18n();
+  return (
+    <>
+      {said ? <small>{said}</small> : null}
+      {recorded ? <small className="statement-same">{t("statement.sameAs", { name: recordTitle(recorded), day: friendlyDate(recorded.localDate, localToday()), account: recorded.accountName })}</small> : null}
+      {kind === "transfer" ? <small>{t(entry.direction === "out" ? "statement.toOwn" : "statement.fromOwn", { name: other })}</small> : null}
+      {kind === null ? <small>{t("statement.cashMissing")}</small> : null}
+    </>
+  );
+}
+
+/** What a row was for: a category, or one of the user's own accounts. */
+function RowCategory({ choice: { entry, other }, called, category, categories, accounts, onCategory, onMove }: Readonly<{
+  choice: StatementChoice;
+  /** What the row is called by those who cannot see it. */
+  called: string;
+  category: string;
+  categories: string[];
+  accounts: string[];
+  onCategory: (category: string) => void;
+  /** The user's own account the money went to or came from, or empty for somebody else's. */
+  onMove: (account: string) => void;
+}>) {
+  const { t } = useI18n();
+  const movable = entry.purpose !== "purchase" || Boolean(other);
+  return (
+    <select
+      aria-label={t("statement.categoryFor", { name: called })}
+      value={other ? `${MOVE}${other}` : category}
+      onChange={({ target: { value } }) => {
+        onMove(value.startsWith(MOVE) ? value.slice(MOVE.length) : "");
+        if (!value.startsWith(MOVE)) onCategory(value);
+      }}
+    >
+      <option value="" disabled>{t("capture.selectCategory")}</option>
+      <CategoryOptions categories={categories} />
+      {movable && accounts.length > 0 ? (
+        <optgroup label={t("statement.ownAccounts")}>
+          {accounts.map((name) => <option key={name} value={`${MOVE}${name}`}>{t(entry.direction === "out" ? "statement.moveTo" : "statement.moveFrom", { name })}</option>)}
+        </optgroup>
+      ) : null}
+    </select>
+  );
+}
+
 function StatementRow({ choice, currency, picked, category, categories, accounts, name, onName, onPick, onCategory, onMove }: Readonly<{
   choice: StatementChoice;
   currency: string;
@@ -469,49 +562,26 @@ function StatementRow({ choice, currency, picked, category, categories, accounts
   onName: (name: string) => void;
   onPick: (picked: boolean) => void;
   onCategory: (category: string) => void;
-  /** The user's own account the money went to or came from, or empty for somebody else's. */
   onMove: (account: string) => void;
 }>) {
   const { t } = useI18n();
-  const { entry, recorded, kind, other } = choice;
-  const today = localToday();
-  const day = friendlyDate(entry.date, today);
+  const { entry, kind } = choice;
+  const day = friendlyDate(entry.date, localToday());
   const title = name === null ? titleOf(entry) || t("ai.untitledEntry") : day;
   const facts = [name === null ? day : "", name === null && entry.party ? entry.summary : "", entry.detail].filter(Boolean).join(" · ");
   const amount = formatAmountString(entry.amount, currency);
-  const movable = entry.purpose !== "purchase" || Boolean(other);
   return (
     <li className={[picked ? "picked" : "", name === null ? "" : "unnamed"].filter(Boolean).join(" ")}>
       <label>
         <input type="checkbox" checked={picked} disabled={!kind} aria-describedby={`statement-amount-${entry.id}`} onChange={(event) => onPick(event.target.checked)} />
         <span className="statement-row-main">
           <strong>{title}</strong>
-          {facts ? <small>{facts}</small> : null}
-          {recorded ? <small className="statement-same">{t("statement.sameAs", { name: recordTitle(recorded), day: friendlyDate(recorded.localDate, today), account: recorded.accountName })}</small> : null}
-          {kind === "transfer" ? <small>{t(entry.direction === "out" ? "statement.toOwn" : "statement.fromOwn", { name: other })}</small> : null}
-          {kind === null ? <small>{t("statement.cashMissing")}</small> : null}
+          <RowFacts choice={choice} said={facts} />
         </span>
       </label>
       <span className="statement-row-amount" id={`statement-amount-${entry.id}`}>{entry.direction === "in" ? `+${amount}` : amount}</span>
-      {name !== null ? <input type="text" autoComplete="off" disabled={!picked} aria-label={t("statement.whatForRow", { day, amount })} placeholder={t("statement.whatFor")} value={name} onChange={(event) => onName(event.target.value)} /> : null}
-      {picked ? (
-        <select
-          aria-label={t("statement.categoryFor", { name: name === null ? title : `${day} ${amount}` })}
-          value={other ? `${MOVE}${other}` : category}
-          onChange={({ target: { value } }) => {
-            onMove(value.startsWith(MOVE) ? value.slice(MOVE.length) : "");
-            if (!value.startsWith(MOVE)) onCategory(value);
-          }}
-        >
-          <option value="" disabled>{t("capture.selectCategory")}</option>
-          <CategoryOptions categories={categories} />
-          {movable && accounts.length > 0 ? (
-            <optgroup label={t("statement.ownAccounts")}>
-              {accounts.map((name) => <option key={name} value={`${MOVE}${name}`}>{t(entry.direction === "out" ? "statement.moveTo" : "statement.moveFrom", { name })}</option>)}
-            </optgroup>
-          ) : null}
-        </select>
-      ) : null}
+      {name === null ? null : <input type="text" autoComplete="off" disabled={!picked} aria-label={t("statement.whatForRow", { day, amount })} placeholder={t("statement.whatFor")} value={name} onChange={(event) => onName(event.target.value)} />}
+      {picked ? <RowCategory choice={choice} called={name === null ? title : `${day} ${amount}`} category={category} categories={categories} accounts={accounts} onCategory={onCategory} onMove={onMove} /> : null}
     </li>
   );
 }
@@ -531,7 +601,7 @@ function LayoutToShare({ lines, open = false }: Readonly<{ lines: StatementLine[
         {text.split("\n").map((line, index) => <p key={`${index}-${line}`}>{line}</p>)}
       </section>
       <button className="secondary-action" type="button" onClick={() => { void copy(); }}>{t("statement.layoutCopy")}</button>
-      {copied !== null ? <output className="field-help">{t(copied ? "statement.layoutCopied" : "statement.layoutCopyFailed")}</output> : null}
+      {copied === null ? null : <output className="field-help">{t(copied ? "statement.layoutCopied" : "statement.layoutCopyFailed")}</output>}
     </details>
   );
 }

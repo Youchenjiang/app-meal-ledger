@@ -25,7 +25,7 @@ type MailStatementsProps = Readonly<{
  * behind some of them says nothing. Files of one mail share its subject.
  */
 function nameOf(statement: MailStatement, all: readonly MailStatement[]): string {
-  const title = statement.subject.replace(/\s*[(（]\s*no\b[^)）]*[)）]\s*$/iu, "").trim();
+  const title = statement.subject.trim().replace(/[(（]\s*no\b[^()（）]*[)）]$/iu, "").trim();
   return title && all.filter(({ mailId }) => mailId === statement.mailId).length === 1 ? title : statement.file;
 }
 

@@ -15,7 +15,7 @@ const PRINTED_WORDS = [
 ].sort((a, b) => b.length - a.length);
 const KEPT = new RegExp(PRINTED_WORDS.map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)).join("|"), "giu");
 // 年 and 月 can be part of a name, so they are kept only after a number.
-const DATE_PART = /(?<=\d\s*)[年月日時分頁]/gu;
+const DATE_PART = /[年月日時分頁](?<=\d\s*.)/gu;
 
 /** Where the printed words stand, also when their letters are set apart, as in 餘 額. */
 function printedLetters(text: string): Set<number> {
@@ -55,12 +55,13 @@ export function maskText(text: string): string {
 const FIRST_LINES = 12;
 const MOST_LINES = 140;
 const LIKE_ROWS = 3;
-const HAS_DATE = /\d{1,4}\s*[/.年-]\s*\d{1,2}|(?<!\d)(?:1\d{2}|20\d{2})\d{4}(?!\d)/u;
+const HAS_DATE = [/\d{1,4}\s*[/.年-]\s*\d{1,2}/u, /(?<!\d)(?:1\d{2}|20\d{2})\d{4}(?!\d)/u];
+const hasDate = (text: string) => HAS_DATE.some((date) => date.test(text));
 
 /** What the cells of a line are, which is the same for every row of one table. */
 function shapeOf({ cells }: StatementLine): string {
   return cells.map(({ text }) => {
-    if (HAS_DATE.test(text)) return "d";
+    if (hasDate(text)) return "d";
     return /^[-+(*$\s]*[\d,.]+[)\s元-]*$/u.test(text) ? "n" : "w";
   }).join("");
 }
@@ -68,7 +69,7 @@ function shapeOf({ cells }: StatementLine): string {
 function isTelling(line: StatementLine): boolean {
   const text = line.cells.map((cell) => cell.text).join(" ").replace(/\s/gu, "");
   const columns = COLUMN_WORDS.filter(([, words]) => words.some((word) => text.includes(word))).length;
-  return columns >= 2 || line.cells.some((cell) => HAS_DATE.test(cell.text));
+  return columns >= 2 || line.cells.some((cell) => hasDate(cell.text));
 }
 
 /**

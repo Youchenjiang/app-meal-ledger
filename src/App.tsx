@@ -40,8 +40,9 @@ import { alreadyRegisteredMessage, type LinkedIdentity, type OAuthProvider } fro
 import googleG from "./assets/google-g.svg";
 import facebookF from "./assets/facebook-f.svg";
 import type { AppLocation, AppRoute, AuthState, NavItem } from "./types";
-import { canAutoRecordNextCycle, createTransactionDraft, draftKinds, monthToPeriodRange, normalizeDraftForm, withBlankNames, type DraftForm, type RecurrenceAmountMode, type RecurrenceChoice, type RepeatEvery, type TransactionDraft } from "./appShell/drafts";
-import { RepeatEveryOptions } from "./manualLedger/RepeatEveryOptions";
+import { canAutoRecordNextCycle, createTransactionDraft, draftKinds, monthToPeriodRange, normalizeDraftForm, withBlankNames, type DraftForm, type TransactionDraft } from "./appShell/drafts";
+import { RecordRepeat, repeatChoicesOf, repeatPatch } from "./manualLedger/RecordRepeat";
+import { RepeatFields, type RepeatChoices } from "./manualLedger/RepeatFields";
 import { applyResolvedTheme, readStoredTheme, resolveTheme, writeStoredTheme, type ThemeMode } from "./appShell/theme";
 import { t } from "./i18n";
 import { useI18n } from "./i18n/react";
@@ -67,7 +68,7 @@ import { readPendingSteps, renamePendingAccount } from "./ai/pendingCapture";
 import { CategoryTile } from "./taxonomy/CategoryTile";
 import { BalanceCheck, type BalanceFix } from "./overview/BalanceCheck";
 import { searchRecords } from "./manualLedger/search";
-import { canRepeat, draftAgain, firstRepeatDate, isRepeating, nextRepeatDate, returnRepeat, withRepeatDate } from "./manualLedger/repeats";
+import { canRepeat, draftAgain, firstRepeatDate, returnRepeat, withRepeatDate } from "./manualLedger/repeats";
 import { useRepeats, type Repeats } from "./manualLedger/useRepeats";
 import { suggestFromHistory, type HistorySuggestion } from "./manualLedger/historySuggestions";
 import { RepeatList, RepeatsDue } from "./overview/MonthlyRepeats";
@@ -77,7 +78,6 @@ import { friendlyDate, friendlyMonth, localToday } from "./appShell/dates";
 import { readList, writeList } from "./appShell/listStorage";
 import { usePersisted } from "./appShell/usePersisted";
 import { PrivacyPage } from "./appShell/PrivacyPage";
-import { ConfirmActionButton } from "./appShell/ConfirmActionButton";
 import { googleAddress, MailOffer } from "./gmail/MailOffer";
 import { StatementImport, type StatementImportProps } from "./statements/StatementImport";
 import type { EarlierStart } from "./manualLedger/accountStart";
@@ -415,17 +415,6 @@ function draftDisplayName(draft: TransactionDraft): string {
 // The row shows a compact MM/DD in its own narrow cell; the meta line keeps
 // the filterable dimensions (account · category) visible instead of spending
 // its space on a full date.
-// When an entry comes back, or would if it started to: from the day in the form,
-// which may not be saved yet.
-function nextRepeatText(record: LocalLedgerRecord, localDate: string): string {
-  if (!localDate) return "";
-  const today = localToday();
-  const next = isRepeating(record)
-    ? nextRepeatDate(withRepeatDate({ ...record, localDate }, record, today), today)
-    : firstRepeatDate(localDate, today, undefined, record.repeatEvery);
-  return t("repeat.next", { date: friendlyDate(next, today) });
-}
-
 function syncTargetLabel(target: CloudSyncQueueItem["target"]): string {
   switch (target) {
     case "account":
@@ -2183,6 +2172,70 @@ function balanceText(account: LocalAccount, balance: number, records: LocalLedge
   return meaning === "owed" ? t("balance.owed", { amount: formatAccountBalance(-balance, account.currency) }) : formatAccountBalance(balance, account.currency);
 }
 
+/** What has not reached the cloud, and what to do about it. */
+function SyncAlerts({ records, issues, onRetry, onOpenConflict }: Readonly<{
+  records: LocalLedgerRecord[];
+  issues: CloudSyncQueueItem[];
+  onRetry: (id: string) => void;
+  onOpenConflict: (recordId: string) => void;
+}>) {
+  const { t } = useI18n();
+  // While the cloud is out of reach everything waits for the same thing, so it is said once.
+  const waiting = issues.filter((item) => item.state === "retryable-error");
+  return (
+    <Panel title={t("overview.syncAlerts")} eyebrow={t("overview.needsAction")}>
+      <div className="sync-issues" aria-label={t("overview.cloudSyncIssues")}>
+        {waiting.length > 1 ? (
+          <article className="sync-issue">
+            <div>
+              <strong>{t("overview.waitingBackup", { count: waiting.length })}</strong>
+              <span>{waiting[0].lastError || t("status.waitingRetry")}</span>
+            </div>
+            <button className="text-action" type="button" onClick={() => waiting.forEach((item) => onRetry(item.id))}>{t("status.retrySync")}</button>
+          </article>
+        ) : null}
+        {(waiting.length > 1 ? issues.filter((item) => !waiting.includes(item)) : issues).map((item) => {
+          const itemRecord = item.target === "record" ? records.find((record) => record.id === item.targetId) : undefined;
+          const targetLabel = itemRecord ? recordTitle(itemRecord) : syncTargetLabel(item.target);
+
+          return (
+            <article className="sync-issue" key={item.id}>
+              <div>
+                <strong>{targetLabel}</strong>
+                <span>{item.state === "conflict" ? t("status.conflictReview") : item.lastError || t("status.waitingRetry")}</span>
+              </div>
+              {item.state === "conflict" ? (
+                <button className="text-action" type="button" onClick={() => onOpenConflict(item.targetId)}>{t("conflict.open")}</button>
+              ) : (
+                <button className="text-action" type="button" onClick={() => onRetry(item.id)}>{t("status.retrySync")}</button>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </Panel>
+  );
+}
+
+/** The accounts no longer in use, with what they ended on. */
+function ClosedAccounts({ reports, onOpenLedger }: Readonly<{ reports: AccountReport[]; onOpenLedger: (filter: LedgerPreset) => void }>) {
+  const { t } = useI18n();
+  if (reports.length === 0) return null;
+  return (
+    <details className="closed-accounts">
+      <summary>{t("overview.closedAccounts", { count: reports.length })}</summary>
+      <ul>
+        {reports.map((report) => (
+          <li key={report.id}>
+            <button className="account-link" type="button" onClick={() => onOpenLedger({ accountName: report.name })}>{report.name}</button>
+            <span>{formatAccountBalance(report.closingBalance, report.currency)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, onImportStatement, onSignIn, accountReports, closedAccountIds, syncIssues, onRetrySyncItem, readCloudVersion, onKeepVersion, onFixBalance, onUndoFix, repeats, onUndoRepeats }: Readonly<{
   repeats: Repeats;
   onUndoRepeats: (ids: string[]) => void;
@@ -2210,8 +2263,6 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
   const closeCheck = useCallback(() => setCheckingId(null), []);
   const [conflictId, setConflictId] = useState<string | null>(null);
   const conflicting = records.find((record) => record.id === conflictId);
-  // While the cloud is out of reach everything waits for the same thing, so it is said once.
-  const waiting = syncIssues.filter((item) => item.state === "retryable-error");
   const closeConflict = useCallback(() => setConflictId(null), []);
   const fixBalance = (account: AccountReport, { kind, amount }: BalanceFix): string | null => {
     const id = `balance-${crypto.randomUUID()}`;
@@ -2282,19 +2333,7 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
               );
             })}
           </div>
-          {closedAccountIds.size > 0 ? (
-            <details className="closed-accounts">
-              <summary>{t("overview.closedAccounts", { count: closedAccountIds.size })}</summary>
-              <ul>
-                {accountReports.filter((report) => closedAccountIds.has(report.id)).map((report) => (
-                  <li key={report.id}>
-                    <button className="account-link" type="button" onClick={() => onOpenLedger({ accountName: report.name })}>{report.name}</button>
-                    <span>{formatAccountBalance(report.closingBalance, report.currency)}</span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ) : null}
+          <ClosedAccounts reports={accountReports.filter((report) => closedAccountIds.has(report.id))} onOpenLedger={onOpenLedger} />
           {lastFix ? (
             <output className="import-result">
               <span>{t("balance.fixed", { name: lastFix.account })}</span>
@@ -2315,39 +2354,7 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
         </section>
         </>
       )}
-      {syncIssues.length > 0 ? (
-        <Panel title={t("overview.syncAlerts")} eyebrow={t("overview.needsAction")}>
-          <div className="sync-issues" aria-label={t("overview.cloudSyncIssues")}>
-            {waiting.length > 1 ? (
-              <article className="sync-issue">
-                <div>
-                  <strong>{t("overview.waitingBackup", { count: waiting.length })}</strong>
-                  <span>{waiting[0].lastError || t("status.waitingRetry")}</span>
-                </div>
-                <button className="text-action" type="button" onClick={() => waiting.forEach((item) => onRetrySyncItem(item.id))}>{t("status.retrySync")}</button>
-              </article>
-            ) : null}
-            {(waiting.length > 1 ? syncIssues.filter((item) => !waiting.includes(item)) : syncIssues).map((item) => {
-              const itemRecord = item.target === "record" ? records.find((record) => record.id === item.targetId) : undefined;
-              const targetLabel = itemRecord ? recordTitle(itemRecord) : syncTargetLabel(item.target);
-
-              return (
-                <article className="sync-issue" key={item.id}>
-                  <div>
-                    <strong>{targetLabel}</strong>
-                    <span>{item.state === "conflict" ? t("status.conflictReview") : item.lastError || t("status.waitingRetry")}</span>
-                  </div>
-                  {item.state === "conflict" ? (
-                    <button className="text-action" type="button" onClick={() => setConflictId(item.targetId)}>{t("conflict.open")}</button>
-                  ) : (
-                    <button className="text-action" type="button" onClick={() => onRetrySyncItem(item.id)}>{t("status.retrySync")}</button>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-        </Panel>
-      ) : null}
+      {syncIssues.length > 0 ? <SyncAlerts records={records} issues={syncIssues} onRetry={onRetrySyncItem} onOpenConflict={setConflictId} /> : null}
       {conflicting ? (
         <EditorDialog title={t("conflict.title")} onClose={closeConflict}>
           <ConflictChoice
@@ -2642,6 +2649,18 @@ function LedgerFilterBar({
   );
 }
 
+/** Says what was just done to an entry, with the way back where there is one. */
+function UndoToast({ onUndo, onClose, children }: Readonly<{ onUndo?: () => void; onClose: () => void; children: ReactNode }>) {
+  const { t } = useI18n();
+  return (
+    <output className="undo-toast">
+      <span>{children}</span>
+      {onUndo ? <button className="quiet-action" type="button" onClick={onUndo}>{t("ai.undo")}</button> : null}
+      <button className="icon-button" type="button" aria-label={t("common.close")} onClick={onClose}><X size={18} aria-hidden="true" /></button>
+    </output>
+  );
+}
+
 function LedgerPage({
   records,
   accounts,
@@ -2781,32 +2800,24 @@ function LedgerPage({
         preset={preset}
       />
       {recategorized ? (
-        <output className="undo-toast">
-          <span>{t("ledger.categoryApplied", { count: recategorized.count, category: recategorized.category })}</span>
-          {recategorized.before.size > 0 ? <button className="quiet-action" type="button" onClick={() => undoCategories(recategorized)}>{t("ai.undo")}</button> : null}
-          <button className="icon-button" type="button" aria-label={t("common.close")} onClick={() => setRecategorized(null)}><X size={18} aria-hidden="true" /></button>
-        </output>
+        <UndoToast onUndo={recategorized.before.size > 0 ? () => undoCategories(recategorized) : undefined} onClose={() => setRecategorized(null)}>
+          {t("ledger.categoryApplied", { count: recategorized.count, category: recategorized.category })}
+        </UndoToast>
       ) : null}
       {again ? (
-        <output className="undo-toast">
-          <span>{t("ledger.recordedAgain", { name: again.name })}<BudgetNote records={records} /></span>
-          <button className="quiet-action" type="button" onClick={() => { onUndoAgain(again.id); setAgain(null); }}>{t("ai.undo")}</button>
-          <button className="icon-button" type="button" aria-label={t("common.close")} onClick={() => setAgain(null)}><X size={18} aria-hidden="true" /></button>
-        </output>
+        <UndoToast onUndo={() => { onUndoAgain(again.id); setAgain(null); }} onClose={() => setAgain(null)}>
+          {t("ledger.recordedAgain", { name: again.name })}<BudgetNote records={records} />
+        </UndoToast>
       ) : null}
       {turned ? (
-        <output className="undo-toast">
-          <span>{t("ledger.turnedIntoTransfer", { name: turned.name, from: turned.from, to: turned.to })}</span>
-          <button className="quiet-action" type="button" onClick={() => { setRestoreProblem(onUndoTransfer(turned.id, turned.transferId)); setTurned(null); }}>{t("ai.undo")}</button>
-          <button className="icon-button" type="button" aria-label={t("common.close")} onClick={() => setTurned(null)}><X size={18} aria-hidden="true" /></button>
-        </output>
+        <UndoToast onUndo={() => { setRestoreProblem(onUndoTransfer(turned.id, turned.transferId)); setTurned(null); }} onClose={() => setTurned(null)}>
+          {t("ledger.turnedIntoTransfer", { name: turned.name, from: turned.from, to: turned.to })}
+        </UndoToast>
       ) : null}
       {lastVoided || restoreProblem ? (
-        <output className="undo-toast">
-          <span>{restoreProblem ?? t("ledger.voidedMessage", { name: lastVoided ? recordTitle(lastVoided) : "" })}</span>
-          {lastVoided ? <button className="quiet-action" type="button" onClick={() => restore(lastVoided.id)}>{t("ai.undo")}</button> : null}
-          <button className="icon-button" type="button" aria-label={t("common.close")} onClick={() => { setLastVoidedId(null); setRestoreProblem(null); }}><X size={18} aria-hidden="true" /></button>
-        </output>
+        <UndoToast onUndo={lastVoided ? () => restore(lastVoided.id) : undefined} onClose={() => { setLastVoidedId(null); setRestoreProblem(null); }}>
+          {restoreProblem ?? t("ledger.voidedMessage", { name: lastVoided ? recordTitle(lastVoided) : "" })}
+        </UndoToast>
       ) : null}
       {editingRecord ? (
         <EditorDialog
@@ -2814,7 +2825,9 @@ function LedgerPage({
           onClose={() => setEditingRecordId(null)}
         >
           <RefundNote record={editingRecord} records={records} />
+          {/* Its own form for each entry: the list behind can still be reached with the keyboard. */}
           <RecordEditor
+            key={editingRecord.id}
             record={editingRecord}
             accounts={accounts}
             categories={categories}
@@ -2849,6 +2862,7 @@ function LedgerPage({
           onClose={() => setEditingUnresolvedId(null)}
         >
           <UnresolvedExpenseEditor
+            key={editingUnresolved.id}
             record={editingUnresolved}
             onCancel={() => setEditingUnresolvedId(null)}
             onConvert={(fields) => {
@@ -3212,6 +3226,28 @@ function RefundNote({ record, records }: Readonly<{ record: LocalLedgerRecord; r
   return lines.map((line) => <p className="field-help" key={line.id}>{line.text}</p>);
 }
 
+/** For money that only moved between the user's own accounts and was kept as spending or income. */
+function TurnIntoTransfer({ cameIn, accounts, onTurn }: Readonly<{ cameIn: boolean; accounts: LocalAccount[]; onTurn: (other: LocalAccount) => void }>) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [otherId, setOtherId] = useState("");
+  const other = accounts.find((account) => account.id === otherId) ?? accounts[0];
+  const question = t(cameIn ? "ledger.wasTransferIn" : "ledger.wasTransferOut");
+  if (!open) return <button className="set-recurrence-toggle" type="button" onClick={() => setOpen(true)}>{question}</button>;
+  return (
+    <fieldset className="turn-into-transfer full-span">
+      <legend>{question}</legend>
+      <label>
+        <span>{t(cameIn ? "ledger.transferCameFrom" : "ledger.transferWentTo")}</span>
+        <select value={other.id} onChange={(event) => setOtherId(event.target.value)}>
+          {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+        </select>
+      </label>
+      <button className="secondary-action" type="button" onClick={() => onTurn(other)}>{t("ledger.turnIntoTransfer")}</button>
+    </fieldset>
+  );
+}
+
 function RecordEditor({
   record,
   accounts,
@@ -3252,9 +3288,9 @@ function RecordEditor({
   const [localDate, setLocalDate] = useState(record.localDate);
   const [accountId, setAccountId] = useState(record.accountId);
   const [problem, setProblem] = useState<string | null>(null);
-  const [recurrenceChoice, setRecurrenceChoice] = useState<RecurrenceChoice>(record.recurrenceChoice);
-  const [recurrenceAmountMode, setRecurrenceAmountMode] = useState<RecurrenceAmountMode>(record.recurrenceAmountMode);
-  const [repeatEvery, setRepeatEvery] = useState<RepeatEvery>(record.repeatEvery ?? "month");
+  const [repeat, setRepeat] = useState(() => repeatChoicesOf(record));
+  // Its settings show once they are asked for, so a plain change of the amount stays short.
+  const [repeatOpen, setRepeatOpen] = useState(false);
   const { t } = useI18n();
   // The amount stays in the record's own currency, so an entry can only move
   // to an account that holds the same one. A transfer cannot end where it began.
@@ -3262,24 +3298,6 @@ function RecordEditor({
   // An entry that covers a period has no single day to change.
   const hasDay = Boolean(record.localDate);
   const usesCategory = record.kind === "expense" || record.kind === "income" || Boolean(record.category);
-  // Same rule as the capture form: only expenses, income, and transfers carry
-  // a next-cycle intent.
-  const supportsRecurrence = record.kind === "expense" || record.kind === "income" || record.kind === "transfer";
-  const autoRecordAllowed = recurrenceAmountMode === "fixed" && Boolean(amount.trim());
-  // Records without an active cycle keep the next-cycle controls collapsed to
-  // a one-line entry point, so a plain amount edit stays short. Recurring
-  // records show a compact summary with the pause/cancel controls and expand
-  // the full behavior settings on demand — keeping the dialog short enough to
-  // fit without internal scrolling.
-  const isRecurring = record.recurrenceStatus === "active" || record.recurrenceStatus === "paused";
-  const [recurrenceExpanded, setRecurrenceExpanded] = useState(false);
-  const behaviorLabel = recurrenceChoice === "auto-record-next-cycle"
-    ? t("capture.autoRecordNextCycle")
-    : recurrenceChoice === "prompt-next-cycle"
-      ? t("capture.promptNextCycle")
-      : t("capture.currentCycleOnly");
-  const amountModeLabel = recurrenceAmountMode === "variable" ? t("ledger.variableAmount") : t("ledger.fixedAmount");
-
   // What the form holds now, as changes to the entry.
   const editedFields = (): Partial<EditableRecordFields> => {
     const patch: Partial<EditableRecordFields> = { amount, category, reason, note };
@@ -3292,26 +3310,9 @@ function RecordEditor({
       patch.accountId = account.id;
       patch.accountName = account.name;
     }
-    if (supportsRecurrence && (
-      recurrenceChoice !== record.recurrenceChoice
-      || recurrenceAmountMode !== record.recurrenceAmountMode
-      || repeatEvery !== (record.repeatEvery ?? "month")
-      // Switched on again after it was stopped, with the same choice as then.
-      || (recurrenceExpanded && !isRecurring && recurrenceChoice !== "current-cycle-only")
-    )) {
-      patch.recurrenceChoice = recurrenceChoice;
-      patch.recurrenceAmountMode = recurrenceAmountMode;
-      patch.repeatEvery = repeatEvery;
-      // Choosing a next-cycle intent marks the record as recurring; going
-      // back to current-cycle-only turns the recurrence off again.
-      patch.recurrenceStatus = recurrenceChoice === "current-cycle-only" ? "inactive" : "active";
-    }
-    return patch;
+    return { ...patch, ...repeatPatch(record, repeat, repeatOpen) };
   };
-  const [transferOpen, setTransferOpen] = useState(false);
-  const [otherId, setOtherId] = useState("");
   const otherAccounts = transferChoices.filter((account) => account.id !== accountId);
-  const otherAccount = otherAccounts.find((account) => account.id === otherId) ?? otherAccounts[0];
 
   return (
     <form className="record-editor" aria-label={t("ledger.editRecordTitle", { name: recordTitle(record) })} onSubmit={(event) => {
@@ -3364,116 +3365,7 @@ function RecordEditor({
         <span>{t("field.note")}</span>
         <textarea value={note} onChange={(event) => setNote(event.target.value)} />
       </label>
-      {supportsRecurrence && (isRecurring || recurrenceExpanded) ? (
-        <fieldset className="recurrence-control full-span" aria-label={t("capture.nextCycleLegend")}>
-          <legend>
-            {t("capture.nextCycleLegend")}
-            {recurrenceExpanded && recurrenceChoice !== "current-cycle-only" ? (
-              <span className="recurrence-legend-date">
-                {" · "}{nextRepeatText({ ...record, repeatEvery }, localDate)}
-              </span>
-            ) : null}
-          </legend>
-          {isRecurring && !recurrenceExpanded ? (
-            <div className="recurrence-summary">
-              <div className="recurrence-summary-schedule">
-                <strong>{nextRepeatText({ ...record, repeatEvery }, localDate)}</strong>
-                {record.recurrenceStatus === "paused" ? <span className="recurrence-paused-badge">{t("ledger.pausedBadge")}</span> : null}
-              </div>
-              <span className="recurrence-summary-text">
-                {t(`repeat.every.${repeatEvery}`)} · {behaviorLabel}
-                {recurrenceAmountMode === "variable" || !amount.trim() ? ` · ${amountModeLabel}` : ` · ${formatAmountString(amount, record.currency)}`}
-              </span>
-              <div className="recurrence-summary-actions">
-                {onUpdate ? (
-                  <button className="secondary-action" type="button" onClick={() => onUpdate({ recurrenceStatus: record.recurrenceStatus === "active" ? "paused" : "active" })}>
-                    {record.recurrenceStatus === "active" ? t("ledger.pauseCycle") : t("ledger.resumeCycle")}
-                  </button>
-                ) : null}
-                {onUpdate ? (
-                  <ConfirmActionButton label={t("ledger.cancelCycle")} message={t("ledger.cancelCycleConfirm")} onConfirm={() => onUpdate({ recurrenceStatus: "cancelled" })} />
-                ) : null}
-                <button className="quiet-action" type="button" onClick={() => setRecurrenceExpanded(true)}>
-                  {t("ledger.editCycleSettings")}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-              <label htmlFor="record-editor-recurrence-choice" className="recurrence-behavior-label">
-                <span>{t("capture.recordBehavior")}</span>
-              </label>
-              <div className="recurrence-behavior">
-                <select
-                  id="record-editor-recurrence-choice"
-                  value={recurrenceChoice}
-                  onChange={(event) => setRecurrenceChoice(event.target.value as RecurrenceChoice)}
-                >
-                  <option value="current-cycle-only">{t("capture.currentCycleOnly")}</option>
-                  <option value="prompt-next-cycle">{t("capture.promptNextCycle")}</option>
-                  <option value="auto-record-next-cycle" disabled={!autoRecordAllowed}>{t("capture.autoRecordNextCycle")}</option>
-                </select>
-              </div>
-              {recurrenceChoice === "current-cycle-only" ? (
-                <p className="field-help">{t("ledger.currentCycleOnlyHint")}</p>
-              ) : (
-                <>
-                  <label className="repeat-every">
-                    <span>{t("repeat.howOften")}</span>
-                    <select value={repeatEvery} onChange={(event) => setRepeatEvery(event.target.value as RepeatEvery)}><RepeatEveryOptions /></select>
-                  </label>
-                  <label className="checkbox-field inline-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={recurrenceAmountMode === "variable"}
-                      onChange={(event) => {
-                        const variable = event.target.checked;
-                        setRecurrenceAmountMode(variable ? "variable" : "fixed");
-                        if (variable && recurrenceChoice === "auto-record-next-cycle") setRecurrenceChoice("prompt-next-cycle");
-                      }}
-                    />
-                    <span>{t("capture.amountMayVary")}</span>
-                  </label>
-                </>
-              )}
-              {recurrenceChoice === "auto-record-next-cycle" && !autoRecordAllowed ? (
-                <p className="field-help">{t("capture.autoRecordHint")}</p>
-              ) : null}
-              <button
-                className="collapse-recurrence"
-                type="button"
-                onClick={() => {
-                  // Collapsing a non-recurring preview discards any unsaved
-                  // behavior choice; a recurring record keeps its settings.
-                  if (!isRecurring) {
-                    setRecurrenceChoice(record.recurrenceChoice);
-                    setRecurrenceAmountMode(record.recurrenceAmountMode);
-                    setRepeatEvery(record.repeatEvery ?? "month");
-                  }
-                  setRecurrenceExpanded(false);
-                }}
-              >
-                <span aria-hidden="true">▴</span>
-                {t("ledger.collapseRecurrence")}
-              </button>
-            </>
-          )}
-        </fieldset>
-      ) : null}
-      {supportsRecurrence && !isRecurring && !recurrenceExpanded ? (
-        <button
-          className="set-recurrence-toggle"
-          type="button"
-          onClick={() => {
-            setRecurrenceExpanded(true);
-            // Asking for a repeat means one is wanted: start from the safe
-            // "ask me first" choice instead of leaving it off.
-            if (record.recurrenceChoice === "current-cycle-only") setRecurrenceChoice("prompt-next-cycle");
-          }}
-        >
-          {t("ledger.setRecurrence")}
-        </button>
-      ) : null}
+      <RecordRepeat record={record} amount={amount} localDate={localDate} value={repeat} onChange={(changes) => setRepeat((current) => ({ ...current, ...changes }))} open={repeatOpen} onOpen={setRepeatOpen} onUpdate={onUpdate} />
       {record.kind === "unresolved-expense" && onCompleteDetails ? (
         <button className="set-recurrence-toggle" type="button" onClick={onCompleteDetails}>
           {t("ledger.completeDetails")}
@@ -3484,22 +3376,8 @@ function RecordEditor({
           {t("ledger.recordAgain")}
         </button>
       ) : null}
-      {otherAccounts.length > 0 && onTransfer && !transferOpen ? (
-        <button className="set-recurrence-toggle" type="button" onClick={() => setTransferOpen(true)}>
-          {t(record.kind === "income" ? "ledger.wasTransferIn" : "ledger.wasTransferOut")}
-        </button>
-      ) : null}
-      {otherAccounts.length > 0 && onTransfer && transferOpen ? (
-        <fieldset className="turn-into-transfer full-span">
-          <legend>{t(record.kind === "income" ? "ledger.wasTransferIn" : "ledger.wasTransferOut")}</legend>
-          <label>
-            <span>{t(record.kind === "income" ? "ledger.transferCameFrom" : "ledger.transferWentTo")}</span>
-            <select value={otherAccount?.id ?? ""} onChange={(event) => setOtherId(event.target.value)}>
-              {otherAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-            </select>
-          </label>
-          <button className="secondary-action" type="button" onClick={() => { if (otherAccount) setProblem(onTransfer(otherAccount, editedFields())); }}>{t("ledger.turnIntoTransfer")}</button>
-        </fieldset>
+      {otherAccounts.length > 0 && onTransfer ? (
+        <TurnIntoTransfer cameIn={record.kind === "income"} accounts={otherAccounts} onTurn={(other) => setProblem(onTransfer(other, editedFields()))} />
       ) : null}
       {onRefund ? (
         <button className="set-recurrence-toggle" type="button" onClick={onRefund}>
@@ -4359,6 +4237,16 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
   } = props;
   const { t } = useI18n();
   const accountLast = hasSelectedAccount && startsWithAmount(form);
+  const changeRepeat = ({ choice, amountMode, every }: Partial<RepeatChoices>) => {
+    setFormError(null);
+    setSavedMessage("");
+    setForm((current) => ({
+      ...current,
+      recurrenceChoice: choice ?? current.recurrenceChoice,
+      recurrenceAmountMode: amountMode ?? current.recurrenceAmountMode,
+      repeatEvery: every ?? current.repeatEvery,
+    }));
+  };
   const accountField = <ManualLedgerAccountField form={form} accounts={accounts} isTransfer={isTransfer} quickAccountField={quickAccountField} quickAccountProps={quickAccountProps} beginQuickAccountSetup={beginQuickAccountSetup} selectSourceAccount={selectSourceAccount} />;
   return (
     <form className={`draft-form ${hasSelectedAccount ? "has-selected-account" : "needs-account"}${accountLast ? " account-last" : ""}`} id="manual-draft-form" onSubmit={handleSubmit}>
@@ -4426,52 +4314,7 @@ function ManualLedgerForm(props: Readonly<ManualLedgerFormProps>) {
                       </span>
                     ) : null}
                   </legend>
-                  <label htmlFor="entry-recurrence-choice" className="recurrence-behavior-label">
-                    <span>{t("capture.recordBehavior")}</span>
-                  </label>
-                  <div className="recurrence-behavior">
-                    <select
-                      id="entry-recurrence-choice"
-                      disabled={!hasSelectedAccount}
-                      value={form.recurrenceChoice}
-                      onChange={(event) => updateForm("recurrenceChoice", event.target.value as DraftForm["recurrenceChoice"])}
-                    >
-                      <option value="current-cycle-only">{t("capture.currentCycleOnly")}</option>
-                      <option value="prompt-next-cycle">{t("capture.promptNextCycle")}</option>
-                      <option value="auto-record-next-cycle" disabled={!autoRecordAllowed}>{t("capture.autoRecordNextCycle")}</option>
-                    </select>
-                  </div>
-                  {form.recurrenceChoice === "current-cycle-only" ? (
-                    <p className="field-help">{t("ledger.currentCycleOnlyHint")}</p>
-                  ) : (
-                    <>
-                      <label className="repeat-every">
-                        <span>{t("repeat.howOften")}</span>
-                        <select value={form.repeatEvery ?? "month"} onChange={(event) => updateForm("repeatEvery", event.target.value)}><RepeatEveryOptions /></select>
-                      </label>
-                      <label className="checkbox-field inline-checkbox">
-                        <input
-                          type="checkbox"
-                          checked={form.recurrenceAmountMode === "variable"}
-                          disabled={!hasSelectedAccount}
-                          onChange={(event) => {
-                            const variable = event.target.checked;
-                            setFormError(null);
-                            setSavedMessage("");
-                            setForm((current) => ({
-                              ...current,
-                              recurrenceAmountMode: variable ? "variable" : "fixed",
-                              recurrenceChoice: variable && current.recurrenceChoice === "auto-record-next-cycle" ? "prompt-next-cycle" : current.recurrenceChoice,
-                            }));
-                          }}
-                        />
-                        <span>{t("capture.amountMayVary")}</span>
-                      </label>
-                    </>
-                  )}
-                  {form.recurrenceChoice === "auto-record-next-cycle" && !autoRecordAllowed ? (
-                    <p className="field-help">{t("capture.autoRecordHint")}</p>
-                  ) : null}
+                  <RepeatFields id="entry-recurrence-choice" value={{ choice: form.recurrenceChoice, amountMode: form.recurrenceAmountMode, every: form.repeatEvery ?? "month" }} autoRecordAllowed={autoRecordAllowed} onChange={changeRepeat} />
                 </fieldset>
                 </details>
               ) : null}

@@ -2215,6 +2215,17 @@ describe("ledger days and filters", () => {
     expect(JSON.parse(window.localStorage.getItem("mealledger.settings.monthly-budget") ?? "null")).toMatchObject({ amount: "20000" });
   });
 
+  test("fills the editor afresh when another entry is opened behind it", async () => {
+    const user = userEvent.setup();
+    await seedLedger(user, [seedRecord({ id: "r1", itemName: "香蕉", note: "很甜" }), seedRecord({ id: "r2", itemName: "蘋果", note: "" })]);
+    const rows = screen.getAllByRole("button", { name: /^編輯/u });
+    await user.click(rows[0]);
+    const before = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "備註" }).value;
+    // The keyboard still reaches the list.
+    fireEvent.click(rows[1]);
+    expect(screen.getByRole("textbox", { name: "備註" })).toHaveValue(before === "很甜" ? "" : "很甜");
+  });
+
   test("starts the form with cash in one tap", async () => {
     const user = userEvent.setup();
     renderWorkspace("/zone");

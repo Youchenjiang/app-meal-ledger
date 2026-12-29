@@ -26,16 +26,33 @@ const NOTICE_WORDS = [
   /末\s*[三四五345]\s*碼|卡號|尾號|貴戶|貴客戶|您的?(?:信用卡|金融卡|簽帳|帳戶|卡片)/u,
   /(?:刷卡|消費|交易|扣款|付款)(?:成功)?通知/u,
   /(?:銀行|信託|信用卡|郵局)[^,。]{0,10}(?:提醒|通知|:)/u,
-  // 【台新銀行】.
-  /【[^】]*(?:銀行|信託|信用卡|郵局|pay)[^【】]*】/iu,
 ];
+/** 【台新銀行】 is how a bank signs a message. */
+function isSigned(text: string): boolean {
+  return [...text.matchAll(/【([^【】]*)】/gu)].some(([, sender]) => /銀行|信託|信用卡|郵局|pay/iu.test(sender));
+}
 // People do not address themselves as 您 or read out a web address.
 const NOTICE_TONE = /您|貴戶|https?:/iu;
 const NOTICE_TONE_LENGTH = 15;
 
-const CARD_TAIL = /(?:(?:卡號|帳號|帳戶)?\s*[末後尾]\s*(?:[三四五345]\s*碼|號)|卡號|尾號|帳號)\s*(?:[為是:]\s*)?[x*]*(\d{3,5})(?!\d)|[x*]{2,}(\d{3,5})(?!\d)/iu;
-const CLOCK = /(上午|早上|凌晨|中午|下午|晚上)?\s*(\d{1,2})(?::(\d{2})(?::\d{2})?|時\s*\d{1,2}\s*分(?:\s*\d{1,2}\s*秒)?)/u;
-const DATE = /\d{2,4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}\s*月\s*\d{1,2}\s*日|(?<!\d)\d{3,4}[/.-]\d{1,2}[/.-]\d{1,2}(?!\d)|(?<![\d/])\d{1,2}\/\d{1,2}(?![\d/])/gu;
+const CARD_TAIL = new RegExp([
+  // 末四碼 1234, 卡號末4碼: 1234 and 尾號 1234.
+  String.raw`(?:(?:(?:卡號|帳號|帳戶)\s*)?[末後尾]\s*(?:[三四五345]\s*碼|號)|[卡尾帳]號)\s*(?:[為是:]\s*)?[x*]*(\d{3,5})(?!\d)`,
+  // ****1234.
+  String.raw`[x*]{2,}(\d{3,5})(?!\d)`,
+].join("|"), "iu");
+// 下午 1:05, 13:05:20 and 13時5分.
+const TIME_OF_DAY = "上午|早上|凌晨|中午|下午|晚上";
+const MINUTES = String.raw`:(\d{2})(?::\d{2})?|時\s*\d{1,2}\s*分(?:\s*\d{1,2}\s*秒)?`;
+const CLOCK = new RegExp(String.raw`(?:(${TIME_OF_DAY})\s*)?(\d{1,2})(?:${MINUTES})`, "u");
+const DATE = new RegExp([
+  // 115年12月26日 and 12月26日.
+  String.raw`\d{2,4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日`,
+  String.raw`\d{1,2}\s*月\s*\d{1,2}\s*日`,
+  // 2026/12/26 and 12/26.
+  String.raw`(?<!\d)\d{3,4}[/.-]\d{1,2}[/.-]\d{1,2}(?!\d)`,
+  String.raw`(?<![\d/])\d{1,2}\/\d{1,2}(?![\d/])`,
+].join("|"), "gu");
 
 const CURRENCIES: Record<string, string> = {
   us$: "USD", usd: "USD", 美元: "USD", 美金: "USD", jpy: "JPY", 日圓: "JPY", 日元: "JPY", 日幣: "JPY",
@@ -98,7 +115,7 @@ function pricesIn(text: string): Price[] {
   return [...text.matchAll(MONEY)].flatMap((match) => {
     if (NOT_THE_PRICE.test(text.slice(0, match.index))) return [];
     const value = match[2] ?? match[3] ?? match[5] ?? match[6] ?? match[7];
-    if (!(Number(value) > 0)) return [];
+    if (Number(value) <= 0) return [];
     const named = match[1] ?? match[4];
     return [{
       value: Number(value).toString(),
@@ -223,7 +240,8 @@ export function isOneTimeCode(raw: string): boolean {
 export function readBankText(raw: string, context: LocalParseContext): BankTextReading {
   const text = normalize(raw).trim();
   if (isOneTimeCode(text)) return { kind: "code" };
-  if (!NOTICE_WORDS.some((words) => words.test(text)) && !(NOTICE_TONE.test(text) && text.length >= NOTICE_TONE_LENGTH)) return { kind: "sentence" };
+  const isNotice = isSigned(text) || NOTICE_WORDS.some((words) => words.test(text)) || (NOTICE_TONE.test(text) && text.length >= NOTICE_TONE_LENGTH);
+  if (!isNotice) return { kind: "sentence" };
 
   // Several texts pasted at once stand on lines of their own; one text can
   // also run over several lines, and is then read whole.

@@ -464,6 +464,13 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
     setNotice({ tone: "error", text: result.ok ? t("ai.noTransactionsError") : result.message });
   };
 
+  const answerWithoutModel = (spoken: AiSuggestionInput[], today: string, hasPhoto: boolean) => {
+    const parsed = toSuggestions(spoken, today);
+    if (parsed.length > 0) receive(parsed);
+    const problem = hasPhoto ? "ai.photoNeedsAi" : "ai.noTransactionsError";
+    if (hasPhoto || parsed.length === 0) setNotice({ tone: "error", text: t(problem) });
+  };
+
   const submit = async (rawText: string, imageDataUrl: string | undefined) => {
     const text = rawText.trim();
     if (inFlight.current) return;
@@ -485,10 +492,7 @@ function useSentenceParse({ accounts, categories, entityPolicy, defaultAccount, 
       return;
     }
     if (!isAiConfigured()) {
-      const parsed = toSuggestions(spoken, today);
-      if (parsed.length > 0) receive(parsed);
-      const problem = imageDataUrl ? "ai.photoNeedsAi" : "ai.noTransactionsError";
-      if (imageDataUrl || parsed.length === 0) setNotice({ tone: "error", text: t(problem) });
+      answerWithoutModel(spoken, today, Boolean(imageDataUrl));
       return;
     }
     // The model failed a moment ago and the notice said so; a photo still
@@ -611,6 +615,32 @@ type SelectedImage = { name: string; dataUrl: string };
 // Once there is something to ask about, the example says that asking works too.
 const EXAMPLES = ["ai.exampleSentence", "ai.exampleFix", "ai.exampleAsk"] as const;
 
+function CaptureMic({ compact, example, speech, loading }: Readonly<{ compact: boolean; example: string; speech: SentenceSpeech; loading: boolean }>) {
+  const { t } = useI18n();
+  const speaking = speech.phase !== "idle";
+  const status = loading
+    ? t("ai.recognizing")
+    : { idle: compact ? t("ai.sayMore") : t("ai.micHint"), starting: t("ai.micStarting"), listening: t("ai.micListeningHint") }[speech.phase];
+
+  return (
+    <div className="capture-mic-stage">
+      <button
+        className={`capture-mic ${speech.phase}`}
+        type="button"
+        aria-pressed={speaking}
+        aria-label={speaking ? t("ai.stopListening") : t("ai.sayIt")}
+        disabled={loading}
+        onClick={speech.toggle}
+      >
+        {speaking ? <Square size={compact ? 20 : 30} fill="currentColor" aria-hidden="true" /> : <Mic size={compact ? 24 : 40} aria-hidden="true" />}
+      </button>
+      <p className="capture-mic-status" aria-live="polite">{status}</p>
+      {speech.liveText ? <p className="capture-live">{speech.liveText}</p> : null}
+      {example && !compact && !speaking ? <p className="capture-example">{example}</p> : null}
+    </div>
+  );
+}
+
 function CaptureComposer({ compact, example, speech, loading, text, onTextChange, image, onImageChange, onSubmit }: Readonly<{
   compact: boolean;
   example: string;
@@ -642,10 +672,6 @@ function CaptureComposer({ compact, example, speech, loading, text, onTextChange
     reader.readAsDataURL(file);
   };
 
-  const status = loading
-    ? t("ai.recognizing")
-    : { idle: compact ? t("ai.sayMore") : t("ai.micHint"), starting: t("ai.micStarting"), listening: t("ai.micListeningHint") }[speech.phase];
-
   return (
     <form
       className={`capture-composer ${compact ? "compact" : ""} ${speaking ? "speaking" : ""}`}
@@ -654,21 +680,7 @@ function CaptureComposer({ compact, example, speech, loading, text, onTextChange
         onSubmit();
       }}
     >
-      <div className="capture-mic-stage">
-        <button
-          className={`capture-mic ${speech.phase}`}
-          type="button"
-          aria-pressed={speaking}
-          aria-label={speaking ? t("ai.stopListening") : t("ai.sayIt")}
-          disabled={loading}
-          onClick={speech.toggle}
-        >
-          {speaking ? <Square size={compact ? 20 : 30} fill="currentColor" aria-hidden="true" /> : <Mic size={compact ? 24 : 40} aria-hidden="true" />}
-        </button>
-        <p className="capture-mic-status" aria-live="polite">{status}</p>
-        {speech.liveText ? <p className="capture-live">{speech.liveText}</p> : null}
-        {!compact && !speaking && !text ? <p className="capture-example">{example}</p> : null}
-      </div>
+      <CaptureMic compact={compact} example={text ? "" : example} speech={speech} loading={loading} />
       <div className="capture-typing">
         <label className="visually-hidden" htmlFor="ai-ledger-input">{t("ai.inputLabel")}</label>
         <button className="capture-photo" type="button" aria-label={t("ai.takeReceipt")} title={t("ai.takeReceipt")} onClick={() => fileInputRef.current?.click()}>

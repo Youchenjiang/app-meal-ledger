@@ -190,6 +190,7 @@ export function openingFor({ closing, entries }: Pick<StatementReading, "closing
   const until = records.filter((record) => ledgerDateKey(record) <= closing.date);
   const [{ balance }] = calculateAccountBalances([account], until);
   const missing = Number((closing.balance - balance).toFixed(2));
+  // Also when the balance is not a number.
   if (!(missing > 0)) return null;
   const date = entries.reduce((first, entry) => entry.date < first ? entry.date : first, closing.date);
   return { kind: "fund-addition", date, account: account.name, amount: missing.toString(), currency: account.currency, source: "Initial funds", source_label: "statement" };

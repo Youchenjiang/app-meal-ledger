@@ -143,6 +143,23 @@ function periodLabel(record: LocalLedgerRecord, today: string): string {
   return `${friendlyDate(periodStart, today)} – ${friendlyDate(periodEnd, today)}`;
 }
 
+/** The line under the name: when, with whom, and from which account. */
+function RecordMeta({ record, today, showDate, markLocal }: Readonly<{ record: LocalLedgerRecord; today: string; showDate: boolean; markLocal: boolean }>) {
+  const { t } = useI18n();
+  const party = recordMerchant(record) || record.reason;
+  const merchant = party === recordTitle(record) ? "" : party;
+  const metaLine = accountLine(record, t);
+  const date = periodLabel(record, today) || (showDate ? friendlyDate(ledgerDateKey(record), today) : "");
+  return (
+    <span className={`record-meta ${date ? "has-date" : ""}`}>
+      {date ? <span className="record-date" title={ledgerDateKey(record)}>{date}</span> : null}
+      {merchant ? <span className="record-merchant" title={merchant}>{merchant}</span> : null}
+      <span className="record-detail-line" title={metaLine}>{metaLine}</span>
+      {markLocal && record.status === "local-only" ? <em className="record-status">{t("ledger.localOnly")}</em> : null}
+    </span>
+  );
+}
+
 function LedgerRecordRow({ record, today, showDate, markLocal, onEdit, onRestore, choice }: Readonly<{
   record: LocalLedgerRecord;
   today: string;
@@ -160,10 +177,6 @@ function LedgerRecordRow({ record, today, showDate, markLocal, onEdit, onRestore
   // an ellipsis, and an ellipsis changes what is painted, not what exists: the
   // full value goes in a title so a clipped name is still readable.
   const itemName = recordTitle(record);
-  const party = recordMerchant(record) || record.reason;
-  const merchant = party === itemName ? "" : party;
-  const metaLine = accountLine(record, t);
-  const date = periodLabel(record, today) || (showDate ? friendlyDate(ledgerDateKey(record), today) : "");
   return (
     <article className={`ledger-record-card ${isVoided ? "voided-record" : ""}`}>
       {choice ? (
@@ -177,12 +190,7 @@ function LedgerRecordRow({ record, today, showDate, markLocal, onEdit, onRestore
       <span className={`record-amount ${isMoneyIn(record) ? "money-in" : ""}`}>
         <strong>{isMoneyIn(record) ? "+" : ""}{formatAmountString(record.amount, record.currency)}</strong>
       </span>
-      <span className={`record-meta ${date ? "has-date" : ""}`}>
-        {date ? <span className="record-date" title={ledgerDateKey(record)}>{date}</span> : null}
-        {merchant ? <span className="record-merchant" title={merchant}>{merchant}</span> : null}
-        <span className="record-detail-line" title={metaLine}>{metaLine}</span>
-        {markLocal && record.status === "local-only" ? <em className="record-status">{t("ledger.localOnly")}</em> : null}
-      </span>
+      <RecordMeta record={record} today={today} showDate={showDate} markLocal={markLocal} />
       {/* Covers the row, so the whole entry is the target instead of a 22px
           icon. Deleting lives in the editor, one deliberate step away. */}
       {onRestore ? <button className="quiet-action record-restore" type="button" aria-describedby={titleId} onClick={onRestore}>{t("ai.undo")}</button> : null}
