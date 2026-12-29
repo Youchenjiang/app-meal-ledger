@@ -233,7 +233,8 @@ test.describe("overview account summary", () => {
     const wide = { hero: await boxOf(".spending-hero"), side: await boxOf(".spending-side"), accounts: await boxOf(".account-overview") };
     expect(wide.side.x, "what is new stands beside the figures").toBeGreaterThanOrEqual(wide.hero.x + wide.hero.width);
     expect(Math.abs(wide.side.y - wide.hero.y), "both start on one line").toBeLessThanOrEqual(1);
-    expect(wide.accounts.y, "the accounts follow").toBeGreaterThan(wide.hero.y + wide.hero.height);
+    expect(wide.accounts.y, "the accounts follow the figures").toBeGreaterThan(wide.hero.y + wide.hero.height);
+    expect(Math.abs(wide.accounts.x - wide.hero.x), "in the same column").toBeLessThanOrEqual(1);
 
     await page.setViewportSize({ width: 390, height: 844 });
     const phone = { hero: await boxOf(".spending-hero"), side: await boxOf(".spending-side") };

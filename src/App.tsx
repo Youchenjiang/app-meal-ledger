@@ -2291,7 +2291,6 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
           </div>
         </section>
       ) : (
-        <>
         <SpendingOverview
           notices={(
             <>
@@ -2304,61 +2303,61 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
           today={localToday()}
           currency={accountReports[0].currency}
           onOpenLedger={onOpenLedger}
-        />
-        {/* One surface per account. The balance summary and the per-account
-            report used to be two stacked blocks, so each account name and
-            balance was printed twice on the same screen. They are merged here,
-            and every account renders the same four figures in the same order,
-            so the numbers stay comparable straight down a column. */}
-        <section className="account-overview" aria-label={t("overview.accountReportsAria")}>
-          <h2 className="account-overview-title">{t("overview.accounts")}</h2>
-          <div className="account-overview-head" aria-hidden="true">
-            <span>{t("overview.accountAndCurrency")}</span>
-            <span>{t("overview.balance")}</span>
-            <span>{t("overview.openingBalance")}</span>
-            <span>{t("overview.netSpending")}</span>
-            <span>{t("overview.cashFlow")}</span>
-          </div>
-          <div className="account-overview-list">
-            {accountReports.filter((report) => !closedAccountIds.has(report.id)).map((report) => {
-              const unknown = balanceMeaning(report, report.closingBalance, records) === "unknown";
-              return (
-              <div className="account-overview-row" key={report.id}>
-                <div className="account-overview-identity">
-                  <button className="account-link" type="button" onClick={() => onOpenLedger({ accountName: report.name })}><strong>{report.name}</strong></button>
-                  <span>{report.currency === "TWD" ? "" : `${report.currency} · `}{t("overview.recordCount", { count: report.recordCount })}</span>
-                  <button className="quiet-action" type="button" aria-label={t(unknown ? "balance.fillFor" : "balance.checkFor", { name: report.name })} onClick={() => setCheckingId(report.id)}>{t(unknown ? "balance.fill" : "balance.check")}</button>
+        >
+          {/* One surface per account. The balance summary and the per-account
+              report used to be two stacked blocks, so each account name and
+              balance was printed twice on the same screen. They are merged here,
+              and every account renders the same four figures in the same order,
+              so the numbers stay comparable straight down a column. */}
+          <section className="account-overview" aria-label={t("overview.accountReportsAria")}>
+            <h2 className="account-overview-title">{t("overview.accounts")}</h2>
+            <div className="account-overview-head" aria-hidden="true">
+              <span>{t("overview.accountAndCurrency")}</span>
+              <span>{t("overview.balance")}</span>
+              <span>{t("overview.openingBalance")}</span>
+              <span>{t("overview.netSpending")}</span>
+              <span>{t("overview.cashFlow")}</span>
+            </div>
+            <div className="account-overview-list">
+              {accountReports.filter((report) => !closedAccountIds.has(report.id)).map((report) => {
+                const unknown = balanceMeaning(report, report.closingBalance, records) === "unknown";
+                return (
+                <div className="account-overview-row" key={report.id}>
+                  <div className="account-overview-identity">
+                    <button className="account-link" type="button" onClick={() => onOpenLedger({ accountName: report.name })}><strong>{report.name}</strong></button>
+                    <span>{report.currency === "TWD" ? "" : `${report.currency} · `}{t("overview.recordCount", { count: report.recordCount })}</span>
+                    <button className="quiet-action" type="button" aria-label={t(unknown ? "balance.fillFor" : "balance.checkFor", { name: report.name })} onClick={() => setCheckingId(report.id)}>{t(unknown ? "balance.fill" : "balance.check")}</button>
+                  </div>
+                  <dl className="account-overview-metrics">
+                    <div><dt>{t("overview.balance")}</dt><dd>{balanceText(report, report.closingBalance, records)}</dd></div>
+                    <div><dt>{t("overview.openingBalance")}</dt><dd>{formatAccountBalance(report.fundAdditionTotal, report.currency)}</dd></div>
+                    <div><dt>{t("overview.netSpending")}</dt><dd>{formatAccountBalance(report.netSpendingTotal, report.currency)}</dd></div>
+                    <div><dt>{t("overview.cashFlow")}</dt><dd>{formatAccountBalance(report.cashFlowTotal, report.currency)}</dd></div>
+                  </dl>
                 </div>
-                <dl className="account-overview-metrics">
-                  <div><dt>{t("overview.balance")}</dt><dd>{balanceText(report, report.closingBalance, records)}</dd></div>
-                  <div><dt>{t("overview.openingBalance")}</dt><dd>{formatAccountBalance(report.fundAdditionTotal, report.currency)}</dd></div>
-                  <div><dt>{t("overview.netSpending")}</dt><dd>{formatAccountBalance(report.netSpendingTotal, report.currency)}</dd></div>
-                  <div><dt>{t("overview.cashFlow")}</dt><dd>{formatAccountBalance(report.cashFlowTotal, report.currency)}</dd></div>
-                </dl>
-              </div>
-              );
-            })}
-          </div>
-          <ClosedAccounts reports={accountReports.filter((report) => closedAccountIds.has(report.id))} onOpenLedger={onOpenLedger} />
-          {lastFix ? (
-            <output className="import-result">
-              <span>{t("balance.fixed", { name: lastFix.account })}</span>
-              <button className="quiet-action" type="button" onClick={() => { onUndoFix(lastFix.id); setLastFix(null); }}>{t("ai.undo")}</button>
-            </output>
-          ) : null}
-          {checking ? (
-            <EditorDialog title={t(balanceMeaning(checking, checking.closingBalance, records) === "unknown" ? "balance.fillFor" : "balance.checkFor", { name: checking.name })} onClose={closeCheck}>
-              <BalanceCheck account={checking} meaning={balanceMeaning(checking, checking.closingBalance, records)} onFix={(fix) => fixBalance(checking, fix)} />
-            </EditorDialog>
-          ) : null}
-          {recordCount === 0 ? (
-            <p className="account-overview-empty">
-              {t("overview.noRecords")}
-              <button className="text-action" type="button" onClick={onCreateRecord}>{t("ledger.startRecord")}</button>
-            </p>
-          ) : null}
-        </section>
-        </>
+                );
+              })}
+            </div>
+            <ClosedAccounts reports={accountReports.filter((report) => closedAccountIds.has(report.id))} onOpenLedger={onOpenLedger} />
+            {lastFix ? (
+              <output className="import-result">
+                <span>{t("balance.fixed", { name: lastFix.account })}</span>
+                <button className="quiet-action" type="button" onClick={() => { onUndoFix(lastFix.id); setLastFix(null); }}>{t("ai.undo")}</button>
+              </output>
+            ) : null}
+            {checking ? (
+              <EditorDialog title={t(balanceMeaning(checking, checking.closingBalance, records) === "unknown" ? "balance.fillFor" : "balance.checkFor", { name: checking.name })} onClose={closeCheck}>
+                <BalanceCheck account={checking} meaning={balanceMeaning(checking, checking.closingBalance, records)} onFix={(fix) => fixBalance(checking, fix)} />
+              </EditorDialog>
+            ) : null}
+            {recordCount === 0 ? (
+              <p className="account-overview-empty">
+                {t("overview.noRecords")}
+                <button className="text-action" type="button" onClick={onCreateRecord}>{t("ledger.startRecord")}</button>
+              </p>
+            ) : null}
+          </section>
+        </SpendingOverview>
       )}
       {syncIssues.length > 0 ? <SyncAlerts records={records} issues={syncIssues} onRetry={onRetrySyncItem} onOpenConflict={setConflictId} /> : null}
       {conflicting ? (

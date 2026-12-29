@@ -17,7 +17,7 @@ const TOP_CATEGORIES = 5;
 const RECENT_ENTRIES = 5;
 
 /** The question people open the app with: how much today, and how is the month going. */
-export function SpendingOverview({ records, today, currency, onOpenLedger, notices, repeating }: Readonly<{
+export function SpendingOverview({ records, today, currency, onOpenLedger, notices, repeating, children }: Readonly<{
   records: readonly LocalLedgerRecord[];
   today: string;
   // Shown with zeros while nothing has been recorded this month.
@@ -25,8 +25,10 @@ export function SpendingOverview({ records, today, currency, onOpenLedger, notic
   onOpenLedger: (filter?: { month: string; category: string } | { recordId: string }) => void;
   /** What waits for a word from the user, shown right after the figures. */
   notices?: ReactNode;
-  /** The entries that come back, shown last. */
+  /** The entries that come back, shown after the recent ones. */
   repeating?: ReactNode;
+  /** Shown under the charts. */
+  children?: ReactNode;
 }>) {
   const { t } = useI18n();
   const thisMonth = today.slice(0, 7);
@@ -57,69 +59,68 @@ export function SpendingOverview({ records, today, currency, onOpenLedger, notic
 
   return (
     <div className="spending">
-      <div className="spending-top">
-        <section className="spending-hero" aria-label={t("overview.spendingAria")}>
-          <p className="spending-label">{t("overview.today")}</p>
-          <div className="spending-now">
-            <p className="spending-today">{formatAccountBalance(now.today.spent, now.currency)}</p>
-            <p className="spending-count">{now.today.count > 0 ? t("overview.todayCount", { count: now.today.count }) : t("overview.todayNone")}</p>
-          </div>
-          <div className="spending-month-picker">
-            <h2 aria-live="polite">{monthName}</h2>
-            <button className="icon-button" type="button" aria-label={t("overview.previousMonth")} disabled={month <= firstMonth} onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft size={18} aria-hidden="true" /></button>
-            <button className="icon-button" type="button" aria-label={t("overview.nextMonth")} disabled={month >= thisMonth} onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight size={18} aria-hidden="true" /></button>
-          </div>
-          <div className="spending-month">
-            <p><span>{t("overview.monthSpent")}</span><strong>{formatAccountBalance(main.month.spent, main.currency)}</strong></p>
-            <p><span>{t("overview.monthIncome")}</span><strong>{formatAccountBalance(main.month.income, main.currency)}</strong></p>
-          </div>
-          {before !== null ? (
-            <p className="spending-other">
-              {month === thisMonth
-                ? t("overview.spentByNow", { day: Number(today.slice(8, 10)), total: formatAccountBalance(before, main.currency) })
-                : t("overview.spentMonthBefore", { total: formatAccountBalance(before, main.currency) })}
-            </p>
-          ) : null}
-          {month === thisMonth ? (
-            <MonthlyBudget
-              currency={now.currency}
-              spentIn={(planned) => current.find((summary) => summary.currency === planned)?.month.spent ?? 0}
-              comingIn={(planned) => billsToCome(records, planned, today)}
-              today={today}
-              lastMonth={spentMonthBefore(records, `${thisMonth}-31`, thisMonth, now.currency)}
-            />
-          ) : null}
-          {others.map((summary) => (
-            <p className="spending-other" key={summary.currency}>
-              {t("overview.otherCurrency", { currency: summary.currency, month: formatAccountBalance(summary.month.spent, summary.currency) })}
-            </p>
-          ))}
-        </section>
-        <div className="spending-side">
-          {notices}
-          {recent.length > 0 ? (
-            <section className="spending-block" aria-labelledby="spending-recent">
-              <header>
-                <h2 id="spending-recent">{t("overview.recent")}</h2>
-                <button className="quiet-action" type="button" onClick={() => onOpenLedger()}>{t("overview.seeAll")}</button>
-              </header>
-              <ul className="spending-recent">
-                {recent.map((record) => (
-                  <li key={record.id}>
-                    <CategoryTile category={record.category} kind={record.kind} />
-                    <button className="spending-category-name" type="button" onClick={() => onOpenLedger({ recordId: record.id })}>{recordTitle(record)}</button>
-                    <span className={`spending-recent-amount ${isMoneyIn(record) ? "money-in" : ""}`}>
-                      {isMoneyIn(record) ? "+" : ""}{formatAmountString(record.amount, record.currency)}
-                    </span>
-                    <span className="spending-recent-meta">
-                      {[friendlyDate(ledgerDateKey(record), today), record.category].filter(Boolean).join(" · ")}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
+      <section className="spending-hero" aria-label={t("overview.spendingAria")}>
+        <p className="spending-label">{t("overview.today")}</p>
+        <div className="spending-now">
+          <p className="spending-today">{formatAccountBalance(now.today.spent, now.currency)}</p>
+          <p className="spending-count">{now.today.count > 0 ? t("overview.todayCount", { count: now.today.count }) : t("overview.todayNone")}</p>
         </div>
+        <div className="spending-month-picker">
+          <h2 aria-live="polite">{monthName}</h2>
+          <button className="icon-button" type="button" aria-label={t("overview.previousMonth")} disabled={month <= firstMonth} onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft size={18} aria-hidden="true" /></button>
+          <button className="icon-button" type="button" aria-label={t("overview.nextMonth")} disabled={month >= thisMonth} onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight size={18} aria-hidden="true" /></button>
+        </div>
+        <div className="spending-month">
+          <p><span>{t("overview.monthSpent")}</span><strong>{formatAccountBalance(main.month.spent, main.currency)}</strong></p>
+          <p><span>{t("overview.monthIncome")}</span><strong>{formatAccountBalance(main.month.income, main.currency)}</strong></p>
+        </div>
+        {before !== null ? (
+          <p className="spending-other">
+            {month === thisMonth
+              ? t("overview.spentByNow", { day: Number(today.slice(8, 10)), total: formatAccountBalance(before, main.currency) })
+              : t("overview.spentMonthBefore", { total: formatAccountBalance(before, main.currency) })}
+          </p>
+        ) : null}
+        {month === thisMonth ? (
+          <MonthlyBudget
+            currency={now.currency}
+            spentIn={(planned) => current.find((summary) => summary.currency === planned)?.month.spent ?? 0}
+            comingIn={(planned) => billsToCome(records, planned, today)}
+            today={today}
+            lastMonth={spentMonthBefore(records, `${thisMonth}-31`, thisMonth, now.currency)}
+          />
+        ) : null}
+        {others.map((summary) => (
+          <p className="spending-other" key={summary.currency}>
+            {t("overview.otherCurrency", { currency: summary.currency, month: formatAccountBalance(summary.month.spent, summary.currency) })}
+          </p>
+        ))}
+      </section>
+      <div className="spending-side">
+        {notices}
+        {recent.length > 0 ? (
+          <section className="spending-block" aria-labelledby="spending-recent">
+            <header>
+              <h2 id="spending-recent">{t("overview.recent")}</h2>
+              <button className="quiet-action" type="button" onClick={() => onOpenLedger()}>{t("overview.seeAll")}</button>
+            </header>
+            <ul className="spending-recent">
+              {recent.map((record) => (
+                <li key={record.id}>
+                  <CategoryTile category={record.category} kind={record.kind} />
+                  <button className="spending-category-name" type="button" onClick={() => onOpenLedger({ recordId: record.id })}>{recordTitle(record)}</button>
+                  <span className={`spending-recent-amount ${isMoneyIn(record) ? "money-in" : ""}`}>
+                    {isMoneyIn(record) ? "+" : ""}{formatAmountString(record.amount, record.currency)}
+                  </span>
+                  <span className="spending-recent-meta">
+                    {[friendlyDate(ledgerDateKey(record), today), record.category].filter(Boolean).join(" · ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+        {repeating}
       </div>
 
       <div className="spending-more">
@@ -148,7 +149,7 @@ export function SpendingOverview({ records, today, currency, onOpenLedger, notic
             ) : null}
           </section>
         ) : null}
-        {repeating}
+        {children}
       </div>
     </div>
   );
