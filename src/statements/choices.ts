@@ -134,11 +134,15 @@ export function choicesFor({ entries, records, accounts, account, categories, hi
   });
 }
 
-const PLAIN_SUMMARY = /^(?:visa|debit|金融卡|信用卡|簽帳|簽帳金融卡|國內|國外|卡片|一般|線上|網路)*(?:消費|刷卡|簽帳|扣款|購物|交易)(?:扣款|消費)?$|^(?:跨行|網路|行動)*轉帳(?:支取|存入|支出|扣款)?$/iu;
+const PLAIN_SUMMARY = [
+  /^(?:visa|debit|金融卡|信用卡|簽帳|國內|國外|卡片|一般|線上|網路)*(?:消費|刷卡|簽帳|扣款|購物|交易)(?:扣款|消費)?$/iu,
+  /^(?:跨行|網路|行動)*轉帳(?:支取|存入|支出|扣款)?$/u,
+];
 
 /** 手續費 says what was paid for; 金融卡消費 and 轉帳支取 only say how. */
 function itemOf(entry: StatementEntry): string {
-  return PLAIN_SUMMARY.test(entry.summary.replace(/\s/gu, "")) ? "" : entry.summary;
+  const summary = entry.summary.replace(/\s/gu, "");
+  return PLAIN_SUMMARY.some((words) => words.test(summary)) ? "" : entry.summary;
 }
 
 export function titleOf(entry: StatementEntry): string {

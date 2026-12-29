@@ -52,7 +52,7 @@ function protectNames(text: string, extraNames: readonly string[]): { text: stri
   const found: string[] = [];
   const swap = (match: string) => {
     found.push(match);
-    return String.fromCharCode(FIRST_PLACEHOLDER + found.length - 1);
+    return String.fromCodePoint(FIRST_PLACEHOLDER + found.length - 1);
   };
   const names = [...PROTECTED_NAMES, ...extraNames.filter((name) => /[\d一二兩三四五六七八九十百千萬]/u.test(name))]
     .sort((a, b) => b.length - a.length);
@@ -84,7 +84,7 @@ const CHINESE_UNITS: Record<string, number> = { 十: 10, 百: 100, 千: 1000 };
  */
 export function chineseNumber(value: string): number | null {
   if (!/^[零〇一二兩三四五六七八九十百千萬]+$/u.test(value)) return null;
-  const [high, low, ...rest] = value.split("萬");
+  const [high, low, ...rest] = value.split("萬") as [string, string?, ...string[]];
   if (rest.length > 0) return null;
   if (low === undefined) return chineseBelowTenThousand(high);
   const upper = chineseBelowTenThousand(high);
@@ -98,35 +98,25 @@ export function chineseNumber(value: string): number | null {
 
 function chineseBelowTenThousand(value: string): number | null {
   if (!value) return null;
-  const hasUnit = /[十百千]/u.test(value);
-  if (!hasUnit) {
-    const digits = [...value].map((char) => CHINESE_DIGITS[char]);
-    return digits.length === 1 ? digits[0] : Number(digits.join(""));
-  }
+  if (!/[十百千]/u.test(value)) return Number([...value].map((char) => CHINESE_DIGITS[char]).join(""));
   let total = 0;
   let digit: number | null = null;
   let lastUnit = 0;
   let sawZero = false;
   for (const char of value) {
-    const unit = CHINESE_UNITS[char];
+    const unit = CHINESE_UNITS[char] as number | undefined;
     if (unit !== undefined) {
       if (digit === null && unit !== 10) return null;
       total += (digit ?? 1) * unit;
       digit = null;
       lastUnit = unit;
       sawZero = false;
-      continue;
-    }
-    if (CHINESE_DIGITS[char] === 0) {
-      sawZero = true;
-      continue;
-    }
-    digit = CHINESE_DIGITS[char];
+    } else if (CHINESE_DIGITS[char] === 0) sawZero = true;
+    else digit = CHINESE_DIGITS[char];
   }
-  if (digit !== null) {
-    total += !sawZero && lastUnit >= 100 ? digit * (lastUnit / 10) : digit;
-  }
-  return total;
+  if (digit === null) return total;
+  const isShort = !sawZero && lastUnit >= 100;
+  return total + (isShort ? digit * (lastUnit / 10) : digit);
 }
 
 const CURRENCY_WORD = "元整|元|塊錢|塊|圓|台幣|臺幣|ntd?|twd";
@@ -155,7 +145,8 @@ function arabicValue(digits: string, unit: string | undefined, tail: string | un
   if (!unit) return decimalText(Number(digits));
   const scale = unit === "萬" ? 10_000 : CHINESE_UNITS[unit];
   // 3萬5 and 3萬五 are 35000 and 3萬5000 is 35000 as well.
-  const extra = tail ? (CHINESE_DIGITS[tail] ?? Number(tail)) * (tail.length === 1 ? scale / 10 : 1) : 0;
+  const place = tail?.length === 1 ? scale / 10 : 1;
+  const extra = tail ? (CHINESE_DIGITS[tail] ?? Number(tail)) * place : 0;
   return decimalText(Number(digits) * scale + extra);
 }
 
@@ -167,7 +158,7 @@ const TIMES = /^\s*(?:[*x×]|乘以?)\s*(\d{1,2})(?![\d.a-z])\s*[個份杯包瓶
 const ABOUT = /^\s*(?:多(?![肉益拿力芬喝])(?:塊錢|塊|元)?|左右|上下|出頭|有找|而已)/u;
 
 // 五百八加一成服務費.
-const SERVICE_FEE = /^\s*[,，]?\s*[再另外]?[加收](?:一成|10\s*%|10趴)的?(?:服務費)?/u;
+const SERVICE_FEE = /^\s*(?:[,，]\s*)?[再另外]?[加收](?:一成|10\s*%|10趴)的?(?:服務費)?/u;
 const HALF_DOLLAR = /^半(?!價|糖|份|個|小時|年|天|斤|打|熟)/u;
 
 const PLUS = /^\s*[+加]\s*(\d+(?:\.\d+)?)/u;
@@ -186,29 +177,37 @@ function withTail(text: string, amount: Amount): Amount {
   return times ? { ...amount, end: amount.end + times[0].length, value: decimalText(Number(amount.value) * Number(times[1])) } : amount;
 }
 
+const AMOUNT = new RegExp(String.raw`${ARABIC_AMOUNT}(\s*(?:${CURRENCY_WORD}))?|${CHINESE_AMOUNT}(\s*(?:${CURRENCY_WORD}))?`, "giu");
+const COUNTED = new RegExp(String.raw`^\s*(?:${COUNTER})`, "iu");
+
+/** 180元, unless the number is glued to a Latin word ("B12", "v2") and so names something. */
+function arabicPrice(text: string, match: RegExpMatchArray & { index: number }): string {
+  const [whole, digits, unit, tail] = match;
+  const before = text.slice(0, match.index) + whole.slice(0, whole.search(/\d/u));
+  if (/[a-z]\d*(?:\.\d*)?$/iu.test(before) && !/^(?:nt|\$)/iu.test(whole)) return "";
+  return arabicValue(digits, unit, tail);
+}
+
+/**
+ * A bare number word is a price only when it carries a unit ("一百二") or a
+ * currency ("八塊"); 一 or 三 alone is part of a name.
+ */
+function spokenPrice(words: string, currency: string | undefined): string {
+  if (!currency && !(words.length >= 2 && /[十百千萬]/u.test(words))) return "";
+  return decimalText(chineseNumber(words) ?? 0);
+}
+
 function findAmounts(text: string): Amount[] {
   const amounts: Amount[] = [];
-  const pattern = new RegExp(`${ARABIC_AMOUNT}(\\s*(?:${CURRENCY_WORD}))?|${CHINESE_AMOUNT}(\\s*(?:${CURRENCY_WORD}))?`, "giu");
-  for (const match of text.matchAll(pattern)) {
+  for (const match of text.matchAll(AMOUNT)) {
     const start = match.index;
     const end = start + match[0].length;
     if (start < (amounts[amounts.length - 1]?.end ?? 0)) continue;
-    const isArabic = match[1] !== undefined;
-    const currency = isArabic ? match[4] : match[6];
-    if (!currency && new RegExp(`^\\s*(?:${COUNTER})`, "iu").test(text.slice(end))) continue;
-    if (isArabic) {
-      // The number is glued to a Latin word ("B12", "v2"), so it names something.
-      if (/[a-z]\d*(?:\.\d*)?$/iu.test(text.slice(0, start) + match[0].slice(0, match[0].search(/\d/u))) && !/^(?:nt|\$)/iu.test(match[0])) continue;
-      const value = arabicValue(match[1], match[2], match[3]);
-      if (Number(value) > 0) amounts.push(withTail(text, { start, end, value }));
-      continue;
-    }
-    // A bare number word is a price only when it carries a unit ("一百二") or a
-    // currency ("八塊"); 一 or 三 alone is part of a name.
-    const words = match[5];
-    if (!currency && !(words.length >= 2 && /[十百千萬]/u.test(words))) continue;
-    const value = chineseNumber(words);
-    if (value !== null && value > 0) amounts.push(withTail(text, { start, end, value: decimalText(value) }));
+    const words = match[5] as string | undefined;
+    const currency = words === undefined ? match[4] : match[6];
+    if (!currency && COUNTED.test(text.slice(end))) continue;
+    const value = words === undefined ? arabicPrice(text, match) : spokenPrice(words, currency);
+    if (Number(value) > 0) amounts.push(withTail(text, { start, end, value }));
   }
   return amounts;
 }
@@ -318,14 +317,18 @@ export function findDate(text: string, today: string): FoundDate | null {
 // for a mark before the amounts are read and looked up again afterwards.
 const FIRST_DATE_MARK = 0xf000;
 
+/** 今早 and 昨晚 carry a time of day as well, which later picks the meal. */
+function timeOfDayIn(said: string): string {
+  if (/[晚夜]$/u.test(said)) return "晚上";
+  return said.endsWith("早") ? "早上" : "";
+}
+
 function markDates(text: string, today: string): { text: string; dates: string[] } {
   const dates: string[] = [];
   let rest = text;
   let output = "";
   for (let found = findDate(rest, today); found; found = findDate(rest, today)) {
-    // 今早 and 昨晚 carry a time of day as well, which later picks the meal.
-    const timeOfDay = /[晚夜]$/u.test(found.matched) ? "晚上" : /早$/u.test(found.matched) ? "早上" : "";
-    output += `${rest.slice(0, found.start)}${String.fromCharCode(FIRST_DATE_MARK + dates.length)}${timeOfDay}`;
+    output += `${rest.slice(0, found.start)}${String.fromCodePoint(FIRST_DATE_MARK + dates.length)}${timeOfDayIn(found.matched)}`;
     dates.push(found.date);
     rest = rest.slice(found.end);
   }
@@ -375,7 +378,7 @@ const EXPENSE_RULES: readonly CategoryRule[] = [
   { pattern: /手機殼|手機|電腦|筆電|耳機|充電|滑鼠|鍵盤|螢幕|硬碟|iphone|ipad|記憶卡|switch|ps\s?[345]/iu, candidates: ["電子"] },
   { pattern: /原子筆|鉛筆|筆記本|文具|影印|列印|膠帶/u, candidates: ["文具", "學習"] },
   { pattern: /書|課程|學費|補習|講義|考試|報名費/u, candidates: ["學習"] },
-  { pattern: /鞋|襪/u, candidates: ["鞋襪", "服飾"] },
+  { pattern: /[鞋襪]/u, candidates: ["鞋襪", "服飾"] },
   { pattern: /衣|褲|外套|裙|帽子|內衣|uniqlo/iu, candidates: ["服飾"] },
   { pattern: /洗衣|清潔|洗碗精|垃圾袋|漂白水|拖把|抹布|洗潔/u, candidates: ["清潔", "日用"] },
   { pattern: /房租|租金|房貸|rent/iu, candidates: ["租賃", "居家", "房租"] },
@@ -398,15 +401,41 @@ const INCOME_RULES: readonly CategoryRule[] = [
 ];
 
 // Money that came back or was lent to the user, and money still to come back.
-const MONEY_BACK = /還給?我|^\s*[^\s我還給跟向幫]{1,6}還錢\s*$|退款(?!手續費|給(?!我))|退給?我|^\s*(?:收到)?[^\s我還]{1,6}還[了的]錢?\s*$|退費|退貨(?!運費|手續費|的?運費)|(?<![後撤倒])退(?:了|掉了?)\s*$|退還|退回|退了?(?:稅|押金|保證金|訂金)|(?:押金|保證金|訂金)退|[跟向找][^借]{1,6}借[了錢]?\s*$|^\s*[^借]{1,6}借給?我/u;
+const MONEY_BACK = [
+  // 小明還我, 他退給我, 小明還錢 and 收到小明還的錢.
+  /還給?我|退給?我/u,
+  /^\s*[^\s我還給跟向幫]{1,6}還錢\s*$|^\s*(?:收到)?[^\s我還]{1,6}還[了的]錢?\s*$/u,
+  /退款(?!手續費|給(?!我))|退費|退還|退回|退貨(?!運費|手續費|的?運費)/u,
+  /(?<![後撤倒])退(?:了|掉了?)\s*$/u,
+  /退了?(?:稅|押金|保證金|訂金)|(?:押金|保證金|訂金)退/u,
+  // 跟爸爸借 and 爸爸借我.
+  /[跟向找][^借]{1,6}借[了錢]?\s*$/u,
+  /^\s*[^借]{1,6}借給?我/u,
+];
 const NOT_YET = /欠我|(?:要|會|再|得|應該|記得|沒|欠).{0,4}還給?我/u;
 const GIVEN = /^\s*[^\s我]{1,6}(?:給|包給|轉給|匯給)我的?(?:$|\s|.{0,4}(?:紅包|錢|零用|獎|薪|費|禮金))/u;
 // 公司付的薪水 and 老闆付我加班費 come in, whoever is said to pay.
 const PAID_ME = /(?:老闆|公司|客戶|主管)[付給發匯]了?(?:給?我|的?(?:薪|獎|加班費|津貼))/u;
 const SOLD = /賣掉|賣了|賣出|^\s*賣(?!場)/u;
 // 給小孩零用錢 and 付員工薪水 use income words for money going out.
-const PAID_TO = /[給付](?![我款]).{1,6}(?:零用錢|薪水|薪資|獎金|紅包)|(?:零用錢|薪水|薪資|獎金|紅包)\s*給(?!我)|(?:小孩|孩子|兒子|女兒|弟弟|妹妹)的?零用錢/u;
-const INCOME_WORDS = /報帳(?:的錢)?(?:下來|撥款|核發)|薪水|薪資|發薪|月薪|獎金|年終|中獎|利息|股利|配息|中了?大?(?:彩券|樂透|刮刮樂|發票)|發票中了?|撿到|零用錢|獎學金|報銷|收入|收到|進帳|入帳|賺了?|salary|income/iu;
+const PAID_TO = [
+  /[給付](?![我款]).{1,6}(?:零用錢|薪水|薪資|獎金|紅包)/u,
+  /(?:零用錢|薪水|薪資|獎金|紅包)\s*給(?!我)/u,
+  /(?:小孩|孩子|兒子|女兒|弟弟|妹妹)的?零用錢/u,
+];
+const INCOME_WORDS = [
+  /薪水|薪資|發薪|月薪|獎金|年終|零用錢|獎學金|利息|股利|配息|salary|income/iu,
+  /報銷|收入|收到|進帳|入帳|撿到|賺|報帳(?:的錢)?(?:下來|撥款|核發)/u,
+  /中獎|發票中|中了?大?(?:彩券|樂透|刮刮樂|發票)/u,
+];
+
+const saysAny = (patterns: readonly RegExp[], text: string) => patterns.some((pattern) => pattern.test(text));
+
+/** Whether the words are those of money earned, and not of paying somebody else's. */
+function isEarned(text: string): boolean {
+  return saysAny(INCOME_WORDS, text) && !saysAny(PAID_TO, text);
+}
+
 export const FALLBACK_EXPENSE_CATEGORY = "其他";
 export const FALLBACK_INCOME_CATEGORY = "其他收入";
 
@@ -510,7 +539,7 @@ function impliedAccount(text: string, accounts: LocalParseContext["accounts"]): 
 
 // A way to pay that is none of the user's accounts. It says nothing about what was bought.
 const WALLET = String.raw`(?:line|apple|google|samsung|台灣|臺灣|pi)\s*(?:pay|拍錢包)|街口(?:支付)?|全支付|全盈\+?\s*pay|悠遊付|icash\s*pay|橘子支付|歐付寶`;
-const WALLET_PHRASE = new RegExp(`(?:用|刷|以)\\s*(${WALLET})\\s*(?:付款|支付|付|結帳)?(?:的|了)?|(${WALLET})\\s*(?:付款|支付|付|結帳)(?:的|了)?`, "iu");
+const WALLET_PHRASE = new RegExp(String.raw`[用刷以]\s*(${WALLET})\s*(?:付款|支付|付|結帳)?[的了]?|(${WALLET})\s*(?:付款|支付|付|結帳)[的了]?`, "iu");
 
 function removeAccount(text: string, mention: AccountMention): string {
   const before = text.slice(0, mention.index).replace(/(?:用|刷|從|以|拿|到|給|存進|存入|入|進|至)\s*$/u, " ");
@@ -520,7 +549,7 @@ function removeAccount(text: string, mention: AccountMention): string {
 
 // --- Description ------------------------------------------------------------
 
-const LEADING_FILLER = /^(?:我|然後|加上|外加|加(?=飲料|咖啡|湯|甜點)|還有|另外|再來|接著|又|剛剛|剛才|這個月|本月|忘[記了]記[的了]?|漏記的?|補記|去(?=[吃喝買看逛搭繳])|花了|付了|繳了?|買(?!.送.)了?|[+/=]|吃(?!到飽)了?|喝了?|點了|叫了|搭了?|坐了|總共|一共|大概|大約|差不多|了|的|是|\s|[,、。．.:：;；-])+/u;
+const LEADING_FILLER = /^(?:[我又了的是\s+/=,、。．.:：;；-]|然後|加上|外加|加(?=飲料|咖啡|湯|甜點)|還有|另外|再來|接著|剛[剛才]|這個月|本月|忘[記了]記[的了]?|漏記的?|補記|去(?=[吃喝買看逛搭繳])|[花付點叫坐]了|[繳喝搭]了?|買(?!.送.)了?|吃(?!到飽)了?|總共|一共|大概|大約|差不多)+/u;
 // What a phrase can end in without it being part of the name, longer ones first.
 const TRAILING_FILLER = [
   /我?先?(?:[花付]了|[付出]的)$/u,
@@ -547,7 +576,7 @@ function cleanDescription(text: string): string {
   const withoutTail = withoutTrailingFiller(collapsed);
   const withoutHead = withoutTail.replace(LEADING_FILLER, "");
   // 買菜 and 吃飯 lose their meaning without the verb.
-  return withoutHead.length >= 2 || withoutTail.length < 2 ? withoutHead.trim() : withoutTail.replace(/^(?:我|大概|大約|差不多|總共|一共|花了?|付了?|的|了|\s)+(?=.{2})/u, "").trim();
+  return withoutHead.length >= 2 || withoutTail.length < 2 ? withoutHead.trim() : withoutTail.replace(/^(?:[我的了\s]|大概|大約|差不多|總共|一共|[花付]了?)+(?=.{2})/u, "").trim();
 }
 
 function splitPartyAndItem(description: string, shops: readonly string[]): { counterparty: string; itemName: string } {
@@ -612,9 +641,10 @@ type Entry = { text: string; amount: string; meal?: MealSlot; note?: string };
 
 const MEAL_HOURS: Record<MealSlot, number> = { 早餐: 8, 午餐: 12, 晚餐: 19 };
 
+const MEAL_NAMES: ReadonlyArray<[RegExp, MealSlot]> = [[/早餐|早飯/u, "早餐"], [/午餐|午飯|中餐/u, "午餐"], [/晚餐|晚飯/u, "晚餐"]];
+
 function mealIn(text: string): MealSlot | undefined {
-  const named = /早餐|早飯/u.test(text) ? "早餐" : /午餐|午飯|中餐/u.test(text) ? "午餐" : /晚餐|晚飯/u.test(text) ? "晚餐" : undefined;
-  return named ?? MEAL_TIME_WORDS.find(([pattern]) => pattern.test(text))?.[1];
+  return [...MEAL_NAMES, ...MEAL_TIME_WORDS].find(([pattern]) => pattern.test(text))?.[1];
 }
 
 // 每個月 says when, not what. The app asks before it records the next one,
@@ -644,18 +674,25 @@ function hasWords(text: string): boolean {
   return cleanDescription(text).length > 0;
 }
 
+const COUNT = String.raw`([兩二三四五六七八九十]|\d{1,2})`;
+const PIECES = "[杯個份盒包瓶罐顆片支件雙碗盤串張本條]";
+const EACH_OF = String.raw`(?:各|每\3|一\3|單價)`;
+
 // 三個便當各 80 and 兩杯咖啡一杯 60 give the price of one of them.
-const EACH = /^(.*?)([兩二三四五六七八九十]|\d{1,2})\s*([杯個份盒包瓶罐顆片支件雙碗盤串張本條])(.+?)\s*(?:各|每\3|一\3|單價)$/u;
-
+const EACH = new RegExp(String.raw`^(.*?)${COUNT}\s*(${PIECES})(.+?)\s*${EACH_OF}$`, "u");
 // 電影票兩張各 320.
-const EACH_AFTER = /^(.+?)([兩二三四五六七八九十]|\d{1,2})\s*([杯個份盒包瓶罐顆片支件雙碗盤串張本條])\s*(?:各|每\3|一\3|單價)$/u;
-
+const EACH_AFTER = new RegExp(String.raw`^(.+?)${COUNT}\s*(${PIECES})\s*${EACH_OF}$`, "u");
 // 一瓶牛奶 89 買兩瓶.
-const EACH_THEN = /^[一1]\s*([杯個份盒包瓶罐顆片支件雙碗盤串張本條])(.+?)\s*買了?([兩二三四五六七八九十]|\d{1,2})\s*\1$/u;
+const EACH_THEN = new RegExp(String.raw`^[一1]\s*(${PIECES})(.+?)\s*買了?${COUNT}\s*\1$`, "u");
 // 水果一斤 60 買兩斤.
-const EACH_NAMED_THEN = /^(.+?)[一1]\s*(公斤|斤|杯|個|份|盒|包|瓶|罐|片|件|條)\s*買了?([兩二三四五六七八九十]|\d{1,2})\s*\2$/u;
-// 唱歌 2500 我出一半.
-const HALF = /\s*(?:我只?(?:出|付|分攤)了?一半|一半是?我[出付]的?|(?<!我)[跟和]?[^\s我跟和]{1,4}[出付]了?一半|(?:我?[跟和][^\s我]{1,4})?一人一半)$/u;
+const EACH_NAMED_THEN = new RegExp(String.raw`^(.+?)[一1]\s*(公斤|斤|${PIECES})\s*買了?${COUNT}\s*\2$`, "u");
+const HALF = [
+  // 唱歌 2500 我出一半, and 一半是我出的.
+  /我只?(?:出|付|分攤)了?一半$|一半是?我[出付]的?$/u,
+  // 小明付一半, and 跟小明一人一半.
+  /(?<!我)[跟和]?[^\s我跟和]{1,4}[出付]了?一半$/u,
+  /(?:我?[跟和][^\s我]{1,4})?一人一半$/u,
+];
 
 // 三個人吃燒肉 2400 平分.
 const SPLIT = /平均分攤|平均分|平分|均分|對分/u;
@@ -669,7 +706,8 @@ function withQuantity(entry: Entry): Entry {
     const share = Number(entry.amount) / (chineseNumber(people[1]) ?? Number(people[1]));
     return { ...entry, text: said.replace(SPLIT, "").replace(people[0], ""), amount: decimalText(share >= 10 ? Math.round(share) : share), note: `${people[0]}平分，全部 ${entry.amount}` };
   }
-  if (entry.amount && HALF.test(said)) return { ...entry, text: said.replace(HALF, ""), amount: decimalText(Number(entry.amount) / 2), note: `我出一半，全部 ${entry.amount}` };
+  const half = entry.amount ? HALF.find((words) => words.test(said)) : undefined;
+  if (half) return { ...entry, text: said.replace(half, ""), amount: decimalText(Number(entry.amount) / 2), note: `我出一半，全部 ${entry.amount}` };
   const withOne = entry.amount && SPLIT.test(said) ? said.replace(SPLIT, "").trim() : "";
   if (WITH_ONE.test(withOne)) return { ...entry, text: withOne.replace(WITH_ONE, ""), amount: decimalText(Math.round(Number(entry.amount) / 2)), note: `兩個人平分，全部 ${entry.amount}` };
   const several = EACH_THEN.exec(said);
@@ -682,7 +720,7 @@ function withQuantity(entry: Entry): Entry {
   return { ...entry, text: each.slice(1).join(""), amount: decimalText(Number(entry.amount) * count) };
 }
 
-const MISSPOKEN = /^(?:啊|喔|欸|呃|不對|說錯了?|講錯了?|打錯了?|錯了|更正|應該|改成|是)+$/u;
+const MISSPOKEN = /^(?:[啊喔欸呃是]|不對|[說講打]錯了?|錯了|更正|應該|改成)+$/u;
 
 const CHANGE = /^(?:找零?|找回|找我|找錢)$/u;
 const FULL_PRICE = /(?:原價|定價|標價)$/u;
@@ -690,7 +728,7 @@ const REAL_PRICE = /^(?:特價後?|折扣後?|打折後?|打完折|折後|實付
 // 用折價券省 50 and 便宜了 50 is money that stayed in the pocket.
 const SAVED = /^(.*?)[用有]?(?:折價券|優惠券|折扣碼|會員)?(?:省|便宜)了?$/u;
 // 停車費 60 一小時共 120 says the price of one, and then what was paid.
-const TOTAL_OF_SEVERAL = /^(?:(?:[一二兩三四五六七八九十每]|\d{1,2})個?(?:小時|杯|份|瓶|盒|包|張|人|天|次|晚))?(?:總共|一共|共)$/u;
+const TOTAL_OF_SEVERAL = /^(?:(?:[一二兩三四五六七八九十每]|\d{1,2})個?(?:小時|[杯份瓶盒包張人天次晚]))?[總一]?共$/u;
 
 // 爸爸付的, 公司出 and 同事請喝咖啡 cost the user nothing.
 const PAYER = "爸媽|爸爸|媽媽|老爸|老媽|爺爺|奶奶|阿公|阿嬤|哥哥|姊姊|姐姐|弟弟|妹妹|老公|老婆|男朋友|女朋友|男友|女友|朋友|同學|同事|主管|老闆|經理|公司|家人|對方|他們?|她|阿[^\\s]|小[^\\s吃時費孩菜籠七黃]";
@@ -702,47 +740,82 @@ export function paidBySomeoneElse(sentence: string): string {
   const said = sentence.normalize("NFKC").replace(/[\d,.$元塊。!]+/gu, " ").trim();
   return THEY_PAID.exec(said)?.[1] ?? "";
 }
-const MY_SHARE = /[分攤].{0,4}(?:我|一人|每人|一個人)(?:出|付|要付|攤)?$|^我(?:只|自己)?[付出]了?(?:我|自己)?的?(?:部分|部份|那份)?$|^我的(?:部分|部份|那份)?$|^(?:平均)?(?:一人|每人|一個人)$/u;
+const MY_SHARE = [
+  // 平分每人付, 我只出了我的部分, 我的那份 and 平均一人.
+  /[分攤].{0,4}(?:我|一人|每人|一個人)(?:出|付|要付|攤)?$/u,
+  /^我(?:只|自己)?[付出]了?(?:我|自己)?的?(?:部[分份]|那份)?$/u,
+  /^我的(?:部[分份]|那份)?$|^(?:平均)?(?:一人|每人|一個人)$/u,
+];
 
 const EACH_PERSON = /(?:每個?人|一個?人)$/u;
-const PAID_FOR_ALL = /我?先.*[付出刷墊].*(?:總共|一共|共)?$/u;
+const PAID_FOR_ALL = /先.*[付出刷墊]/u;
+
+/**
+ * What a price can say about the entry before it. Each rule changes that entry
+ * and answers true, or leaves it alone when the words mean something else.
+ */
+const CORRECTIONS: ReadonlyArray<(last: Entry, entry: Entry, said: string, isFirst: boolean) => boolean> = [
+  // 飲料 60 不對是 50.
+  (last, entry, said) => {
+    if (!MISSPOKEN.test(said) || !/不對|錯|更正|改成/u.test(said)) return false;
+    last.amount = entry.amount || last.amount;
+    return true;
+  },
+  // 停車付 100 找 20.
+  (last, entry, said) => {
+    if (!CHANGE.test(said) || Number(entry.amount) >= Number(last.amount)) return false;
+    last.amount = decimalText(Number(last.amount) - Number(entry.amount));
+    return true;
+  },
+  // 外套原價 900 特價 600.
+  (last, entry, said) => {
+    const real = FULL_PRICE.test(last.text.trim()) ? REAL_PRICE.exec(said) : null;
+    if (!real) return false;
+    last.text = last.text.trim().replace(FULL_PRICE, "") || (real[1] ?? "");
+    last.amount = entry.amount;
+    return true;
+  },
+  (last, entry, said) => {
+    if (!entry.amount || !saysAny(MY_SHARE, said) || Number(entry.amount) >= Number(last.amount)) return false;
+    last.note = `${said} ${entry.amount}，全部 ${last.amount}`;
+    last.amount = entry.amount;
+    return true;
+  },
+  // 每個人 450 我先刷卡總共 1800: all of it left the user's account.
+  (last, entry, said) => {
+    if (!EACH_PERSON.test(last.text.trim()) || !PAID_FOR_ALL.test(said) || Number(entry.amount) <= Number(last.amount)) return false;
+    last.note = `每人 ${last.amount}`;
+    last.text = `${last.text.trim().replace(EACH_PERSON, "")} ${/刷卡|信用卡/u.exec(said)?.[0] ?? ""}`;
+    last.amount = entry.amount;
+    return true;
+  },
+  (last, entry, said) => {
+    if (!THEIR_PART.test(said) || Number(entry.amount) >= Number(last.amount)) return false;
+    last.note = `${said} ${entry.amount}，全部 ${last.amount}`;
+    last.amount = decimalText(Number(last.amount) - Number(entry.amount));
+    return true;
+  },
+  (last, entry, said, isFirst) => {
+    if (!isFirst || !TOTAL_OF_SEVERAL.test(said) || Number(entry.amount) % Number(last.amount) !== 0) return false;
+    last.amount = entry.amount;
+    return true;
+  },
+];
 
 /** 飲料 50 不是 60 is one drink, and so are 飲料 60 不對是 50 and 停車付 100 找 20. */
 function dropCorrections(entries: Entry[]): Entry[] {
   const kept: Entry[] = [];
   for (const entry of entries) {
     const said = entry.text.replace(/[\s,]/gu, "");
-    const last = kept[kept.length - 1];
+    const last = kept[kept.length - 1] as Entry | undefined;
     if (last && /^而?不是$/u.test(said)) continue;
     const saved = entries.length > 1 ? SAVED.exec(said) : null;
     if (saved) {
       if (saved[1]) kept.push({ ...entry, text: saved[1], amount: "" });
-      continue;
-    }
-    if (last && !last.amount) {
+    } else if (last && !last.amount) {
       // 外套便宜了 50 花了 200: the thing was named before the money saved.
       kept[kept.length - 1] = { ...entry, text: `${last.text} ${entry.text}` };
-      continue;
-    }
-    if (last && MISSPOKEN.test(said) && /不對|錯|更正|改成/u.test(said)) last.amount = entry.amount || last.amount;
-    else if (last && CHANGE.test(said) && Number(entry.amount) < Number(last.amount)) last.amount = decimalText(Number(last.amount) - Number(entry.amount));
-    else if (last && FULL_PRICE.test(last.text.trim()) && REAL_PRICE.test(said)) {
-      last.text = last.text.trim().replace(FULL_PRICE, "") || (REAL_PRICE.exec(said)?.[1] ?? "");
-      last.amount = entry.amount;
-    } else if (last && entry.amount && MY_SHARE.test(said) && Number(entry.amount) < Number(last.amount)) {
-      last.note = `${said} ${entry.amount}，全部 ${last.amount}`;
-      last.amount = entry.amount;
-    } else if (last && EACH_PERSON.test(last.text.trim()) && PAID_FOR_ALL.test(said) && Number(entry.amount) > Number(last.amount)) {
-      // 每個人 450 我先刷卡總共 1800: all of it left the user's account.
-      last.note = `每人 ${last.amount}`;
-      last.text = `${last.text.trim().replace(EACH_PERSON, "")} ${/刷卡|信用卡/u.exec(said)?.[0] ?? ""}`;
-      last.amount = entry.amount;
-    } else if (last && THEIR_PART.test(said) && Number(entry.amount) < Number(last.amount)) {
-      last.note = `${said} ${entry.amount}，全部 ${last.amount}`;
-      last.amount = decimalText(Number(last.amount) - Number(entry.amount));
-    } else if (last && kept.length === 1 && TOTAL_OF_SEVERAL.test(said) && Number(entry.amount) % Number(last.amount) === 0) {
-      last.amount = entry.amount;
-    } else kept.push({ ...entry });
+    } else if (!last || !CORRECTIONS.some((correct) => correct(last, entry, said, kept.length === 1))) kept.push({ ...entry });
   }
   return kept;
 }
@@ -804,13 +877,19 @@ function joinDangling(entries: Entry[]): Entry[] {
   return joined;
 }
 
-const CARD_BILL = /(.*?)(?:信用)?(?:卡費|卡款|卡帳單|卡繳[費款]|卡繳了?(?=\s*$))|(?:繳|還款|還)了?\s*(.{0,8}?)(?:信用)?卡(?=\s*(?:$|從|用))/u;
+const CARD_BILL = /(?:信用)?卡(?:費|款|帳單|繳[費款]|繳了?(?=\s*$))/u;
+const CARD_PAID = /(?:繳|還款|還)了?\s*(.{0,8}?)(?:信用)?卡(?=\s*(?:$|從|用))/u;
+
+/** What is said before the card in 台新卡費 and 繳台新卡, or null when no bill is paid. */
+function billNamed(text: string): string | null {
+  const bill = CARD_BILL.exec(text);
+  return bill ? text.slice(0, bill.index) : CARD_PAID.exec(text)?.[1] ?? null;
+}
 
 /** The card a bill is paid for: the one named, or the only one there is. */
 export function billedCard(text: string, accounts: LocalParseContext["accounts"]): { name: string; named: boolean } | null {
-  const said = CARD_BILL.exec(text);
-  if (!said) return null;
-  const before = (said[1] ?? said[2] ?? "").trimEnd().toLocaleLowerCase();
+  const before = billNamed(text)?.trimEnd().toLocaleLowerCase();
+  if (before === undefined) return null;
   // 用玉山卡繳費 pays some fee with the card.
   if (/(?:(?<!信)用|刷).{0,8}卡繳/u.test(text)) return null;
   const cards = accounts.filter(({ name }) => isCreditCard(name));
@@ -830,41 +909,46 @@ const PAID_OUT = /發票|獎|薪|津貼|補助|紅包|年金|退休/u;
 const JUST_SAVED = /^[\s\uF000-\uF8FF]*我?[去有]?存(?:錢|款|了|起來)*\s*$/u;
 const TRANSFER_WORDS = /存\s*[到進入款]|存(?=\S{0,6}(?:銀行|郵政|郵局|帳戶))|匯(?!率)|轉(?![角運賣蛋])|提款|領錢|提領/u;
 
-function transferInput(text: string, amount: string, base: AiSuggestionInput, explicit: string[], context: LocalParseContext): AiSuggestionInput | null {
-  const card = billedCard(text, context.accounts);
-  const withdrawal = WITHDRAWAL.test(text) && !PAID_OUT.test(text);
-  if (!card && !withdrawal && !STORED_VALUE.test(text) && !TRANSFER_WORDS.test(text) && !JUST_SAVED.test(text)) return null;
-  const mentions = accountMentions(text, context.accounts, true);
-  if (card) {
-    const source = mentions.find((mention) => mention.name !== card.name && !isCreditCard(mention.name));
-    return { ...base, kind: "transfer", account: source?.name ?? "", transferAccount: card.name, amount, explicit: ["kind", ...(card.named ? ["transferAccount"] : []), ...explicit, ...(source ? ["account"] : [])] };
-  }
-  if (withdrawal) {
-    const cash = context.accounts.find(({ name }) => /現金|錢包|cash|wallet/iu.test(name));
-    const source = mentions.find((mention) => mention.name !== cash?.name);
-    if (!cash) return null;
-    return { ...base, kind: "transfer", account: source?.name ?? "", transferAccount: cash.name, amount, explicit: ["kind", ...explicit, ...(source ? ["account"] : [])] };
-  }
-  // 薪水存進台銀 is pay that came in there, not a move from another account.
-  if (INCOME_WORDS.test(text) && !PAID_TO.test(text) && mentions.length < 2) return null;
-  // 儲值悠遊卡 and 悠遊卡加值 put money on the card; it is spent on the ride.
-  const topped = STORED_VALUE.test(text)
-    ? mentions.find((mention) => /(?:儲值|加值)[到進]?\s*$/u.test(text.slice(0, mention.index)) || /^\s*(?:自動)?(?:儲值|加值)/u.test(text.slice(mention.index + mention.length)))
-    : undefined;
-  const destination = topped ?? mentions.find((mention) => mention.destination) ?? (mentions.length > 1 ? mentions[1] : undefined);
-  if (!destination && JUST_SAVED.test(text)) return { ...base, kind: "transfer", account: "", transferAccount: "", amount, explicit: ["kind", ...explicit] };
-  // Without a known destination this is a payment to somebody, not a move
-  // between the user's own accounts.
-  if (!destination) return null;
-  const source = mentions.find((mention) => mention !== destination);
+type Said = { text: string; amount: string; base: AiSuggestionInput; explicit: string[]; context: LocalParseContext };
+
+/** Money moved between the user's own accounts; `explicit` names what the sentence itself said. */
+function moved({ amount, base, explicit }: Said, source: AccountMention | undefined, transferAccount: string, named: boolean): AiSuggestionInput {
   return {
     ...base,
     kind: "transfer",
     account: source?.name ?? "",
-    transferAccount: destination.name,
+    transferAccount,
     amount,
-    explicit: ["kind", "transferAccount", ...explicit, ...(source ? ["account"] : [])],
+    explicit: ["kind", ...(named ? ["transferAccount"] : []), ...explicit, ...(source ? ["account"] : [])],
   };
+}
+
+/** Where money that is put away or put on a card goes to. */
+function destinationIn(text: string, mentions: readonly AccountMention[]): AccountMention | undefined {
+  // 儲值悠遊卡 and 悠遊卡加值 put money on the card; it is spent on the ride.
+  const topped = STORED_VALUE.test(text)
+    ? mentions.find((mention) => /(?:儲值|加值)[到進]?\s*$/u.test(text.slice(0, mention.index)) || /^\s*(?:自動)?(?:儲值|加值)/u.test(text.slice(mention.index + mention.length)))
+    : undefined;
+  return topped ?? mentions.find((mention) => mention.destination) ?? (mentions.length > 1 ? mentions[1] : undefined);
+}
+
+function transferInput(said: Said): AiSuggestionInput | null {
+  const { text, context: { accounts } } = said;
+  const card = billedCard(text, accounts);
+  if (card) return moved(said, accountMentions(text, accounts, true).find(({ name }) => name !== card.name && !isCreditCard(name)), card.name, card.named);
+  if (WITHDRAWAL.test(text) && !PAID_OUT.test(text)) {
+    const cash = accounts.find(({ name }) => /現金|錢包|cash|wallet/iu.test(name));
+    return cash ? moved(said, accountMentions(text, accounts, true).find(({ name }) => name !== cash.name), cash.name, false) : null;
+  }
+  if (!saysAny([STORED_VALUE, TRANSFER_WORDS, JUST_SAVED], text)) return null;
+  const mentions = accountMentions(text, accounts, true);
+  // 薪水存進台銀 is pay that came in there, not a move from another account.
+  if (isEarned(text) && mentions.length < 2) return null;
+  const destination = destinationIn(text, mentions);
+  if (destination) return moved(said, mentions.find((mention) => mention !== destination), destination.name, true);
+  // Without a known destination this is a payment to somebody, not a move
+  // between the user's own accounts.
+  return JUST_SAVED.test(text) ? moved(said, undefined, "", false) : null;
 }
 
 // A price in another currency is not that many dollars.
@@ -885,74 +969,76 @@ function foreignPrice(text: string): { word: string; currency: string } | null {
 
 const PAID_IN = new RegExp(`分${TERMS}(?:零利率|免利率|0利率)?`, "u");
 
+/** The parts of a note, one after another. */
+function noted(...parts: ReadonlyArray<unknown>): string {
+  return parts.filter(Boolean).join("；");
+}
+
+/** The account that pays, and the text without it. */
+function paidWith(spoken: string, accounts: LocalParseContext["accounts"]): { account: string; remaining: string } {
+  const [found] = accountMentions(spoken, accounts, false) as [AccountMention?];
+  const isBill = billNamed(spoken) !== null;
+  // 繳台新信用卡費 names whose bill it is, not what paid it.
+  if (found && (!isBill || /[用從以]\s*$/u.test(spoken.slice(0, found.index)))) return { account: found.name, remaining: removeAccount(spoken, found) };
+  const implied = isBill ? null : impliedAccount(spoken, accounts);
+  if (implied) return { account: implied.name, remaining: spoken.replace(implied.phrase, " ") };
+  return { account: "", remaining: spoken };
+}
+
+/** Whom the money went to or came from, and what for. */
+function partyAndItem(remaining: string, isIncome: boolean, shops: readonly string[]): { counterparty: string; itemName: string } {
+  const people = betweenPeople(remaining.replace(TIME_WORDS, " "));
+  if (people) return people;
+  const description = cleanDescription(remaining.replace(TIME_WORDS, " ").replace(/收到|進帳|入帳|賺了?|(?:領了?\s*$)/gu, " "));
+  const payee = isIncome ? null : /(?:轉帳|轉)?(?:給|轉給)(.{1,8})$/u.exec(cleanDescription(remaining));
+  if (!payee) return splitPartyAndItem(description, shops);
+  return { counterparty: cleanDescription(payee[1]), itemName: cleanDescription(description.slice(0, Math.max(0, description.length - payee[0].length))) };
+}
+
+/** The day, the price, and how often, which are the same for a transfer and a purchase. */
+function basicsOf(entry: Entry, heard: string, date: string | null, context: LocalParseContext): { spoken: string; base: AiSuggestionInput; explicit: string[]; abroad: string } {
+  const foreign = foreignPrice(heard);
+  const abroad = foreign ? context.accounts.find(({ currency }) => currency === foreign.currency) : undefined;
+  // What the bank will charge for it is not known yet.
+  const isUnpriced = Boolean(foreign && !abroad);
+  const spoken = spokenRepeat(foreign ? heard.replace(foreign.word, " ") : heard).rest.replace(/每一?天/u, " ").replace(PAID_IN, " ");
+  const { every } = spokenRepeat(heard);
+  const note = noted(entry.note, isUnpriced && `${foreign?.word} ${entry.amount}`, PAID_IN.exec(heard)?.[0].trim());
+  const explicit = [...(date ? ["date"] : []), ...(entry.amount && !isUnpriced ? ["amount"] : [])];
+  const base: AiSuggestionInput = {
+    date: date ?? context.today,
+    amount: isUnpriced ? "" : entry.amount,
+    ...(note ? { note } : {}),
+    ...(every ? { repeats: "prompt-next-cycle", ...repeatEveryFields(every) } : {}),
+  };
+  return { spoken, base, explicit, abroad: abroad?.name ?? "" };
+}
+
 function entryInput(entry: Entry, inheritedDate: string | null, dates: readonly string[], context: LocalParseContext, shops: readonly string[], restore: (value: string) => string): { input: AiSuggestionInput; date: string | null } {
   const mark = /[\uF000-\uF8FF]/u.exec(entry.text);
   const date = mark ? dates[mark[0].charCodeAt(0) - FIRST_DATE_MARK] : inheritedDate;
-  const explicit: string[] = [];
-  if (date) explicit.push("date");
-  if (entry.amount) explicit.push("amount");
-  const base: AiSuggestionInput = { date: date ?? context.today, amount: entry.amount, ...(entry.note ? { note: entry.note } : {}) };
-  const heard = restore(entry.text.replace(/[\uF000-\uF8FF]/gu, " "));
-  const foreign = foreignPrice(heard);
-  const abroad = foreign ? context.accounts.find(({ currency }) => currency === foreign.currency) : undefined;
-  const spoken = spokenRepeat(foreign ? heard.replace(foreign.word, " ") : heard).rest.replace(/每一?天/u, " ").replace(PAID_IN, " ");
-  if (foreign && !abroad) {
-    base.note = [base.note, `${foreign.word} ${entry.amount}`].filter(Boolean).join("；");
-    base.amount = "";
-    explicit.splice(explicit.indexOf("amount"), entry.amount ? 1 : 0);
-  }
-  const terms = PAID_IN.exec(heard);
-  if (terms) base.note = [base.note, terms[0].trim()].filter(Boolean).join("；");
-  const { every } = spokenRepeat(heard);
-  if (every) Object.assign(base, { repeats: "prompt-next-cycle" }, repeatEveryFields(every));
+  const { spoken, base, explicit, abroad } = basicsOf(entry, restore(entry.text.replace(/[\uF000-\uF8FF]/gu, " ")), date, context);
 
-  const transfer = transferInput(spoken, entry.amount, base, explicit, context);
+  const transfer = transferInput({ text: spoken, amount: entry.amount, base, explicit, context });
   if (transfer) return { input: transfer, date };
 
-  const back = MONEY_BACK.test(spoken) || GIVEN.test(spoken) || PAID_ME.test(spoken) || SOLD.test(spoken);
-  const isIncome = (INCOME_WORDS.test(spoken) && !PAID_TO.test(spoken)) || back;
-  let remaining = spoken;
-  let account = "";
-  const [found] = accountMentions(remaining, context.accounts, false);
-  // 繳台新信用卡費 names whose bill it is, not what paid it.
-  const mention = found && CARD_BILL.test(spoken) && !/[用從以]\s*$/u.test(spoken.slice(0, found.index)) ? undefined : found;
-  const implied = mention || CARD_BILL.test(spoken) ? null : impliedAccount(remaining, context.accounts);
-  if (mention) {
-    account = mention.name;
-    remaining = removeAccount(remaining, mention);
-  } else if (implied) {
-    account = implied.name;
-    remaining = remaining.replace(implied.phrase, " ");
-  }
-  if (!account && abroad) account = abroad.name;
-  if (account) explicit.push("account");
-  const wallet = account ? null : WALLET_PHRASE.exec(remaining);
-  if (wallet) {
-    remaining = remaining.replace(wallet[0], " ");
-    base.note = [base.note, wallet[1] ?? wallet[2]].filter(Boolean).join("；");
-  }
-
-  const payee = /(?:轉帳|轉)?(?:給|轉給)(.{1,8})$/u.exec(cleanDescription(remaining));
-  const description = cleanDescription(remaining.replace(TIME_WORDS, " ").replace(/收到|進帳|入帳|賺了?|(?:領了?\s*$)/gu, " "));
-  const people = betweenPeople(remaining.replace(TIME_WORDS, " "));
-  const party = people ?? (payee && !isIncome
-    ? { counterparty: cleanDescription(payee[1]), itemName: cleanDescription(description.slice(0, Math.max(0, description.length - payee[0].length))) }
-    : splitPartyAndItem(description, shops));
+  const isIncome = isEarned(spoken) || saysAny([...MONEY_BACK, GIVEN, PAID_ME, SOLD], spoken);
+  const paid = paidWith(spoken, context.accounts);
+  const account = paid.account || abroad;
+  const wallet = account ? null : WALLET_PHRASE.exec(paid.remaining);
+  if (wallet) base.note = noted(base.note, wallet[1] ?? wallet[2]);
+  const { counterparty, itemName: named } = partyAndItem(wallet ? paid.remaining.replace(wallet[0], " ") : paid.remaining, isIncome, shops);
+  const itemName = dropMealPrefix(named);
   // The guess reads the whole phrase, because the time of day and the meal
   // name are gone from the trimmed description.
-  const itemName = dropMealPrefix(party.itemName);
   // 小美還我午餐錢 is money back, not income from lunch.
-  const { category, stated } = INCOME_WORDS.test(spoken) || GIVEN.test(spoken) || !isIncome
-    ? categorize(spoken, isIncome, itemName, party.counterparty, entry.meal ? { ...context, hour: MEAL_HOURS[entry.meal] } : context)
-    : { category: pickCategory([/退/u.test(spoken) ? "退款收入" : "", FALLBACK_INCOME_CATEGORY], context.categories), stated: false };
-  if (stated) explicit.push("category");
-  if (isIncome) explicit.push("kind");
-  if (party.counterparty) explicit.push("counterparty");
-  if (itemName) explicit.push("itemName");
-  return {
-    input: { ...base, kind: isIncome ? "income" : "expense", account, category, counterparty: party.counterparty, itemName, explicit },
-    date,
-  };
+  const isMoneyBack = isIncome && !saysAny([...INCOME_WORDS, GIVEN], spoken);
+  const { category, stated } = isMoneyBack
+    ? { category: pickCategory([spoken.includes("退") ? "退款收入" : "", FALLBACK_INCOME_CATEGORY], context.categories), stated: false }
+    : categorize(spoken, isIncome, itemName, counterparty, { ...context, hour: entry.meal ? MEAL_HOURS[entry.meal] : context.hour });
+  const known: ReadonlyArray<readonly [string, unknown]> = [["account", account], ["category", stated], ["kind", isIncome], ["counterparty", counterparty], ["itemName", itemName]];
+  explicit.push(...known.filter(([, value]) => value).map(([field]) => field));
+  return { input: { ...base, kind: isIncome ? "income" : "expense", account, category, counterparty, itemName, explicit }, date };
 }
 
 /**
@@ -974,7 +1060,7 @@ const NOT_EATEN = /(?:早餐|早上|中午|午餐|晚餐|晚上)沒有?吃/gu;
 
 /** 外套 600 折 100 costs 500. */
 function lessDiscount(text: string): string {
-  return text.replace(/(?<![\d.])(\d{3,6})\s*[元塊]?\s*(?:折價|折扣|折抵|現折|折|減)\s*(\d{1,5})(?![\d.折%])/gu, (whole, full: string, off: string) =>
+  return text.replace(/(?<![\d.])(\d{3,6})\s*(?:[元塊]\s*)?(?:折價|折扣|折抵|現折|折|減)\s*(\d{1,5})(?![\d.折%])/gu, (whole, full: string, off: string) =>
     Number(off) < Number(full) ? String(Number(full) - Number(off)) : whole);
 }
 

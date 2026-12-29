@@ -1,4 +1,4 @@
-import { BANKS, banksIn } from "./banks";
+import { banksIn } from "./banks";
 import { accountMentions, categorize, findDate, KNOWN_SHOPS, type LocalParseContext } from "./localParse";
 import type { AiSuggestionInput } from "./parse";
 
@@ -22,12 +22,18 @@ export type BankTextReading =
   | { kind: "purchase"; inputs: AiSuggestionInput[]; foreign?: string };
 
 const CODE_WORDS = /驗證碼|認證碼|確認碼|校驗碼|安全碼|驗證密碼|動態密碼|交易密碼|簡訊密碼|一次性|OTP|verification code|passcode|security code|one[- ]time/iu;
-const NOTICE_WORDS = /末\s*[三四五345]\s*碼|卡號|尾號|貴戶|貴客戶|(?:刷卡|消費|交易|扣款|付款)(?:成功)?通知|(?:銀行|信託|信用卡|郵局)[^,。]{0,10}(?:提醒|通知|:)|【[^】]*(?:銀行|信託|信用卡|郵局|pay)[^】]*】|您的?(?:信用卡|金融卡|簽帳|帳戶|卡片)/iu;
+const NOTICE_WORDS = [
+  /末\s*[三四五345]\s*碼|卡號|尾號|貴戶|貴客戶|您的?(?:信用卡|金融卡|簽帳|帳戶|卡片)/u,
+  /(?:刷卡|消費|交易|扣款|付款)(?:成功)?通知/u,
+  /(?:銀行|信託|信用卡|郵局)[^,。]{0,10}(?:提醒|通知|:)/u,
+  // 【台新銀行】.
+  /【[^】]*(?:銀行|信託|信用卡|郵局|pay)[^【】]*】/iu,
+];
 // People do not address themselves as 您 or read out a web address.
 const NOTICE_TONE = /您|貴戶|https?:/iu;
 const NOTICE_TONE_LENGTH = 15;
 
-const CARD_TAIL = /(?:(?:卡號|帳號|帳戶)?\s*[末後尾]\s*(?:[三四五345]\s*碼|號)|卡號|尾號|帳號)\s*[為是:]?\s*[x*]*(\d{3,5})(?!\d)|[x*]{2,}(\d{3,5})(?!\d)/iu;
+const CARD_TAIL = /(?:(?:卡號|帳號|帳戶)?\s*[末後尾]\s*(?:[三四五345]\s*碼|號)|卡號|尾號|帳號)\s*(?:[為是:]\s*)?[x*]*(\d{3,5})(?!\d)|[x*]{2,}(\d{3,5})(?!\d)/iu;
 const CLOCK = /(上午|早上|凌晨|中午|下午|晚上)?\s*(\d{1,2})(?::(\d{2})(?::\d{2})?|時\s*\d{1,2}\s*分(?:\s*\d{1,2}\s*秒)?)/u;
 const DATE = /\d{2,4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}\s*月\s*\d{1,2}\s*日|(?<!\d)\d{3,4}[/.-]\d{1,2}[/.-]\d{1,2}(?!\d)|(?<![\d/])\d{1,2}\/\d{1,2}(?![\d/])/gu;
 
@@ -39,11 +45,11 @@ const CURRENCIES: Record<string, string> = {
 const FOREIGN = Object.keys(CURRENCIES).map((name) => name.replace("$", String.raw`\$`)).join("|");
 const NUMBER = String.raw`(\d+(?:\.\d{1,2})?)(?![\d.])`;
 const MONEY = new RegExp([
-  `(${FOREIGN})\\s*:?\\s*${NUMBER}`,
-  `${NUMBER}\\s*(${FOREIGN})`,
-  `(?:nt\\$?|ntd|twd|新?台幣|\\$)\\s*:?\\s*${NUMBER}\\s*(?:元|圓)?`,
-  `${NUMBER}\\s*(?:元|圓)`,
-  `金額\\s*(?:為|是|:)?\\s*${NUMBER}`,
+  String.raw`(${FOREIGN})\s*:?\s*${NUMBER}`,
+  String.raw`${NUMBER}\s*(${FOREIGN})`,
+  String.raw`(?:nt\$?|ntd|twd|新?台幣|\$)\s*:?\s*${NUMBER}\s*[元圓]?`,
+  String.raw`${NUMBER}\s*[元圓]`,
+  String.raw`金額\s*[為是:]?\s*${NUMBER}`,
 ].join("|"), "giu");
 // A balance, a limit, a reward, or a fee is money too, but not the price.
 const NOT_THE_PRICE = /(?:餘額|額度|剩餘|可用|累計|累積|滿|達|回饋|手續費|年費|點數|紅利|折抵|每期|應繳)[^,。;\n]{0,8}$/u;
@@ -57,10 +63,13 @@ const MOVED_WORDS = new RegExp(MOVED, "u");
 // Anywhere in the text, these mean the purchase did not stand.
 const UNDONE = /失敗|未成功|不成功|未完成|未通過|遭拒|被拒|拒絕|已取消|取消交易|交易取消|沖正|沖銷|退貨|退款|退刷|刷退/u;
 // Up to the price, these mean the money is not a purchase, or not spent yet.
-const OTHER_MATTER = /存入|入帳|轉入|轉出|轉帳|匯款|匯入|提款|提領|預借|繳款|應繳|帳單|卡費|卡款|薪|包裹|取貨|到貨|即將|將於|預計|滿\s*(?:nt\$?|\$)?\s*\d|消費達|每筆|單筆|(?:請|尚未|待|未)[^,。]{0,12}(?:付款|支付|繳)/iu;
+const OTHER_MATTER = [
+  /存入|入帳|轉入|轉出|轉帳|匯款|匯入|提款|提領|預借/u,
+  /繳款|應繳|帳單|卡費|卡款|薪|包裹|取貨|到貨/u,
+  /即將|將於|預計|消費達|每筆|單筆|滿\s*(?:(?:nt\$?|\$)\s*)?\d/iu,
+  /[請待未][^,。]{0,12}(?:付款|支付|繳)/u,
+];
 const ADVERTISEMENT = /即日起|活動期間|首刷|抽獎|登錄|優惠|折扣|回饋|限時|加碼|[享打]\s*\d+\s*折/u;
-
-export { BANKS, banksIn };
 
 function normalize(text: string): string {
   return text.normalize("NFKC").replace(/臺/gu, "台").replace(/(\d),(?=\d{3}(?!\d))/gu, "$1");
@@ -100,7 +109,12 @@ function pricesIn(text: string): Price[] {
   });
 }
 
-const NOT_A_SHOP = /^(?:消費|刷卡|簽帳|感應|付款|支付|購物|扣款|交易)|信用卡|金融卡|卡片|卡號|末.碼|尾號|帳戶|帳號|本行|您|^(?:國內|國外|海外|網路|線上|實體|商店|店家|特店)$|^[\d\s.]*$/u;
+const NOT_A_SHOP = [
+  /^(?:消費|刷卡|簽帳|感應|付款|支付|購物|扣款|交易)/u,
+  /信用卡|金融卡|卡片|卡號|末.碼|尾號|帳戶|帳號|本行|您/u,
+  /^(?:國內|國外|海外|網路|線上|實體|商店|店家|特店)$/u,
+  /^[\d\s.]*$/u,
+];
 
 type Shops = { used: readonly string[]; common: readonly string[] };
 
@@ -116,7 +130,7 @@ function shopName(raw: string, shops: Shops): string {
     .replace(/^[\s:「『"']*[於在]?\s*/u, "")
     .replace(/(?:有一筆|一筆|一般|網路|線上|進行|完成|成功|的|[\s」』"'.:-])+$/u, "")
     .trim();
-  if (!name || name.length > 40 || NOT_A_SHOP.test(name)) return "";
+  if (!name || name.length > 40 || NOT_A_SHOP.some((words) => words.test(name))) return "";
   // 全聯福利中心-板橋店 is the 全聯 the ledger already knows.
   return knownShop(name, shops.used) ?? knownShop(name, shops.common) ?? name;
 }
@@ -154,6 +168,18 @@ function accountIn(text: string, accounts: LocalParseContext["accounts"]): strin
   return isCard ? only(names.filter((name) => /卡|card/iu.test(name) && !/悠遊|一卡通|金融|icash/iu.test(name) && banksIn(normalize(name)).size === 0)) : "";
 }
 
+/**
+ * The text up to its price says whether the money was spent on something. A
+ * closing line about rewards is common on a real notice, which then also names
+ * the card or the minute. An advertisement has neither.
+ */
+function isAboutSomethingElse(text: string, bare: string, price: Price): boolean {
+  const clauseEnd = bare.slice(price.end).search(/[,。;!\n]/u);
+  const upToPrice = clauseEnd === -1 ? bare : bare.slice(0, price.end + clauseEnd);
+  if (OTHER_MATTER.some((words) => words.test(upToPrice)) || ADVERTISEMENT.test(upToPrice)) return true;
+  return ADVERTISEMENT.test(bare) && !CARD_TAIL.test(text) && !CLOCK.test(text);
+}
+
 function readPurchase(text: string, context: LocalParseContext): { input: AiSuggestionInput; foreign?: string } | null {
   if (UNDONE.test(text)) return null;
   // Dates, clocks, and card digits go first, so what is left to count is money.
@@ -163,14 +189,7 @@ function readPurchase(text: string, context: LocalParseContext): { input: AiSugg
     .replace(new RegExp(CARD_TAIL.source, "giu"), " ");
   const prices = pricesIn(bare);
   const price = prices.find(({ currency }) => currency === "TWD") ?? prices[0];
-  if (!price) return null;
-
-  const clauseEnd = bare.slice(price.end).search(/[,。;!\n]/u);
-  const upToPrice = clauseEnd === -1 ? bare : bare.slice(0, price.end + clauseEnd);
-  if (OTHER_MATTER.test(upToPrice) || ADVERTISEMENT.test(upToPrice)) return null;
-  // A closing line about rewards is common on a real notice, which then also
-  // names the card or the minute. An advertisement has neither.
-  if (ADVERTISEMENT.test(bare) && !CARD_TAIL.test(text) && !CLOCK.test(text)) return null;
+  if (!price || isAboutSomethingElse(text, bare, price)) return null;
 
   const used = (context.history ?? []).map((entry) => entry.counterparty).filter((name) => name.length >= 2);
   const counterparty = shopIn(bare, price, { used, common: KNOWN_SHOPS });
@@ -179,27 +198,19 @@ function readPurchase(text: string, context: LocalParseContext): { input: AiSugg
   const date = dateIn(text, context.today);
   const account = accountIn(text, context.accounts);
   const { category } = categorize(counterparty, false, "", counterparty, { ...context, hour: hourIn(text) ?? context.hour });
-  const isLocal = price.currency === "TWD";
-  const foreign = isLocal ? undefined : `${price.currency} ${price.value}`;
-  const explicit = [
-    ...(date ? ["date"] : []),
-    ...(isLocal ? ["amount"] : []),
-    ...(account ? ["account"] : []),
-    ...(counterparty ? ["counterparty"] : []),
-  ];
+  const foreign = price.currency === "TWD" ? "" : `${price.currency} ${price.value}`;
+  // What the bank will charge is not known yet, so the amount is asked for.
+  const said = { date: date ?? "", amount: foreign ? "" : price.value, account, counterparty };
   return {
     input: {
+      ...said,
       kind: "expense",
       date: date ?? context.today,
-      // What the bank will charge is not known yet, so it is asked for.
-      amount: isLocal ? price.value : "",
-      account,
       category,
-      counterparty,
       itemName: "",
       fromMessage: true,
       ...(foreign ? { note: foreign } : {}),
-      explicit,
+      explicit: Object.entries(said).filter(([, value]) => value).map(([field]) => field),
     },
     ...(foreign ? { foreign } : {}),
   };
@@ -212,13 +223,12 @@ export function isOneTimeCode(raw: string): boolean {
 export function readBankText(raw: string, context: LocalParseContext): BankTextReading {
   const text = normalize(raw).trim();
   if (isOneTimeCode(text)) return { kind: "code" };
-  if (!NOTICE_WORDS.test(text) && !(NOTICE_TONE.test(text) && text.length >= NOTICE_TONE_LENGTH)) return { kind: "sentence" };
+  if (!NOTICE_WORDS.some((words) => words.test(text)) && !(NOTICE_TONE.test(text) && text.length >= NOTICE_TONE_LENGTH)) return { kind: "sentence" };
 
   // Several texts pasted at once stand on lines of their own; one text can
   // also run over several lines, and is then read whole.
   const lines = text.split(/\n+/u).flatMap((line) => readPurchase(line, context) ?? []);
-  const whole = lines.length > 1 ? null : readPurchase(text.replace(/\n+/gu, ","), context);
-  const purchases = lines.length > 1 ? lines : whole ? [whole] : [];
+  const purchases = lines.length > 1 ? lines : [readPurchase(text.replace(/\n+/gu, ","), context) ?? []].flat();
   if (purchases.length === 0) return { kind: "no-purchase" };
   const foreign = purchases.find((purchase) => purchase.foreign)?.foreign;
   return { kind: "purchase", inputs: purchases.map(({ input }) => input), ...(foreign ? { foreign } : {}) };

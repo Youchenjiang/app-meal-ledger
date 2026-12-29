@@ -1,4 +1,4 @@
-import { banksIn } from "../ai/bankText";
+import { banksIn } from "../ai/banks";
 
 // Finds bank statements in one mailbox. Only the sender, the subject, the date,
 // and the names of the attachments are fetched; never the text of a mail.

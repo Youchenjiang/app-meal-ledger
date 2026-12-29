@@ -425,4 +425,10 @@ describe("everyday sentences that used to be read wrong", () => {
     expect(first(`午餐100${"我付了".repeat(60)}象`)).toMatchObject({ amount: "100" });
     expect(performance.now() - start).toBeLessThan(1000);
   });
+
+  test("reads every way of sharing a price, and of getting money back", () => {
+    for (const said of ["唱歌2500我出一半", "唱歌2500一半是我出的", "唱歌2500小明付一半", "唱歌2500跟小明一人一半"]) expect(first(said), said).toMatchObject({ itemName: "唱歌", amount: "1250", note: "我出一半，全部 2500" });
+    for (const said of ["小明還我500", "小明還錢500", "收到小明還的錢500", "退押金500", "退稅500", "衣服退掉了500", "跟爸爸借500", "爸爸借我500"]) expect(first(said), said).toMatchObject({ kind: "income", amount: "500" });
+    for (const said of ["退貨運費60", "退款手續費15", "給小孩零用錢500", "付員工薪水500"]) expect(first(said), said).toMatchObject({ kind: "expense" });
+  });
 });

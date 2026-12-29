@@ -1,4 +1,4 @@
-import { BANKS } from "../ai/bankText";
+import { BANKS } from "../ai/banks";
 import type { StatementLine } from "./lines";
 import { COLUMN_WORDS } from "./readStatement";
 
@@ -59,7 +59,10 @@ const HAS_DATE = /\d{1,4}\s*[/.年-]\s*\d{1,2}|(?<!\d)(?:1\d{2}|20\d{2})\d{4}(?!
 
 /** What the cells of a line are, which is the same for every row of one table. */
 function shapeOf({ cells }: StatementLine): string {
-  return cells.map(({ text }) => HAS_DATE.test(text) ? "d" : /^[-+(*$\s]*[\d,.]+[)\s元-]*$/u.test(text) ? "n" : "w").join("");
+  return cells.map(({ text }) => {
+    if (HAS_DATE.test(text)) return "d";
+    return /^[-+(*$\s]*[\d,.]+[)\s元-]*$/u.test(text) ? "n" : "w";
+  }).join("");
 }
 
 function isTelling(line: StatementLine): boolean {
@@ -97,7 +100,8 @@ export function maskLayout(lines: readonly StatementLine[]): string {
       continue;
     }
     closeGap();
-    shown.push(`${page}/${Math.round(top)} ${cells.map((cell) => `[${Math.round(cell.left)}-${Math.round(cell.right)}] ${maskText(cell.text)}`).join(" ")}`);
+    const covered = cells.map((cell) => `[${Math.round(cell.left)}-${Math.round(cell.right)}] ${maskText(cell.text)}`);
+    shown.push(`${page}/${Math.round(top)} ${covered.join(" ")}`);
   }
   closeGap();
   return shown.join("\n");

@@ -97,3 +97,9 @@ describe("openingFor", () => {
     expect(openingFor({ ...reading, closing: null }, account, [])).toBeNull();
   });
 });
+
+it("takes what a row says about how it was paid for no thing that was bought", () => {
+  const itemOf = (summary: string) => importRowFor(choicesFor({ ...base, entries: [entry(0, { summary })] })[0], "其他", base.account)?.item_name;
+  for (const summary of ["金融卡消費", "VISA 消費", "國外刷卡", "轉帳支取", "跨行轉帳"]) expect(itemOf(summary), summary).toBe("");
+  for (const summary of ["手續費", "電費", "悠遊卡加值"]) expect(itemOf(summary), summary).toBe(summary);
+});

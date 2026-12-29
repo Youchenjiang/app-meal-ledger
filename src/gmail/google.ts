@@ -69,8 +69,8 @@ export async function askToRead(clientId: string, email?: string): Promise<Pass>
       callback: ({ access_token: token, expires_in: seconds, scope, error }) => {
         if (error || !token) reject(new AccessError(PROBLEMS[error ?? ""] ?? "other"));
         // The user can leave the box for the mail unticked in Google's window.
-        else if (!(scope ?? "").split(" ").includes(READ_MAIL)) reject(new AccessError("no-mail"));
-        else resolve({ token, until: Date.now() + (Number(seconds) || 0) * 1000 - 60_000 });
+        else if ((scope ?? "").split(" ").includes(READ_MAIL)) resolve({ token, until: Date.now() + (Number(seconds) || 0) * 1000 - 60_000 });
+        else reject(new AccessError("no-mail"));
       },
       error_callback: ({ type }) => reject(new AccessError(PROBLEMS[type ?? ""] ?? "other")),
     }).requestAccessToken();
@@ -81,7 +81,7 @@ export async function askToRead(clientId: string, email?: string): Promise<Pass>
 export function giveBack(token: string): Promise<boolean> {
   return new Promise((resolve) => {
     const google = accounts();
-    if (!google) resolve(false);
-    else google.oauth2.revoke(token, ({ successful }) => resolve(Boolean(successful)));
+    if (google) google.oauth2.revoke(token, ({ successful }) => resolve(Boolean(successful)));
+    else resolve(false);
   });
 }

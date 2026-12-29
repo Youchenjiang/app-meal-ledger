@@ -1,7 +1,7 @@
 import { CategoryOptions } from "../manualLedger/CategoryOptions";
 import { useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { FALLBACK_EXPENSE_CATEGORY } from "../ai/localParse";
-import { banksIn } from "../ai/bankText";
+import { banksIn } from "../ai/banks";
 import { captureHistory } from "../ai/captureDefaults";
 import { friendlyDate, localToday } from "../appShell/dates";
 import { MailStatements, type MailOrigin } from "../gmail/MailStatements";
@@ -42,6 +42,17 @@ type Opened = { name: string; mail?: MailOrigin; lines: StatementLine[]; reading
 type Saved = { ids: string[]; message: string; moved?: EarlierStart[] };
 type Locked = { name: string; bytes: Uint8Array; mail?: MailOrigin };
 
+/** Opens a file with the password that was typed, or without one with the last that fitted. */
+async function openWith(bytes: Uint8Array, password: string | undefined, last: string): Promise<Awaited<ReturnType<typeof openStatement>>> {
+  const result = await openStatement(bytes, password);
+  if (result.kind !== "password") return result;
+  // Banks use the ID number with a capital letter, and phones start small.
+  const capitals = password?.toUpperCase();
+  if (capitals && capitals !== password) return openStatement(bytes, capitals);
+  const again = !password && last ? await openStatement(bytes, last) : result;
+  return again.kind === "password" ? result : again;
+}
+
 /**
  * Chooses a statement, opens it here on the device, and lists what it holds.
  * The file, its text, and its password live in this component only: nothing is
@@ -76,18 +87,11 @@ export function StatementImport({ accounts, records, categories, onAddAccount, o
     const mine = turn.current += 1;
     setBusy(true);
     setError("");
-    let result = await openStatement(file.bytes, password);
-    // Banks use the ID number with a capital letter, and phones start small.
-    const capitals = password?.toUpperCase();
-    if (result.kind === "password" && capitals && capitals !== password) result = await openStatement(file.bytes, capitals);
-    if (result.kind === "password" && !password && lastPassword.current) {
-      const again = await openStatement(file.bytes, lastPassword.current);
-      if (again.kind !== "password") result = again;
-    }
+    const result = await openWith(file.bytes, password, lastPassword.current);
     // Another file was chosen while this one was being read.
     if (mine !== turn.current) return;
     setBusy(false);
-    if (capitals && result.kind === "lines") lastPassword.current = capitals;
+    if (password && result.kind === "lines") lastPassword.current = password.toUpperCase();
     if (result.kind === "password") {
       setLocked(file);
       setError(result.wrong ? t("statement.stillLocked") : "");
@@ -237,6 +241,40 @@ function likelyAccount(heading: string, accounts: readonly LocalAccount[]): { ac
   return { account: same.length === 1 ? same[0].name : "", bank: banks.length === 1 ? bankTitle(banks[0]) : "" };
 }
 
+/** Which account the statement is of, or a new one named after its bank. */
+function AccountQuestion({ account, bank, accounts, onChoose, onAddAccount }: Readonly<{
+  account: LocalAccount | undefined;
+  bank: string;
+  accounts: LocalAccount[];
+  onChoose: (name: string) => void;
+  onAddAccount: (account: LocalAccount) => void;
+}>) {
+  const { t } = useI18n();
+  const [newName, setNewName] = useState("");
+  const createAccount = (name: string) => {
+    const created = createLocalAccount(name.trim(), "TWD", crypto.randomUUID());
+    if (!created || accounts.some((other) => other.name === created.name)) return;
+    onAddAccount(created);
+    onChoose(created.name);
+  };
+  const creating = bank ? <button className="secondary-action" type="button" onClick={() => createAccount(bank)}>{t("statement.createAccount", { name: bank })}</button> : (
+    <span className="statement-new-account">
+      <input type="text" aria-label={t("statement.newAccountName")} placeholder={t("statement.newAccountName")} value={newName} onChange={(event) => setNewName(event.target.value)} />
+      <button className="secondary-action" type="button" disabled={!newName.trim()} onClick={() => createAccount(newName)}>{t("statement.addAccount")}</button>
+    </span>
+  );
+  return (
+    <div className="import-question">
+      <label htmlFor="statement-account">{t("statement.account")}</label>
+      <select id="statement-account" value={account?.name ?? ""} onChange={(event) => onChoose(event.target.value)}>
+        <option value="" disabled>{t("ai.choose")}</option>
+        {accountsToOffer(accounts, ...(account ? [account.name] : [])).map(({ id, name }) => <option key={id} value={name}>{name}</option>)}
+      </select>
+      {account ? null : creating}
+    </div>
+  );
+}
+
 function StatementReview({ opened, accounts, records, categories, onAddAccount, onImport, onMoveStart, onSaved, saved, result }: Readonly<{
   opened: Opened;
   accounts: LocalAccount[];
@@ -254,7 +292,6 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
   const { reading } = opened;
   const likely = useMemo(() => likelyAccount(reading.heading, accountsToOffer(accounts)), [reading.heading, accounts]);
   const [chosenAccount, setChosenAccount] = useState("");
-  const [newName, setNewName] = useState("");
   const [picked, setPicked] = useState<ReadonlyMap<number, boolean>>(new Map());
   const [corrected, setCorrected] = useState<ReadonlyMap<number, string>>(new Map());
   // What the user says each wallet payment was for, and a category for all of a wallet's.
@@ -321,13 +358,6 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
     if (imported.length > 0) onSaved({ ...saved, ids: [...saved.ids, ...imported], message: t("statement.balanceFits", { name: account.name, balance: formatAmountString(String(reading.closing.balance), account.currency) }) });
   };
 
-  const createAccount = (name: string) => {
-    const created = createLocalAccount(name.trim(), "TWD", crypto.randomUUID());
-    if (!created || accounts.some((other) => other.name === created.name)) return;
-    onAddAccount(created);
-    setChosenAccount(created.name);
-  };
-
   if (reading.entries.length === 0) {
     return (
       <>
@@ -359,20 +389,7 @@ function StatementReview({ opened, accounts, records, categories, onAddAccount, 
       <p className={`statement-check ${reading.check}`}>{t(`statement.check.${reading.check}`)}</p>
       {reading.unread > 0 ? <p className="quick-account-error">{t("statement.unread", { count: reading.unread })}</p> : null}
       {reading.foreign > 0 ? <p className="field-help">{t("statement.foreign", { count: reading.foreign })}</p> : null}
-      <div className="import-question">
-        <label htmlFor="statement-account">{t("statement.account")}</label>
-        <select id="statement-account" value={account?.name ?? ""} onChange={(event) => setChosenAccount(event.target.value)}>
-          <option value="" disabled>{t("ai.choose")}</option>
-          {accountsToOffer(accounts, ...(account ? [account.name] : [])).map(({ id, name }) => <option key={id} value={name}>{name}</option>)}
-        </select>
-        {!account && likely.bank ? <button className="secondary-action" type="button" onClick={() => createAccount(likely.bank)}>{t("statement.createAccount", { name: likely.bank })}</button> : null}
-        {!account && !likely.bank ? (
-          <span className="statement-new-account">
-            <input type="text" aria-label={t("statement.newAccountName")} placeholder={t("statement.newAccountName")} value={newName} onChange={(event) => setNewName(event.target.value)} />
-            <button className="secondary-action" type="button" disabled={!newName.trim()} onClick={() => createAccount(newName)}>{t("statement.addAccount")}</button>
-          </span>
-        ) : null}
-      </div>
+      <AccountQuestion account={account} bank={likely.bank} accounts={accounts} onChoose={setChosenAccount} onAddAccount={onAddAccount} />
       {purchases.length === 0 ? <p className="panel-copy">{t("statement.noPurchases")}</p> : null}
       {shops.length > 0 ? <ul className="statement-rows" aria-label={t("statement.purchases")}>{shops.map(row)}</ul> : null}
       {wallets.map((wallet) => {
@@ -510,9 +527,9 @@ function LayoutToShare({ lines, open = false }: Readonly<{ lines: StatementLine[
     <details className="import-rows" open={shown} onToggle={(event) => setShown(event.currentTarget.open)}>
       <summary>{t("statement.layoutTitle")}</summary>
       <p className="field-help">{t("statement.layoutHint")}</p>
-      <div className="statement-layout" role="region" aria-label={t("statement.layoutTitle")} tabIndex={0}>
+      <section className="statement-layout" aria-label={t("statement.layoutTitle")} tabIndex={0}>
         {text.split("\n").map((line, index) => <p key={`${index}-${line}`}>{line}</p>)}
-      </div>
+      </section>
       <button className="secondary-action" type="button" onClick={() => { void copy(); }}>{t("statement.layoutCopy")}</button>
       {copied !== null ? <output className="field-help">{t(copied ? "statement.layoutCopied" : "statement.layoutCopyFailed")}</output> : null}
     </details>

@@ -151,6 +151,60 @@ function question(said: string, today: string): Command | null {
   return { kind: "ask", income, period: label, from, to, topic };
 }
 
+/** 台銀花了多少 asks about 臺灣銀行. */
+function askedIn(said: string, today: string, accounts: Known["accounts"]): Command | null {
+  const asked = question(said, today);
+  return asked?.kind === "ask" ? { ...asked, topic: accountNamed(asked.topic, accounts)?.name ?? asked.topic } : asked;
+}
+
+function owedIn(whole: string): Command | null {
+  const toMe = THEY_OWE.exec(whole);
+  const owed = toMe ?? I_OWE.exec(whole);
+  return owed && { kind: "owed", name: owed[1].trim(), toMe: toMe !== null, amount: numberOf(owed[2]) };
+}
+
+function budgetIn(said: string): Command | null {
+  const amount = numberOf(SET_BUDGET.exec(said)?.[1] ?? "");
+  return amount ? { kind: "set-budget", amount } : null;
+}
+
+function balanceIn(said: string, accounts: Known["accounts"]): Command | null {
+  const holder = BALANCE.exec(said)?.[1];
+  const account = holder ? accountOrCard(holder, accounts) : null;
+  return account && { kind: "balance", account: account.name };
+}
+
+function lastTimeIn(whole: string): Command | null {
+  for (const pattern of LAST_TIME) {
+    const topic = pattern.exec(whole)?.[1].replace(/^[買繳付去](?=.)|的$/gu, "").trim();
+    if (topic) return { kind: "last", topic };
+  }
+  return null;
+}
+
+/** 剛剛那筆改成 80, 午餐改成昨天 and 剛剛那筆是牛肉麵. */
+function fixIn(said: string, today: string, known: Known): Command | null {
+  const last = FIX_LAST.exec(said) ?? FIX_SAID.exec(said);
+  const named = last ? null : FIX_NAMED.exec(said);
+  const amount = numberOf(last?.[1] ?? named?.[2] ?? "");
+  if (amount) return { kind: "fix", name: named?.[1].trim() ?? "", to: { amount } };
+  const lastTo = FIX_LAST_TO.exec(said);
+  const namedTo = lastTo ? null : FIX_NAMED_TO.exec(said);
+  const to = fixTo((lastTo?.[1] ?? namedTo?.[2] ?? "").trim(), today, known);
+  if (to) return { kind: "fix", name: namedTo?.[1].trim() ?? "", to };
+  const itemName = RENAME_LAST.exec(said)?.[1];
+  return itemName && !/多少|什麼|哪/u.test(itemName) ? { kind: "fix", name: "", to: { itemName } } : null;
+}
+
+function removeIn(said: string): Command | null {
+  if (REMOVE_LAST.some((pattern) => pattern.test(said))) return { kind: "remove", name: "" };
+  for (const pattern of REMOVE_NAMED) {
+    const match = pattern.exec(said);
+    if (match) return { kind: "remove", name: match[1].trim() };
+  }
+  return null;
+}
+
 /** What a sentence asks the ledger to do, or null when it tells of money. */
 export function readCommand(sentence: string, today: string, known: Known): Command | null {
   const whole = sentence.normalize("NFKC").trim()
@@ -162,35 +216,8 @@ export function readCommand(sentence: string, today: string, known: Known): Comm
     .replace(/(?<=.)(?:了|喔|啦|吧|呢|嗎|好了)+$/u, "");
   if (SAVE.test(said)) return { kind: "save" };
   if (NOTHING.test(whole)) return { kind: "nothing" };
-  const owed = THEY_OWE.exec(whole) ?? I_OWE.exec(whole);
-  if (owed) return { kind: "owed", name: owed[1].trim(), toMe: THEY_OWE.test(whole), amount: numberOf(owed[2]) };
-  const budget = numberOf(SET_BUDGET.exec(said)?.[1] ?? "");
-  if (budget) return { kind: "set-budget", amount: budget };
-  const holder = BALANCE.exec(said)?.[1];
-  const account = holder ? accountOrCard(holder, known.accounts) : null;
-  if (account) return { kind: "balance", account: account.name };
-  for (const pattern of LAST_TIME) {
-    const topic = pattern.exec(whole)?.[1].replace(/^[買繳付去](?=.)|的$/gu, "").trim();
-    if (topic) return { kind: "last", topic };
-  }
-  const last = FIX_LAST.exec(said) ?? FIX_SAID.exec(said);
-  const named = last ? null : FIX_NAMED.exec(said);
-  const amount = numberOf(last?.[1] ?? named?.[2] ?? "");
-  if (amount) return { kind: "fix", name: named?.[1].trim() ?? "", to: { amount } };
-  const lastTo = FIX_LAST_TO.exec(said);
-  const namedTo = lastTo ? null : FIX_NAMED_TO.exec(said);
-  const to = fixTo((lastTo?.[1] ?? namedTo?.[2] ?? "").trim(), today, known);
-  if (to) return { kind: "fix", name: namedTo?.[1].trim() ?? "", to };
-  const itemName = RENAME_LAST.exec(said)?.[1];
-  if (itemName && !/多少|什麼|哪/u.test(itemName)) return { kind: "fix", name: "", to: { itemName } };
-  if (REMOVE_LAST.some((pattern) => pattern.test(said))) return { kind: "remove", name: "" };
-  for (const pattern of REMOVE_NAMED) {
-    const match = pattern.exec(said);
-    if (match) return { kind: "remove", name: match[1].trim() };
-  }
-  const asked = question(said, today);
-  // 台銀花了多少 asks about 臺灣銀行.
-  return asked?.kind === "ask" ? { ...asked, topic: accountNamed(asked.topic, known.accounts)?.name ?? asked.topic } : asked;
+  return owedIn(whole) ?? budgetIn(said) ?? balanceIn(said, known.accounts) ?? lastTimeIn(whole)
+    ?? fixIn(said, today, known) ?? removeIn(said) ?? askedIn(said, today, known.accounts);
 }
 
 type Named = Readonly<{ itemName?: unknown; counterparty?: unknown; category?: unknown; date?: unknown; localDate?: unknown }>;
@@ -212,12 +239,12 @@ export function findMeant(entries: readonly Named[], name: string, today: string
   return -1;
 }
 
-const CHANGEABLE: ReadonlyArray<LocalLedgerRecord["kind"]> = ["expense", "income", "refund"];
+const CHANGEABLE: ReadonlySet<LocalLedgerRecord["kind"]> = new Set(["expense", "income", "refund"]);
 
 /** The record in the ledger that is meant, by when it was written down. */
 export function findMeantRecord(records: readonly LocalLedgerRecord[], name: string, today: string): LocalLedgerRecord | null {
   const written = records
-    .filter((record) => record.recordState !== "voided" && !record.linkedRecordId && CHANGEABLE.includes(record.kind))
+    .filter((record) => record.recordState !== "voided" && !record.linkedRecordId && CHANGEABLE.has(record.kind))
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
   return written[findMeant(written, name, today)] ?? null;
 }
