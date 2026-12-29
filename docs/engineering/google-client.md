@@ -23,9 +23,12 @@ sign in.
 3. While the app is in testing, add each mailbox that may use it as a **test user**.
 4. Create a client of type **Web application**. As authorized JavaScript origins,
    enter each address the app is opened at, such as
-   `https://mealledger.g1014308.workers.dev`, without a path.
+   `https://mealledger.g1014308.workers.dev`, without a path. The preview of a
+   branch has an address of its own, and needs a line too.
 5. In the Cloudflare build variables, set `VITE_GOOGLE_CLIENT_ID` to the client
-   ID, for preview builds too if they should offer Gmail, and build again.
+   ID, for preview builds too if they should offer Gmail, and build again. It
+   is a **build** variable: it is written into the pages while they are built,
+   so a runtime variable of the Worker, or a build from before, does not have it.
 
 ## Who Can Use It
 
