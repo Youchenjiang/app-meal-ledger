@@ -34,7 +34,7 @@ fail() {
   adb exec-out screencap -p > "$results/failure.png" || true
   echo "::error title=Android $api::$1"
   # What the phone did with the last message: who took it, and who was killed. All of it is made up.
-  echo "::error title=Android $api, the phone's own log::$(grep -aE 'InboundSms|SmsDispatch|SMS_RECEIVED|MealLedger|QuickJs|FATAL|(Killing|Start proc|Force stopping|ANR in).*mealledger' "$results/logcat.txt" | tail -n 30 | cut -c1-260 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+  echo "::error title=Android $api, the phone's own log::$(grep -aE 'InboundSms|SmsDispatch|SMS_RECEIVED|MealLedger|QuickJs|FATAL|(Killing|Start proc|Force stopping|ANR in|died|WIN DEATH).*(mealledger|system_server)|Fatal signal|DEBUG   :|lowmemorykiller|Watchdog|SystemServer: Entered|am_crash|has crashed|Zygote.*exit' "$results/logcat.txt" | tail -n 45 | cut -c1-200 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
   exit 1
 }
 check() {
@@ -53,12 +53,23 @@ sms() {
   sleep 1
 }
 
-step "The signed file opens, and installs over itself"
+# A phone that just started still hands out news of the start, and everything
+# else waits behind that. The checks are about what comes after.
+quiet() { timeout 240 adb shell am wait-for-broadcast-idle > /dev/null 2>&1 || echo "::warning title=Android $api::Still busy"; }
+quiet
+
+step "The signed file opens, five times, and installs over itself"
 adb install apks/mealledger-*.apk
-adb shell am start -W -n "$app/.MainActivity"
-sleep 12
+for n in 1 2 3 4 5; do
+  up=$(adb shell pidof system_server)
+  adb shell am force-stop "$app"
+  adb shell am start -W -n "$app/.MainActivity"
+  for _ in 1 2 3 4 5 6 7 8; do
+    sleep 1
+    adb shell pidof "$app" > /dev/null || { [ "$(adb shell pidof system_server)" = "$up" ] || fail "Start $n: Android itself restarted"; fail "Start $n: the signed app does not stay open"; }
+  done
+done
 adb exec-out screencap -p > "$results/first-start.png"
-adb shell pidof "$app" > /dev/null || fail "The signed app does not stay open"
 adb install -r apks/mealledger-*.apk
 adb uninstall "$app" > /dev/null
 echo "::endgroup::"
@@ -66,9 +77,7 @@ echo "::endgroup::"
 adb install -g apks/android/app/build/outputs/apk/debug/app-debug.apk
 adb install apks/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c
-# A phone that just started still hands out news of the start and the installs,
-# and everything else waits behind that. The checks are about what comes after.
-timeout 240 adb shell am wait-for-broadcast-idle > /dev/null 2>&1 || echo "::warning title=Android $api::Still busy after the start"
+quiet
 
 if [ "$api" = 29 ]; then
   # Its browser part was never updated and is too old for the page.
