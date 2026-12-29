@@ -106,7 +106,8 @@ final class Notifier {
     }
 
     private static Intent toReceiver(Context context, JSONObject purchase, String action) {
-        return new Intent(context, AnswerReceiver.class).setAction(action)
+        // Ahead of the phone's background work: somebody just typed and is looking at it.
+        return new Intent(context, AnswerReceiver.class).setAction(action).addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             .putExtra(AnswerReceiver.ID, purchase.optString("id"))
             .putExtra(AnswerReceiver.NUMBER, numberOf(purchase));
     }

@@ -34,7 +34,7 @@ fail() {
   adb exec-out screencap -p > "$results/failure.png" || true
   echo "::error title=Android $api::$1"
   # What the phone did with the last message: who took it, and who was killed. All of it is made up.
-  echo "::error title=Android $api, the phone's own log::$(grep -aE 'InboundSms|SmsDispatch|SMS_RECEIVED|MealLedger|QuickJs|FATAL|(Killing|Start proc|Force stopping|ANR in).*mealledger|Background execution not allowed' "$results/logcat.txt" | tail -n 30 | cut -c1-260 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+  echo "::error title=Android $api, the phone's own log::$(grep -aE 'InboundSms|SmsDispatch|SMS_RECEIVED|MealLedger|QuickJs|FATAL|(Killing|Start proc|Force stopping|ANR in).*mealledger' "$results/logcat.txt" | tail -n 30 | cut -c1-260 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
   exit 1
 }
 check() {
@@ -66,6 +66,9 @@ echo "::endgroup::"
 adb install -g apks/android/app/build/outputs/apk/debug/app-debug.apk
 adb install apks/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c
+# A phone that just started still hands out news of the start and the installs,
+# and everything else waits behind that. The checks are about what comes after.
+timeout 240 adb shell am wait-for-broadcast-idle > /dev/null 2>&1 || echo "::warning title=Android $api::Still busy after the start"
 
 if [ "$api" = 29 ]; then
   # Its browser part was never updated and is too old for the page.
