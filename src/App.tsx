@@ -2279,20 +2279,26 @@ function OverviewPage({ records, onOpenLedger, onCreateAccount, onCreateRecord, 
   return (
     <div className="route-stack overview-page">
       {accountReports.length === 0 ? (
-        <section className="workspace-empty">
+        <section className="workspace-empty overview-start">
           <Banknote size={32} aria-hidden="true" />
           <h2>{t("overview.startTitle")}</h2>
           <p>{t("overview.startDetail")}</p>
           <button className="primary-action" type="button" onClick={onCreateRecord}><Plus size={18} aria-hidden="true" />{t("overview.startRecord")}</button>
-          <button className="quiet-action" type="button" onClick={onImportStatement}>{t("overview.startStatement")}</button>
-          <button className="quiet-action" type="button" onClick={onCreateAccount}>{t("settings.createAccount")}</button>
-          {onSignIn ? <button className="quiet-action" type="button" onClick={onSignIn}>{t("overview.signInToRestore")}</button> : null}
+          <div className="overview-start-choices">
+            <button type="button" onClick={onImportStatement}><Upload size={18} aria-hidden="true" />{t("overview.startStatement")}</button>
+            <button type="button" onClick={onCreateAccount}><Plus size={18} aria-hidden="true" />{t("settings.createAccount")}</button>
+            {onSignIn ? <button type="button" onClick={onSignIn}><Cloud size={18} aria-hidden="true" />{t("overview.signInToRestore")}</button> : null}
+          </div>
         </section>
       ) : (
         <>
-        <RepeatsDue repeats={repeats} today={localToday()} onUndo={onUndoRepeats} />
-        <BackupReminder records={records} />
         <SpendingOverview
+          notices={(
+            <>
+              <RepeatsDue repeats={repeats} today={localToday()} onUndo={onUndoRepeats} />
+              <BackupReminder records={records} />
+            </>
+          )}
           repeating={<RepeatList records={records} today={localToday()} onOpen={(recordId) => onOpenLedger({ recordId })} />}
           records={records.filter((record) => !isOpeningBalance(record))}
           today={localToday()}

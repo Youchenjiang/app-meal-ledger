@@ -841,7 +841,7 @@ export const enUS: Record<string, string> = {
   "import.showMore": "Show {count} more",
   "import.encodingInvalid": "The text cannot be read. Save the sheet as “CSV UTF-8” and try again.",
   "import.unknownKind": "Unknown kind",
-  "backup.reminder": "{count} entries are on this device only. Save a copy to a drive, or mail it to yourself, to get them back if the phone breaks.",
+  "backup.reminder": "{count} entries are on this device only. Keep a copy, and they come back even if it breaks.",
   "backup.save": "Save a copy",
   "backup.later": "Remind me in two weeks",
   "backup.share": "Send it elsewhere",

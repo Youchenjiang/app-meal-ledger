@@ -1129,10 +1129,61 @@ h2 {
 .workspace-empty {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: 16px;
+  width: min(100%, 480px);
+  margin-inline: auto;
   padding-block: 32px;
-  max-width: 560px;
+  text-align: center;
+}
+
+/* The one thing to do first is a button; the other ways in are a short list. */
+.overview-start > .primary-action {
+  justify-content: center;
+  width: 100%;
+  min-height: 52px;
+}
+
+.overview-start-choices {
+  display: grid;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-surface);
+}
+
+.overview-start-choices button {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 16px;
+  border: 0;
+  color: var(--text-primary);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.overview-start-choices button + button {
+  border-top: 1px solid var(--border-soft);
+}
+
+.overview-start-choices button:hover,
+.overview-start-choices button:focus-visible {
+  background: var(--brand-tint-2);
+}
+
+.overview-start-choices button:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: -2px;
+}
+
+.overview-start-choices svg {
+  color: var(--brand-text);
 }
 
 .workspace-empty p { margin: 0; color: var(--text-secondary); }
@@ -2133,6 +2184,35 @@ h2 {
   font-variant-numeric: tabular-nums;
 }
 
+/* The figures come first; what waits for an answer and what was just recorded
+   stand under them on a phone and beside them where there is room. */
+.spending-top,
+.spending-side,
+.spending-more {
+  display: grid;
+  align-content: start;
+  align-items: start;
+  gap: 28px;
+  min-width: 0;
+}
+
+.spending-side,
+.spending-side .repeats-due {
+  gap: 16px;
+}
+
+.spending-side:empty,
+.spending-more:empty {
+  display: none;
+}
+
+.spending-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+}
+
 .spending-label,
 .spending-count,
 .spending-month span,
@@ -2544,20 +2624,58 @@ button.spending-category-name:focus-visible::after {
   grid-column: 1 / -1;
 }
 
+/* A wide window shows the month at a glance: figures and what is new side by
+   side, then the charts and lists in one row, each on a surface of its own. */
 @media (min-width: 900px) {
-  .spending {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 32px 48px;
+  .spending,
+  .spending-top,
+  .spending-more {
+    gap: 20px;
+  }
+
+  .spending-top:has(> .spending-side > *) {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  }
+
+  .spending-more {
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    align-items: stretch;
   }
 
   .spending-hero {
-    grid-column: 1 / -1;
-    padding: 28px;
+    padding: 24px;
+  }
+
+  .spending-block,
+  .account-overview {
+    padding: 20px 24px;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    background: var(--bg-surface);
+  }
+
+  .account-overview-row:last-child {
+    border-bottom: 0;
   }
 }
 
 .overview-page {
-  gap: 32px;
+  gap: 28px;
+}
+
+@media (min-width: 900px) {
+  .overview-page {
+    gap: 20px;
+  }
+}
+
+/* Said once and in passing, so it does not outweigh the figures. */
+.backup-reminder {
+  font-size: 15px;
+}
+
+.backup-reminder > span {
+  font-weight: 500;
 }
 
 .account-overview-title {

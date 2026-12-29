@@ -221,6 +221,26 @@ test.describe("overview account summary", () => {
     expect(measurement.overflow, "no horizontal scroll on a phone").toBe(0);
   });
 
+  test("the figures come first, with what is new beside them where there is room", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await seedTwoAccounts(page);
+    const boxOf = async (selector: string) => {
+      const box = await page.locator(selector).boundingBox();
+      if (!box) throw new Error(`${selector} is not on the page`);
+      return box;
+    };
+
+    const wide = { hero: await boxOf(".spending-hero"), side: await boxOf(".spending-side"), accounts: await boxOf(".account-overview") };
+    expect(wide.side.x, "what is new stands beside the figures").toBeGreaterThanOrEqual(wide.hero.x + wide.hero.width);
+    expect(Math.abs(wide.side.y - wide.hero.y), "both start on one line").toBeLessThanOrEqual(1);
+    expect(wide.accounts.y, "the accounts follow").toBeGreaterThan(wide.hero.y + wide.hero.height);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const phone = { hero: await boxOf(".spending-hero"), side: await boxOf(".spending-side") };
+    expect(phone.side.y, "a phone shows the figures, then what is new").toBeGreaterThanOrEqual(phone.hero.y + phone.hero.height);
+    expect(phone.hero.y, "nothing pushes the figures down").toBeLessThan(140);
+  });
+
   test("an account with no records still shows all four figures as zero", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openWorkspace(page);
