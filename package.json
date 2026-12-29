@@ -13,6 +13,7 @@
     "dev": "vite --host 127.0.0.1 --port 4173 --strictPort",
     "dev:5200": "vite --host 127.0.0.1 --port 5200 --strictPort",
     "build": "tsc -b && vite build",
+    "build:android": "VITE_APP_SHELL=android vite build && vite build --config vite.reader.config.ts && cap sync android",
     "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
     "dev:e2e": "vite --mode test --host 127.0.0.1 --port 4174 --strictPort",
     "preview:e2e": "vite build --mode test --outDir build/e2e && vite preview --outDir build/e2e --host 127.0.0.1 --port 4175 --strictPort",
@@ -26,6 +27,8 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
+    "@capacitor/android": "^8.7.2",
+    "@capacitor/core": "^8.7.2",
     "@supabase/supabase-js": "^2.50.0",
     "lucide-react": "^0.468.0",
     "pdfjs-dist": "^5.4.624",
@@ -33,6 +36,7 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.2",
     "@playwright/test": "^1.61.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
