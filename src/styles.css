@@ -2816,7 +2816,7 @@ button.spending-category-name:focus-visible::after {
   white-space: nowrap;
 }
 
-.account-overview-empty {
+.spending .account-overview-empty {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
