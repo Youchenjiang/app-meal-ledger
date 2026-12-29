@@ -51,12 +51,19 @@ page under Artifacts.
 The build uses the Android SDK that is on GitHub's machines. Its terms are for
 the owner of the repository to accept.
 
+### Releasing
+
+A build goes to a public pre-release only when `android/release.md`, the text of
+that release, changes in the last commit of a push, and only after the emulator
+checks passed. The owner of the repository asks for each one.
+
 ### Signing
 
 Android installs a version over an earlier one, and keeps its data, only when
 both carry the same signature. The key is worked out from the repository secret
 `ANDROID_SIGNING_SECRET` (`scripts/android/signing-key.py`), so it is the same
-each time and is never committed. Losing or changing that secret means the next
+each time and is never committed. Without the secret a
+build gets a key of its own, is named `onetime`, and cannot be updated. Losing or changing the secret means the next
 version cannot replace the installed one: export the ledger first, then
 uninstall. The key is for test builds and not for a store.
 

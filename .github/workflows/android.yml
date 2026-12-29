@@ -1,5 +1,6 @@
 # Builds an installable Android file (APK) of the test version and tries it on
-# an emulator. Publishes nothing: the file is kept with the run for 30 days.
+# an emulator. The file is kept with the run for 30 days. It goes to a public
+# pre-release only when android/release.md changes, which the owner decides.
 # See docs/engineering/android-app.md.
 name: Android app
 
@@ -22,8 +23,20 @@ jobs:
     name: Build and sign
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    outputs:
+      file: ${{ steps.sign.outputs.file }}
+      sha256: ${{ steps.sign.outputs.sha256 }}
+      kind: ${{ steps.sign.outputs.kind }}
+      release: ${{ steps.asked.outputs.release }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Was a release asked for?
+        id: asked
+        run: |
+          if git diff --quiet HEAD^ HEAD -- android/release.md; then echo "release=no"; else echo "release=yes"; fi >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v4
         with:
@@ -58,6 +71,7 @@ jobs:
 
       # The key is worked out from the secret, used once, and gone with this machine.
       - name: Sign
+        id: sign
         env:
           ANDROID_SIGNING_SECRET: ${{ secrets.ANDROID_SIGNING_SECRET }}
         run: |
@@ -93,7 +107,15 @@ jobs:
             echo "::error::Asks for a permission that is not in android/permissions.txt."
             exit 1
           fi
+          # Anyone can take the file apart, so nothing secret may be in it.
+          mkdir "$RUNNER_TEMP/open" && unzip -q "$file" -d "$RUNNER_TEMP/open"
+          if grep -rqaF -- "$ANDROID_SIGNING_SECRET" "$RUNNER_TEMP/open" "$file" \
+            || grep -rlaE 'PRIVATE KEY-|service_role|AIza[0-9A-Za-z_-]{30}|gh[pousr]_[A-Za-z0-9]{30}|eyJhbGci|GOCSPX' "$RUNNER_TEMP/open"; then
+            echo "::error::The file holds something that looks like a key."
+            exit 1
+          fi
           echo "FILE=$file" >> "$GITHUB_ENV"
+          { echo "file=$file"; echo "kind=$kind"; echo "sha256=$(sha256sum "$file" | cut -d' ' -f1)"; } >> "$GITHUB_OUTPUT"
 
       # As the file itself: a phone cannot install from inside a zip.
       - uses: actions/upload-artifact@v7
@@ -144,3 +166,49 @@ jobs:
           name: emulator-${{ matrix.api }}
           path: emulator-results
           retention-days: 7
+
+  release:
+    name: Put it on a pre-release
+    needs: [build, emulator]
+    if: needs.build.outputs.release == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      FILE: ${{ needs.build.outputs.file }}
+      SHA256: ${{ needs.build.outputs.sha256 }}
+      KIND: ${{ needs.build.outputs.kind }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: for-emulator
+          path: apks
+
+      - name: Publish what was tested
+        run: |
+          mv "apks/$FILE" "$FILE"
+          echo "$SHA256  $FILE" | sha256sum --check
+          version=${FILE#mealledger-}; version=${version%.apk}
+          cp android/release.md notes.md
+          if [ "$KIND" = onetime ]; then
+            printf '\n**這一版不能直接更新。** 裝下一版之前要先移除它，裡面的記錄會一起不見，所以先別把舊帳搬進去。\n' >> notes.md
+          else
+            printf '\n之後的測試版可以直接蓋過這一版安裝，記錄會留著。\n' >> notes.md
+          fi
+          printf '\nSHA-256：`%s`\n' "$SHA256" >> notes.md
+          gh release create "android-v$version" "$FILE" --target "$GITHUB_SHA" --title "MealLedger Android 測試版 $version" \
+            --notes-file notes.md --prerelease --latest=false
+
+      # The way a phone gets it: by its address, signed in to nothing.
+      - name: Download it as anyone would
+        run: |
+          version=${FILE#mealledger-}; version=${version%.apk}
+          url="https://github.com/$GH_REPO/releases/download/android-v$version/$FILE"
+          env -u GH_TOKEN curl -fsSL --retry 5 --retry-all-errors -o public.apk "$url"
+          echo "$SHA256  public.apk" | sha256sum --check
+          echo "::notice title=Released::$url has the hash of the build and needs no sign-in"
