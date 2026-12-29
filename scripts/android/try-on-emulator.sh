@@ -33,6 +33,8 @@ fail() {
   adb logcat -d > "$results/logcat.txt" || true
   adb exec-out screencap -p > "$results/failure.png" || true
   echo "::error title=Android $api::$1"
+  # What the phone did with the last message: who took it, and who was killed. All of it is made up.
+  echo "::error title=Android $api, the phone's own log::$(grep -aE 'InboundSms|SmsDispatch|SMS_RECEIVED|MealLedger|QuickJs|FATAL|(Killing|Start proc|Force stopping|ANR in).*mealledger|Background execution not allowed' "$results/logcat.txt" | tail -n 30 | cut -c1-260 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
   exit 1
 }
 check() {
@@ -41,7 +43,15 @@ check() {
   echo "$out" | grep -q "^OK (1 test)" && { echo "passed: $1"; echo "::endgroup::"; return; }
   fail "$1: $(echo "$out" | grep -m1 -A6 -E 'stack=|shortMsg|Error' | tr '\n' ' ' | head -c 900)"
 }
-sms() { adb emu sms send "$1" "$2" | grep -q OK || fail "The emulator did not take the message"; sleep 6; }
+# What the app holds, read from outside so that the app is not woken for it.
+holds() { adb shell run-as "$app" cat files/purchases.json 2> /dev/null || true; }
+sms() {
+  local before; before=$(holds)
+  adb emu sms send "$1" "$2" | grep -q OK || fail "The emulator did not take the message"
+  # A message that changes nothing gets the whole time.
+  for _ in $(seq "${3:-12}"); do sleep 1; [ "$(holds)" != "$before" ] && break; done
+  sleep 1
+}
 
 step "The signed file opens, and installs over itself"
 adb install apks/mealledger-*.apk
@@ -65,6 +75,7 @@ if [ "$api" = 29 ]; then
 fi
 
 step "Set up as the user would"; check setUp
+adb shell dumpsys telephony.registry | grep -m1 -o 'mServiceState={[^,]*' || true
 
 step "A message of the chosen sender while the app is closed"
 sms 0912345678 '【測試銀行】您的VISA金融卡末四碼1234於12/30 12:05消費249元'
@@ -93,6 +104,16 @@ step "A notification of a picked app"; check readsAPickedAppOnly
 step "The evening"; check remindsInTheEvening
 step "The ledger in the app"; check ledgerHasThemAll
 step "The pages fit the screen"; check fitsTheScreen
+step "Eight messages, each while the app is not running"
+missed=""
+for n in 1 2 3 4 5 6 7 8; do
+  adb shell input keyevent KEYCODE_HOME; sleep 1; adb shell am kill "$app"
+  sms 0912345678 "【測試銀行】您的VISA金融卡末四碼1234於12/30 19:0$n消費400$n元" 40
+  holds | grep -q "\"400$n\"" || missed="$missed $n"
+done
+[ -z "$missed" ] || fail "Messages that were not recorded:$missed"
+echo "::endgroup::"
+
 adb shell am start -W -n "$app/.MainActivity"; sleep 8
 adb exec-out screencap -p > "$results/overview.png"
 adb logcat -d > "$results/logcat.txt"
